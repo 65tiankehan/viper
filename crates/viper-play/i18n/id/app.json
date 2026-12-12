@@ -59,9 +59,6 @@
   "app.github.sourceHint": "Baca kodenya, laporkan masalah, dan kirim pull request",
   "app.github.sourceShort": "Sumber & PR",
   "app.github.sourceTitle": "Sumber & PR di GitHub",
-  "app.hero.activeMods": {
-    "other": "{count} mod aktif ditautkan dengan rapi ke salinan terpisah — file game aslimu tetap utuh. Tekan {keys} atau {altKey} di dalam game untuk VIper Trainer."
-  },
   "app.hero.betaPill": "SALURAN BETA",
   "app.hero.eyebrow": "MOD LOADER GTA VI",
   "app.hero.fullChangelog": "Semua perubahan »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "Kirim Saran Mod",
   "app.upload.title": "Unggah Mod",
   "app.upload.uploading": "Mengunggah...",
-  "app.loader.asi": "Muat VIper tanpa menambal game",
-  "app.loader.asi.desc": "Beta. Aktif: runtime memuat VIper dari folder mod miliknya sendiri dan game berjalan dari berkasnya yang tidak diubah. Nonaktif: VIper menambal salinan game, seperti sebelumnya. Berlaku mulai peluncuran berikutnya."
+  "app.launch.ownLauncher": "Kami menyarankan memakai americas launcher alih-alih viper.exe",
+  "app.runtimes.title": "Runtime Anda",
+  "app.runtimes.desc": "VIper dimuat ke runtime yang sudah Anda pakai. Mulai game dari launcher Anda sendiri: mod di %LOCALAPPDATA%\\VIper\\mods dimuat di setiap runtime yang diaktifkan di sini.",
+  "app.runtimes.find": "Tambah runtime…",
+  "app.runtimes.none": "Belum ada runtime yang ditemukan. Tambahkan milik Anda dengan “Tambah runtime…”.",
+  "app.runtimes.viaModsFolder": "lewat folder mod-nya",
+  "app.runtimes.viaDarnerMods": "lewat folder mod-nya (DARNER_MODS)",
+  "app.runtimes.viaProxy": "lewat xinput1_4.dll",
+  "app.runtimes.notFound": "tidak ditemukan di PC ini",
+  "app.runtimes.otherXinput": "ada xinput1_4.dll lain di sebelahnya; VIper tidak menyentuhnya",
+  "app.runtimes.findFolderFor": "Cari folder {runtime} saya",
+  "app.runtimes.lastNone": "belum pernah dijalankan dengan VIper",
+  "app.runtimes.lastOk": "mulai terakhir {when}: mod dimuat: {count}",
+  "app.runtimes.lastUnsupported": "mulai terakhir {when}: versi game ini tidak didukung; game berjalan tanpa mod",
+  "app.runtimes.lastFailed": "mulai terakhir {when}: VIper tidak berjalan ({detail})",
+  "app.running.from": {
+    "other": "Berjalan dari {runtime} · versi game OK · mod dimuat: {count}"
+  },
+  "app.running.unsupported": "Berjalan dari {runtime} · versi game ini tidak didukung VIper; game berjalan tanpa mod",
+  "app.hero.activeModsLoader": {
+    "other": "Mod aktif: {count}. Mod dimuat ke runtime Anda sendiri; file game tetap utuh. Tekan {keys} atau {altKey} di dalam game untuk VIper Trainer."
+  }
 }

@@ -107,8 +107,15 @@ pub fn client_id(program_dir: &Path) -> String {
     id
 }
 
-/// Lists `.dll` filenames currently present in `<game_dir>/mods`.
+/// Where the mods keep their logs since 0.3: the VIper folder (`viper_patch::loader::home`); the
+/// game folder for a launcher with no `%LOCALAPPDATA%`.
+fn mods_base(game_dir: &Path) -> std::path::PathBuf {
+    viper_patch::loader::home().unwrap_or_else(|| game_dir.to_path_buf())
+}
+
+/// Lists `.dll` filenames currently present in the mods folder.
 fn installed_mod_names(game_dir: &Path) -> Vec<String> {
+    let game_dir = &mods_base(game_dir);
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(game_dir.join("mods")) else {
         return out;
@@ -135,7 +142,15 @@ fn launcher_log_path() -> std::path::PathBuf {
 /// Collects `game_dir/viper.log` plus tails of any per-mod `game_dir/mods/*.log` files
 /// (since VIper splits logs into `mods/<name>.log` when multiple mods are loaded).
 fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
+    let game_dir = &mods_base(game_dir);
     let mut out = String::new();
+    // The loader's own log (which runtime, the build check, which mods loaded).
+    let core = read_tail(&game_dir.join("logs").join("viper-core.log"), 64 * 1024);
+    if !core.is_empty() {
+        out.push_str("--- viper-core.log ---\n");
+        out.push_str(&core);
+        out.push('\n');
+    }
     let main_log = read_tail(&game_dir.join("viper.log"), MAX_VIPER_LOG_BYTES);
     if !main_log.is_empty() {
         out.push_str(&main_log);

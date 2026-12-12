@@ -161,7 +161,22 @@ fn log(home: &Path, msg: &str, code: u32) {
 
 type StartFn = unsafe extern "C" fn(*const StartInfo) -> i32;
 
+/// Whether this process is VIper's own launcher (`viper.exe`, `viper.previous.exe`, ...): it
+/// imports `xinput1_4.dll` too, and the proxy may sit in its folder beside a runtime VIper manages.
+fn in_launcher() -> bool {
+    let mut p = Path::new();
+    p.n = unsafe { GetModuleFileNameW(core::ptr::null_mut(), p.b.as_mut_ptr(), p.b.len() as u32) } as usize;
+    let name = p.b[..p.n].rsplit(|&c| c == 0x5C || c == 0x2F).next().unwrap_or(&[]);
+    let lower = |c: u16| if (0x41..=0x5A).contains(&c) { c + 0x20 } else { c };
+    let prefix: [u16; 6] = [0x76, 0x69, 0x70, 0x65, 0x72, 0x2E]; // "viper."
+    name.len() > prefix.len() && name.iter().zip(prefix).all(|(&c, p)| lower(c) == p)
+}
+
 pub fn start(me: H) {
+    // Not in VIper's own launcher, and not when the game is started without mods (VIPER_OFF=1).
+    if in_launcher() || Path::new().env("VIPER_OFF") {
+        return;
+    }
     let Some(home) = home() else { return };
     let mut src = Path::new();
     if !src.env("VIPER_CORE") {

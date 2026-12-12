@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Les koden, rapporter problemer og send pull requests",
   "app.github.sourceShort": "Kildekode & PR",
   "app.github.sourceTitle": "Kildekode & PR på GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} aktiv mod lenket rent inn i en egen kopi – de originale spillfilene dine forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer.",
-    "other": "{count} aktive mods lenket rent inn i en egen kopi – de originale spillfilene dine forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer."
-  },
   "app.hero.betaPill": "BETAKANAL",
   "app.hero.eyebrow": "MOD-LASTER FOR GTA VI",
   "app.hero.fullChangelog": "Hele endringsloggen »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Send inn modforslag",
   "app.upload.title": "Last opp en mod",
   "app.upload.uploading": "Laster opp...",
-  "app.loader.asi": "Last inn VIper uten å patche spillet",
-  "app.loader.asi.desc": "Beta. På: kjøremiljøet laster VIper fra sin egen mod-mappe, og spillet kjører fra den uendrede filen. Av: VIper patcher en kopi av spillet som før. Gjelder fra neste oppstart."
+  "app.launch.ownLauncher": "Vi anbefaler å bruke americas launcher i stedet for viper.exe",
+  "app.runtimes.title": "Dine kjøremiljøer",
+  "app.runtimes.desc": "VIper lastes inn i kjøremiljøet du allerede bruker. Start spillet fra din egen launcher: modene i %LOCALAPPDATA%\\VIper\\mods lastes i hvert kjøremiljø som er slått på her.",
+  "app.runtimes.find": "Legg til et kjøremiljø…",
+  "app.runtimes.none": "Ingen kjøremiljø funnet ennå. Legg til ditt med «Legg til et kjøremiljø…».",
+  "app.runtimes.viaModsFolder": "via mod-mappen",
+  "app.runtimes.viaDarnerMods": "via mod-mappen (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "ikke funnet på denne PC-en",
+  "app.runtimes.otherXinput": "det ligger en annen xinput1_4.dll ved siden av; VIper rører den ikke",
+  "app.runtimes.findFolderFor": "Finn {runtime}-mappen min",
+  "app.runtimes.lastNone": "ikke startet med VIper ennå",
+  "app.runtimes.lastOk": "siste start {when}: lastede moder: {count}",
+  "app.runtimes.lastUnsupported": "siste start {when}: denne spillversjonen støttes ikke; spillet kjørte uten moder",
+  "app.runtimes.lastFailed": "siste start {when}: VIper startet ikke ({detail})",
+  "app.running.from": {
+    "one": "Kjører fra {runtime} · spillversjon OK · lastede moder: {count}",
+    "other": "Kjører fra {runtime} · spillversjon OK · lastede moder: {count}"
+  },
+  "app.running.unsupported": "Kjører fra {runtime} · VIper støtter ikke denne spillversjonen; spillet kjører uten moder",
+  "app.hero.activeModsLoader": {
+    "one": "Aktive moder: {count}. De lastes inn i ditt eget kjøremiljø; spillfilene forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer.",
+    "other": "Aktive moder: {count}. De lastes inn i ditt eget kjøremiljø; spillfilene forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer."
+  }
 }

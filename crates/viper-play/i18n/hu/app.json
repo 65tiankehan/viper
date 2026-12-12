@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Olvasd a kódot, jelents hibákat és küldj pull requesteket",
   "app.github.sourceShort": "Forrás és PR-ek",
   "app.github.sourceTitle": "Forrás és PR-ek a GitHubon",
-  "app.hero.activeMods": {
-    "one": "{count} aktív mod tisztán egy külön másolatba linkelve — az eredeti játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg játék közben: {keys} vagy {altKey}.",
-    "other": "{count} aktív mod tisztán egy külön másolatba linkelve — az eredeti játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg játék közben: {keys} vagy {altKey}."
-  },
   "app.hero.betaPill": "BÉTA CSATORNA",
   "app.hero.eyebrow": "GTA VI MODBETÖLTŐ",
   "app.hero.fullChangelog": "Teljes változásnapló »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Modjavaslat beküldése",
   "app.upload.title": "Mod feltöltése",
   "app.upload.uploading": "Feltöltés...",
-  "app.loader.asi": "A VIper betöltése a játék módosítása nélkül",
-  "app.loader.asi.desc": "Béta. Be: a futtatókörnyezet a saját modmappájából tölti be a VIpert, a játék pedig a módosítatlan fájljából fut. Ki: a VIper a korábbiak szerint a játék egy másolatát módosítja. A következő indítástól érvényes."
+  "app.launch.ownLauncher": "Az americas launcher használatát javasoljuk a viper.exe helyett",
+  "app.runtimes.title": "Futtatókörnyezeteid",
+  "app.runtimes.desc": "A VIper abba a futtatókörnyezetbe töltődik be, amelyet már használsz. A játékot a saját indítódból indítsd: a %LOCALAPPDATA%\\VIper\\mods modjai minden itt bekapcsolt környezetben betöltődnek.",
+  "app.runtimes.find": "Futtatókörnyezet hozzáadása…",
+  "app.runtimes.none": "Még nem található futtatókörnyezet. Add hozzá a sajátodat a „Futtatókörnyezet hozzáadása…” gombbal.",
+  "app.runtimes.viaModsFolder": "a mod-mappáján keresztül",
+  "app.runtimes.viaDarnerMods": "a mod-mappáján keresztül (DARNER_MODS)",
+  "app.runtimes.viaProxy": "az xinput1_4.dll-en keresztül",
+  "app.runtimes.notFound": "nem található ezen a gépen",
+  "app.runtimes.otherXinput": "mellette egy másik xinput1_4.dll van; a VIper nem nyúl hozzá",
+  "app.runtimes.findFolderFor": "A(z) {runtime} mappám megkeresése",
+  "app.runtimes.lastNone": "még nem indult VIperrel",
+  "app.runtimes.lastOk": "utolsó indítás {when}: betöltött modok: {count}",
+  "app.runtimes.lastUnsupported": "utolsó indítás {when}: ez a játékverzió nem támogatott; a játék modok nélkül futott",
+  "app.runtimes.lastFailed": "utolsó indítás {when}: a VIper nem indult el ({detail})",
+  "app.running.from": {
+    "one": "Fut innen: {runtime} · játékverzió rendben · betöltött modok: {count}",
+    "other": "Fut innen: {runtime} · játékverzió rendben · betöltött modok: {count}"
+  },
+  "app.running.unsupported": "Fut innen: {runtime} · a VIper nem támogatja ezt a játékverziót; a játék modok nélkül fut",
+  "app.hero.activeModsLoader": {
+    "one": "Aktív modok: {count}. A saját futtatókörnyezetedbe töltődnek; a játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg a játékban a(z) {keys} vagy {altKey} billentyűt.",
+    "other": "Aktív modok: {count}. A saját futtatókörnyezetedbe töltődnek; a játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg a játékban a(z) {keys} vagy {altKey} billentyűt."
+  }
 }

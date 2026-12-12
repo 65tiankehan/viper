@@ -289,6 +289,8 @@
   "native.update.promptTitle": "Διαθέσιμη ενημέρωση VIper",
   "native.update.promptUpdate": "Ενημέρωση VIper",
   "native.update.promptUpdateNow": "Ενημέρωση του VIper τώρα;",
-  "native.loader.asiOn": "Το VIper φορτώνεται πλέον χωρίς τροποποίηση του παιχνιδιού (από την επόμενη εκκίνηση).",
-  "native.loader.asiOff": "Το VIper τροποποιεί ξανά ένα αντίγραφο του παιχνιδιού (από την επόμενη εκκίνηση)."
+  "native.runtimes.on": "Το VIper είναι ενεργό για αυτό το περιβάλλον.",
+  "native.runtimes.off": "Το VIper είναι ανενεργό για αυτό το περιβάλλον.",
+  "native.runtimes.findTitle": "Βρείτε το πρόγραμμα του περιβάλλοντός σας (.exe)",
+  "native.runtimes.added": "Προστέθηκε το {runtime}: το VIper θα φορτώνεται σε αυτό από την επόμενη εκκίνηση."
 }

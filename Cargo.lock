@@ -2321,7 +2321,7 @@ version = "0.2.27-beta.1"
 
 [[package]]
 name = "viper-loader"
-version = "0.2.26-beta.8"
+version = "0.2.27-beta.1"
 dependencies = [
  "viper-layout",
  "viper-patch",

@@ -283,6 +283,8 @@
   "native.update.promptTitle": "Có bản cập nhật VIper",
   "native.update.promptUpdate": "Cập nhật VIper",
   "native.update.promptUpdateNow": "Cập nhật VIper ngay?",
-  "native.loader.asiOn": "VIper giờ được tải mà không vá trò chơi (từ lần khởi động tiếp theo).",
-  "native.loader.asiOff": "VIper lại vá một bản sao của trò chơi (từ lần khởi động tiếp theo)."
+  "native.runtimes.on": "VIper đang bật cho runtime này.",
+  "native.runtimes.off": "VIper đang tắt cho runtime này.",
+  "native.runtimes.findTitle": "Tìm chương trình runtime của bạn (.exe)",
+  "native.runtimes.added": "Đã thêm {runtime}: VIper sẽ được nạp vào từ lần khởi động tới."
 }

@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Lis le code, signale des problèmes et envoie des pull requests",
   "app.github.sourceShort": "Source et PR",
   "app.github.sourceTitle": "Source et PR sur GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} mod actif lié proprement dans une copie séparée — tes fichiers de jeu d'origine restent intacts. Appuie sur {keys} ou {altKey} en jeu pour le trainer VIper.",
-    "other": "{count} mods actifs liés proprement dans une copie séparée — tes fichiers de jeu d'origine restent intacts. Appuie sur {keys} ou {altKey} en jeu pour le trainer VIper."
-  },
   "app.hero.betaPill": "CANAL BÊTA",
   "app.hero.eyebrow": "CHARGEUR DE MODS GTA VI",
   "app.hero.fullChangelog": "Toutes les notes de version »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Envoyer la suggestion de mod",
   "app.upload.title": "Envoyer un mod",
   "app.upload.uploading": "Envoi...",
-  "app.loader.asi": "Charger VIper sans patcher le jeu",
-  "app.loader.asi.desc": "Bêta. Activé : le runtime charge VIper depuis son propre dossier de mods et le jeu tourne depuis son fichier intact. Désactivé : VIper patche une copie du jeu, comme avant. S'applique au prochain lancement."
+  "app.launch.ownLauncher": "Nous recommandons d'utiliser americas launcher plutôt que viper.exe",
+  "app.runtimes.title": "Vos runtimes",
+  "app.runtimes.desc": "VIper se charge dans le runtime que vous utilisez déjà. Lancez le jeu depuis votre propre launcher : les mods de %LOCALAPPDATA%\\VIper\\mods se chargent dans chaque runtime activé ici.",
+  "app.runtimes.find": "Ajouter un runtime…",
+  "app.runtimes.none": "Aucun runtime trouvé pour l'instant. Ajoutez le vôtre avec « Ajouter un runtime… ».",
+  "app.runtimes.viaModsFolder": "via son dossier de mods",
+  "app.runtimes.viaDarnerMods": "via son dossier de mods (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "introuvable sur ce PC",
+  "app.runtimes.otherXinput": "un autre xinput1_4.dll est à côté ; VIper n'y touche pas",
+  "app.runtimes.findFolderFor": "Trouver mon dossier {runtime}",
+  "app.runtimes.lastNone": "pas encore lancé avec VIper",
+  "app.runtimes.lastOk": "dernier lancement {when} : mods chargés : {count}",
+  "app.runtimes.lastUnsupported": "dernier lancement {when} : cette version du jeu n'est pas prise en charge ; le jeu a tourné sans mods",
+  "app.runtimes.lastFailed": "dernier lancement {when} : VIper n'a pas démarré ({detail})",
+  "app.running.from": {
+    "one": "Lancé depuis {runtime} · version du jeu OK · mods chargés : {count}",
+    "other": "Lancé depuis {runtime} · version du jeu OK · mods chargés : {count}"
+  },
+  "app.running.unsupported": "Lancé depuis {runtime} · cette version du jeu n'est pas prise en charge par VIper ; le jeu tourne sans mods",
+  "app.hero.activeModsLoader": {
+    "one": "Mods actifs : {count}. Ils se chargent dans votre propre runtime ; les fichiers du jeu restent intacts. Appuyez sur {keys} ou {altKey} en jeu pour ouvrir le VIper Trainer.",
+    "other": "Mods actifs : {count}. Ils se chargent dans votre propre runtime ; les fichiers du jeu restent intacts. Appuyez sur {keys} ou {altKey} en jeu pour ouvrir le VIper Trainer."
+  }
 }

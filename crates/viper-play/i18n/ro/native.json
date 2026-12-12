@@ -295,6 +295,8 @@
   "native.update.promptTitle": "Este disponibilă o actualizare VIper",
   "native.update.promptUpdate": "Actualizează",
   "native.update.promptUpdateNow": "Actualizezi VIper acum?",
-  "native.loader.asiOn": "VIper se încarcă acum fără a modifica jocul (de la următoarea pornire).",
-  "native.loader.asiOff": "VIper modifică din nou o copie a jocului (de la următoarea pornire)."
+  "native.runtimes.on": "VIper este activat pentru acest mediu.",
+  "native.runtimes.off": "VIper este dezactivat pentru acest mediu.",
+  "native.runtimes.findTitle": "Găsește programul mediului tău de rulare (.exe)",
+  "native.runtimes.added": "{runtime} adăugat: VIper se va încărca în el de la următoarea pornire."
 }

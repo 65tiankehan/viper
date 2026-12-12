@@ -289,6 +289,8 @@
   "native.update.promptTitle": "Ein VIper-Update ist verfügbar",
   "native.update.promptUpdate": "Aktualisieren",
   "native.update.promptUpdateNow": "VIper jetzt aktualisieren?",
-  "native.loader.asiOn": "VIper lädt jetzt, ohne das Spiel zu patchen (ab dem nächsten Start).",
-  "native.loader.asiOff": "VIper patcht wieder eine Kopie des Spiels (ab dem nächsten Start)."
+  "native.runtimes.on": "VIper ist für diese Laufzeit an.",
+  "native.runtimes.off": "VIper ist für diese Laufzeit aus.",
+  "native.runtimes.findTitle": "Wähle das Programm deiner Laufzeit (.exe)",
+  "native.runtimes.added": "{runtime} hinzugefügt: VIper lädt sich ab dem nächsten Start hinein."
 }

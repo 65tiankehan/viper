@@ -59,11 +59,6 @@
   "app.github.sourceHint": "Citește codul, raportează probleme și trimite pull requesturi",
   "app.github.sourceShort": "Sursă și PR-uri",
   "app.github.sourceTitle": "Sursă și PR-uri pe GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} mod activ legat curat într-o copie separată — fișierele originale ale jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
-    "few": "{count} moduri active legate curat într-o copie separată — fișierele originale ale jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
-    "other": "{count} de moduri active legate curat într-o copie separată — fișierele originale ale jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer."
-  },
   "app.hero.betaPill": "CANAL BETA",
   "app.hero.eyebrow": "ÎNCĂRCĂTOR DE MODURI GTA VI",
   "app.hero.fullChangelog": "Istoric complet »",
@@ -402,6 +397,30 @@
   "app.upload.submit": "Trimite sugestia de mod",
   "app.upload.title": "Încarcă un mod",
   "app.upload.uploading": "Se încarcă...",
-  "app.loader.asi": "Încarcă VIper fără a modifica jocul",
-  "app.loader.asi.desc": "Beta. Pornit: mediul de rulare încarcă VIper din propriul dosar de moduri, iar jocul rulează din fișierul său nemodificat. Oprit: VIper modifică o copie a jocului, ca înainte. Se aplică de la următoarea pornire."
+  "app.launch.ownLauncher": "Îți recomandăm să folosești americas launcher în loc de viper.exe",
+  "app.runtimes.title": "Mediile tale de rulare",
+  "app.runtimes.desc": "VIper se încarcă în mediul de rulare pe care îl folosești deja. Pornește jocul din propriul launcher: modurile din %LOCALAPPDATA%\\VIper\\mods se încarcă în fiecare mediu activat aici.",
+  "app.runtimes.find": "Adaugă un mediu de rulare…",
+  "app.runtimes.none": "Niciun mediu de rulare găsit încă. Adaugă-l pe al tău cu „Adaugă un mediu de rulare…”.",
+  "app.runtimes.viaModsFolder": "prin dosarul său de moduri",
+  "app.runtimes.viaDarnerMods": "prin dosarul său de moduri (DARNER_MODS)",
+  "app.runtimes.viaProxy": "prin xinput1_4.dll",
+  "app.runtimes.notFound": "negăsit pe acest PC",
+  "app.runtimes.otherXinput": "lângă el e alt xinput1_4.dll; VIper nu îl atinge",
+  "app.runtimes.findFolderFor": "Găsește dosarul meu {runtime}",
+  "app.runtimes.lastNone": "încă nepornit cu VIper",
+  "app.runtimes.lastOk": "ultima pornire {when}: moduri încărcate: {count}",
+  "app.runtimes.lastUnsupported": "ultima pornire {when}: această versiune a jocului nu este acceptată; jocul a rulat fără moduri",
+  "app.runtimes.lastFailed": "ultima pornire {when}: VIper nu a pornit ({detail})",
+  "app.running.from": {
+    "one": "Rulează din {runtime} · versiunea jocului OK · moduri încărcate: {count}",
+    "few": "Rulează din {runtime} · versiunea jocului OK · moduri încărcate: {count}",
+    "other": "Rulează din {runtime} · versiunea jocului OK · moduri încărcate: {count}"
+  },
+  "app.running.unsupported": "Rulează din {runtime} · VIper nu acceptă această versiune a jocului; jocul rulează fără moduri",
+  "app.hero.activeModsLoader": {
+    "one": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
+    "few": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
+    "other": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer."
+  }
 }

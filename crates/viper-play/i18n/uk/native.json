@@ -301,6 +301,8 @@
   "native.update.promptTitle": "Доступне оновлення VIper",
   "native.update.promptUpdate": "Оновити VIper",
   "native.update.promptUpdateNow": "Оновити VIper зараз?",
-  "native.loader.asiOn": "Тепер VIper завантажується без змінення гри (з наступного запуску).",
-  "native.loader.asiOff": "VIper знову змінює копію гри (з наступного запуску)."
+  "native.runtimes.on": "VIper увімкнено для цього середовища.",
+  "native.runtimes.off": "VIper вимкнено для цього середовища.",
+  "native.runtimes.findTitle": "Вкажіть програму свого середовища запуску (.exe)",
+  "native.runtimes.added": "{runtime} додано: VIper завантажиться в нього з наступного запуску."
 }

@@ -295,6 +295,8 @@
   "native.update.promptTitle": "Je k dispozici aktualizace VIper",
   "native.update.promptUpdate": "Aktualizovat",
   "native.update.promptUpdateNow": "Aktualizovat VIper teď?",
-  "native.loader.asiOn": "VIper se nyní načítá bez úpravy hry (od příštího spuštění).",
-  "native.loader.asiOff": "VIper opět upravuje kopii hry (od příštího spuštění)."
+  "native.runtimes.on": "VIper je pro toto prostředí zapnutý.",
+  "native.runtimes.off": "VIper je pro toto prostředí vypnutý.",
+  "native.runtimes.findTitle": "Najděte program svého prostředí (.exe)",
+  "native.runtimes.added": "{runtime} přidáno: VIper se do něj načte od příštího spuštění."
 }

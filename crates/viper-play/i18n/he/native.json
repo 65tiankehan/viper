@@ -295,6 +295,8 @@
   "native.update.promptTitle": "יש עדכון ל-VIper",
   "native.update.promptUpdate": "עדכון VIper",
   "native.update.promptUpdateNow": "לעדכן את VIper עכשיו?",
-  "native.loader.asiOn": "VIper נטען עכשיו בלי לשנות את המשחק (מההפעלה הבאה).",
-  "native.loader.asiOff": "VIper שוב משנה עותק של המשחק (מההפעלה הבאה)."
+  "native.runtimes.on": "VIper מופעל עבור סביבת ההרצה הזו.",
+  "native.runtimes.off": "VIper כבוי עבור סביבת ההרצה הזו.",
+  "native.runtimes.findTitle": "מצא את תוכנית סביבת ההרצה שלך (.exe)",
+  "native.runtimes.added": "{runtime} נוספה: VIper ייטען אליה מההפעלה הבאה."
 }

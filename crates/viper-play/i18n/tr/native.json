@@ -289,6 +289,8 @@
   "native.update.promptTitle": "Bir VIper güncellemesi mevcut",
   "native.update.promptUpdate": "VIper'ı Güncelle",
   "native.update.promptUpdateNow": "VIper şimdi güncellensin mi?",
-  "native.loader.asiOn": "VIper artık oyunu yamalamadan yükleniyor (bir sonraki başlatmada).",
-  "native.loader.asiOff": "VIper yeniden oyunun bir kopyasını yamalıyor (bir sonraki başlatmada)."
+  "native.runtimes.on": "VIper bu ortam için açık.",
+  "native.runtimes.off": "VIper bu ortam için kapalı.",
+  "native.runtimes.findTitle": "Çalışma ortamınızın programını bulun (.exe)",
+  "native.runtimes.added": "{runtime} eklendi: VIper bir sonraki başlatmadan itibaren ona yüklenecek."
 }

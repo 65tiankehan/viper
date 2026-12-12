@@ -59,9 +59,6 @@
   "app.github.sourceHint": "閱讀程式碼、回報問題並提交 Pull Request",
   "app.github.sourceShort": "原始碼與 PR",
   "app.github.sourceTitle": "GitHub 上的原始碼與 PR",
-  "app.hero.activeMods": {
-    "other": "{count} 個啟用中的模組已乾淨地連結到獨立副本 — 你的原始遊戲檔案完全不受影響。在遊戲中按 {keys} 或 {altKey} 開啟 VIper 修改器。"
-  },
   "app.hero.betaPill": "測試版通道",
   "app.hero.eyebrow": "GTA VI 模組載入器",
   "app.hero.fullChangelog": "完整更新日誌 »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "提交模組建議",
   "app.upload.title": "上傳模組",
   "app.upload.uploading": "正在上傳...",
-  "app.loader.asi": "不修補遊戲即可載入 VIper",
-  "app.loader.asi.desc": "測試版。開啟：執行環境從自己的 mods 資料夾載入 VIper，遊戲從未經修改的原始檔案執行。關閉：VIper 像以前一樣修補遊戲的副本。下次啟動時生效。"
+  "app.launch.ownLauncher": "我們建議使用 americas launcher 而不是 viper.exe",
+  "app.runtimes.title": "你的執行環境",
+  "app.runtimes.desc": "VIper 會載入到你正在使用的執行環境中。請從你自己的啟動器啟動遊戲：%LOCALAPPDATA%\\VIper\\mods 中的模組會在這裡開啟的每個執行環境中載入。",
+  "app.runtimes.find": "新增執行環境…",
+  "app.runtimes.none": "尚未找到執行環境。請透過「新增執行環境…」新增你的執行環境。",
+  "app.runtimes.viaModsFolder": "透過其模組資料夾",
+  "app.runtimes.viaDarnerMods": "透過其模組資料夾 (DARNER_MODS)",
+  "app.runtimes.viaProxy": "透過 xinput1_4.dll",
+  "app.runtimes.notFound": "在此電腦上找不到",
+  "app.runtimes.otherXinput": "旁邊已有另一個 xinput1_4.dll；VIper 不會動它",
+  "app.runtimes.findFolderFor": "尋找我的 {runtime} 資料夾",
+  "app.runtimes.lastNone": "尚未與 VIper 一起啟動",
+  "app.runtimes.lastOk": "上次啟動 {when}：已載入模組：{count}",
+  "app.runtimes.lastUnsupported": "上次啟動 {when}：不支援此遊戲版本；遊戲在無模組狀態下執行",
+  "app.runtimes.lastFailed": "上次啟動 {when}：VIper 未啟動（{detail}）",
+  "app.running.from": {
+    "other": "正透過 {runtime} 執行 · 遊戲版本正常 · 已載入模組：{count}"
+  },
+  "app.running.unsupported": "正透過 {runtime} 執行 · VIper 不支援此遊戲版本；遊戲在無模組狀態下執行",
+  "app.hero.activeModsLoader": {
+    "other": "已啟用模組：{count}。它們會載入到你自己的執行環境中；遊戲檔案保持原樣。在遊戲中按 {keys} 或 {altKey} 開啟 VIper 訓練器。"
+  }
 }

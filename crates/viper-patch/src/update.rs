@@ -232,10 +232,6 @@ struct UpdateState {
     /// Share one save folder across all runtimes (default `true` when unset).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     share_saves: Option<bool>,
-    /// Loader mode "asi": the runtime loads VIper from its mods folder and the game runs from its
-    /// untouched executable (`crate::asi`). Off when unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    asi_loader: Option<bool>,
     /// Store mod ids the player starred in the Mod Marketplace.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     favorite_mods: Vec<String>,
@@ -398,19 +394,6 @@ pub fn set_custom_launch_args(dir: &Path, args: &str) -> Result<(), String> {
 /// Whether saves are shared across all runtimes (defaults to `true`).
 pub fn share_saves(dir: &Path) -> bool {
     UpdateState::load(dir).share_saves.unwrap_or(true)
-}
-
-/// Whether the launcher uses loader mode "asi" (the launcher's "Load VIper without patching the
-/// game" switch; off by default).
-pub fn asi_loader(dir: &Path) -> bool {
-    UpdateState::load(dir).asi_loader.unwrap_or(false)
-}
-
-/// Turns loader mode "asi" on or off.
-pub fn set_asi_loader(dir: &Path, enabled: bool) -> Result<(), String> {
-    let mut state = UpdateState::load(dir);
-    state.asi_loader = Some(enabled);
-    state.save(dir)
 }
 
 /// Enables or disables sharing one save folder across all runtimes.
@@ -1854,19 +1837,6 @@ mod tests {
             ]
         );
         std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn asi_loader_defaults_off_and_persists() {
-        let d = std::env::temp_dir().join(format!("viper-asi-loader-setting-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        assert!(!asi_loader(&d), "off by default");
-        set_asi_loader(&d, true).unwrap();
-        assert!(asi_loader(&d));
-        set_asi_loader(&d, false).unwrap();
-        assert!(!asi_loader(&d));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

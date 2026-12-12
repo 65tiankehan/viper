@@ -283,6 +283,8 @@
   "native.update.promptTitle": "VIper 有可用更新",
   "native.update.promptUpdate": "更新 VIper",
   "native.update.promptUpdateNow": "现在更新 VIper？",
-  "native.loader.asiOn": "VIper 现在无需修补游戏即可加载（下次启动时生效）。",
-  "native.loader.asiOff": "VIper 重新修补游戏的副本（下次启动时生效）。"
+  "native.runtimes.on": "此运行环境已开启 VIper。",
+  "native.runtimes.off": "此运行环境已关闭 VIper。",
+  "native.runtimes.findTitle": "找到你的运行环境程序（.exe）",
+  "native.runtimes.added": "已添加 {runtime}：从下次启动起 VIper 会加载到其中。"
 }

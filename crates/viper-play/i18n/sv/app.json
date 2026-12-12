@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Läs koden, rapportera problem och skicka pull requests",
   "app.github.sourceShort": "Källkod & PR",
   "app.github.sourceTitle": "Källkod & PR på GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} aktiv mod länkad rent till en separat kopia – dina originalfiler förblir orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer.",
-    "other": "{count} aktiva moddar länkade rent till en separat kopia – dina originalfiler förblir orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer."
-  },
   "app.hero.betaPill": "BETAKANAL",
   "app.hero.eyebrow": "MODLADDARE FÖR GTA VI",
   "app.hero.fullChangelog": "Hela ändringsloggen »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Skicka in modförslag",
   "app.upload.title": "Ladda upp en mod",
   "app.upload.uploading": "Laddar upp...",
-  "app.loader.asi": "Ladda VIper utan att patcha spelet",
-  "app.loader.asi.desc": "Beta. På: körmiljön laddar VIper från sin egen moddmapp och spelet körs från sin orörda fil. Av: VIper patchar en kopia av spelet, som tidigare. Gäller från nästa start."
+  "app.launch.ownLauncher": "Vi rekommenderar att du använder americas launcher i stället för viper.exe",
+  "app.runtimes.title": "Dina körmiljöer",
+  "app.runtimes.desc": "VIper laddas in i den körmiljö du redan använder. Starta spelet från din egen launcher: moddarna i %LOCALAPPDATA%\\VIper\\mods laddas i varje körmiljö som är påslagen här.",
+  "app.runtimes.find": "Lägg till en körmiljö…",
+  "app.runtimes.none": "Ingen körmiljö hittad än. Lägg till din med ”Lägg till en körmiljö…”.",
+  "app.runtimes.viaModsFolder": "via dess moddmapp",
+  "app.runtimes.viaDarnerMods": "via dess moddmapp (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "hittades inte på den här datorn",
+  "app.runtimes.otherXinput": "en annan xinput1_4.dll ligger bredvid; VIper rör den inte",
+  "app.runtimes.findFolderFor": "Hitta min {runtime}-mapp",
+  "app.runtimes.lastNone": "inte startad med VIper än",
+  "app.runtimes.lastOk": "senaste start {when}: laddade moddar: {count}",
+  "app.runtimes.lastUnsupported": "senaste start {when}: den här spelversionen stöds inte; spelet kördes utan moddar",
+  "app.runtimes.lastFailed": "senaste start {when}: VIper startade inte ({detail})",
+  "app.running.from": {
+    "one": "Körs från {runtime} · spelversionen OK · laddade moddar: {count}",
+    "other": "Körs från {runtime} · spelversionen OK · laddade moddar: {count}"
+  },
+  "app.running.unsupported": "Körs från {runtime} · VIper stöder inte den här spelversionen; spelet körs utan moddar",
+  "app.hero.activeModsLoader": {
+    "one": "Aktiva moddar: {count}. De laddas in i din egen körmiljö; dina spelfiler lämnas orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer.",
+    "other": "Aktiva moddar: {count}. De laddas in i din egen körmiljö; dina spelfiler lämnas orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer."
+  }
 }

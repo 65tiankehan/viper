@@ -170,6 +170,57 @@ export interface DetectedSaveSource {
 }
 
 const MANAGED_RUNTIME_PREFIX = "managed:";
+/** One game process VIper ran in (`<VIper folder>\\status\\<pid>.json`, `viper_patch::loader::StatusFile`). */
+type RuntimeStatus = {
+  pid: number;
+  startedAt: number;
+  heartbeat: number;
+  runtimeExe: string;
+  via: string;
+  state: string;
+  detail: string;
+  gameBuildOk: boolean;
+  modsLoaded: string[];
+  modsRefused: { name: string; why: string }[];
+  legacyPaths: string[];
+  live: boolean;
+};
+
+/** A row of "Your runtimes" (`viper_patch::loader::RuntimeView`). */
+type YourRuntime = {
+  id: string;
+  kind: "victory" | "darner" | "larp" | "proxy";
+  name: string;
+  route: "mods-folder" | "darner-mods" | "proxy";
+  place: string;
+  found: boolean;
+  enabled: boolean;
+  installed: boolean;
+  note: string | null;
+  last: RuntimeStatus | null;
+};
+
+/** The runtime's name for "Running from ...", from its executable. */
+function runtimeName(exe: string): string {
+  const l = exe.toLowerCase();
+  const names: [string, string][] = [
+    ["revictory", "ReVIctory"],
+    ["xmem", "VIctory-xmem"],
+    ["vodka", "VODKA"],
+    ["foxhound", "FoxHound"],
+    ["ocean", "Ocean Drive"],
+    ["larp-amd", "LARP (AMD)"],
+    ["larp", "LARP"],
+    ["darner", "Darner"],
+    ["leila", "Leila"],
+    ["victory", "VIctory"],
+  ];
+  for (const [needle, name] of names) {
+    if (l.includes(needle)) return name;
+  }
+  return exe.split(/[\\/]/).pop() || exe;
+}
+
 
 export interface LauncherState {
   version: string;
@@ -210,7 +261,9 @@ export interface LauncherState {
   customEnvVars?: string;
   customLaunchArgs?: string;
   shareSaves?: boolean;
-  asiLoader?: boolean;
+  yourRuntimes?: YourRuntime[];
+  running?: RuntimeStatus | null;
+  launchedByViper?: boolean;
   activeSavesPath?: string | null;
   detectedSaves?: DetectedSaveSource[];
   switchOffer: SwitchOffer | null;
@@ -1949,13 +2002,28 @@ export default function App() {
     }
   };
 
-  const asiLoaderEnabled = state.asiLoader ?? false;
-  const handleToggleAsiLoader = () => {
-    const next = !asiLoaderEnabled;
-    setState((s) => ({ ...s, asiLoader: next }));
+  const yourRuntimes = state.yourRuntimes ?? [];
+  const running = state.running ?? null;
+  const handleToggleRuntime = (id: string, enabled: boolean) => {
+    setState((s) => ({
+      ...s,
+      yourRuntimes: (s.yourRuntimes ?? []).map((r) => (r.id === id ? { ...r, enabled } : r)),
+    }));
     if (isNative) {
-      send({ type: "set_asi_loader", enabled: next });
+      send({ type: "set_runtime_enabled", id, enabled });
     }
+  };
+  const handleFindRuntime = () => {
+    if (isNative) {
+      send({ type: "find_runtime_folder" });
+    }
+  };
+  const lastStartText = (st: RuntimeStatus | null) => {
+    if (!st) return t("app.runtimes.lastNone");
+    const when = new Date(st.startedAt * 1000).toLocaleString();
+    if (st.state === "unsupported") return t("app.runtimes.lastUnsupported", { when });
+    if (st.state === "running") return t("app.runtimes.lastOk", { when, count: st.modsLoaded.length });
+    return t("app.runtimes.lastFailed", { when, detail: st.detail || st.state });
   };
 
   const shareSavesEnabled = state.shareSaves ?? true;
@@ -3498,8 +3566,16 @@ export default function App() {
                   <p className={state.updateAvailable?.notes ? "hero-notes" : undefined}>
                     {state.updateAvailable?.notes
                       ? state.updateAvailable.notes
-                      : tn("app.hero.activeMods", state.installedMods.filter((m) => m.enabled && !m.native).length, { keys: "F4", altKey: "M" })}
+                      : tn("app.hero.activeModsLoader", state.installedMods.filter((m) => m.enabled && !m.native).length, { keys: "F4", altKey: "M" })}
                   </p>
+                  {running && running.live && (
+                    <div className="running-from">
+                      {running.gameBuildOk
+                        ? tn("app.running.from", running.modsLoaded.length, { runtime: runtimeName(running.runtimeExe) })
+                        : t("app.running.unsupported", { runtime: runtimeName(running.runtimeExe) })}
+                    </div>
+                  )}
+                  {state.launchedByViper && <div className="needs-game-notice own-launcher-notice">{t("app.launch.ownLauncher")}</div>}
                   {state.updateAvailable && (
                     <button
                       type="button"
@@ -3853,15 +3929,43 @@ export default function App() {
 
             <section className="card" style={{ marginTop: 14 }}>
               <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-                <label className="beta-toggle" style={{ margin: 0, padding: "4px 10px" }}>
-                  <input type="checkbox" checked={asiLoaderEnabled} onChange={handleToggleAsiLoader} />
-                  <span className="toggle-track">
-                    <span className="toggle-thumb" />
-                  </span>
-                  <span className="toggle-text">{t("app.loader.asi")}</span>
-                </label>
+                <h3>{t("app.runtimes.title")}</h3>
+                <button type="button" className="btn-secondary" onClick={handleFindRuntime}>
+                  {t("app.runtimes.find")}
+                </button>
               </div>
-              <div style={{ fontSize: 12, opacity: 0.78, lineHeight: 1.5, marginTop: 6 }}>{t("app.loader.asi.desc")}</div>
+              <div style={{ fontSize: 12, opacity: 0.78, lineHeight: 1.5, marginTop: 6 }}>{t("app.runtimes.desc")}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                {yourRuntimes.length === 0 && <div style={{ fontSize: 12, opacity: 0.7 }}>{t("app.runtimes.none")}</div>}
+                {yourRuntimes.map((r) => (
+                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <label className="beta-toggle" style={{ margin: 0, padding: "4px 10px" }}>
+                      <input type="checkbox" checked={r.enabled} onChange={() => handleToggleRuntime(r.id, !r.enabled)} />
+                      <span className="toggle-track">
+                        <span className="toggle-thumb" />
+                      </span>
+                      <span className="toggle-text">{r.name}</span>
+                    </label>
+                    <span className={`step-tag ${r.installed ? "done" : "muted"}`}>
+                      {r.route === "proxy" ? t("app.runtimes.viaProxy") : r.route === "darner-mods" ? t("app.runtimes.viaDarnerMods") : t("app.runtimes.viaModsFolder")}
+                    </span>
+                    <span style={{ fontSize: 11.5, opacity: 0.7, wordBreak: "break-all" }} title={r.place}>
+                      {!r.found
+                        ? t("app.runtimes.notFound")
+                        : r.note === "other-xinput"
+                          ? t("app.runtimes.otherXinput")
+                          : r.note === "find-folder"
+                            ? t("app.runtimes.findFolderFor", { runtime: r.name })
+                            : lastStartText(r.last)}
+                    </span>
+                    {(!r.found || r.note === "find-folder") && (
+                      <button type="button" className="btn-secondary" onClick={handleFindRuntime}>
+                        {t("app.runtimes.findFolderFor", { runtime: r.name })}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </section>
 
             <section className="card" style={{ marginTop: 14 }}>

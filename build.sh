@@ -13,14 +13,11 @@
 #   viper_outfit_editor.dll  the audio and outfits example
 #   viper_billboard.dll  the runtime textures example
 #   viper_hud_widgets.dll  the Scaleform movie example (instructional buttons, timer bar, countdown)
-#   viper_hotload.dll  the hot-reload host (docs/hot-reload.md), also built into viper-patch
-#   viper_asi.dll, viper_core.dll, xinput1_4.dll  the runtime loader (docs/architecture.md,
-#                      "Without patching"); xinput1_4.dll is for runtimes with no mods folder
-#   viper-patch        the patcher for this machine, with the example mod built in as its default
-#   viper-patch.exe    the same patcher for Windows (needs x86_64-w64-mingw32-gcc; skipped without it)
-#   viper-<version>-windows.zip  viper-patch.exe with README.txt, viper.toml and licenses (the
-#                      player download, viper.exe with VIctory built in, is made on Windows by
-#                      .github/workflows/release.yml)
+#   viper_hotload.dll  the hot-reload host (docs/hot-reload.md), also built into viper.exe
+#   viper_asi.dll, viper_core.dll, xinput1_4.dll  the loader (docs/architecture.md, "How VIper gets
+#                      into the game"), built into viper.exe; xinput1_4.dll is for runtimes with
+#                      no mods folder
+# (viper.exe, the player download, is built afterwards with these embedded: docs/releasing.md.)
 #
 # Usage: ./build.sh [mod-dir ...]   (extra mod crates to build into dist/ as well)
 # Needs a Rust toolchain; the Windows target is added with rustup if missing. No Windows SDK or
@@ -60,7 +57,7 @@ build_mod() {
 
 mkdir -p dist
 build_mod mods/examples/trainer
-# The hot-reload host, which viper-patch links when the game folder has a `hotreload` folder.
+# The hot-reload host, which the launcher puts into the mods folder when there is a `hotreload` folder.
 build_mod mods/hotload
 # The runtime loader: the stub a runtime loads from its mods folder, and the core it starts.
 build_mod loader/asi
@@ -110,30 +107,4 @@ build_mod mods/examples/hud_widgets
 for extra in "$@"; do
   build_mod "$extra"
 done
-cargo build --release -p viper-patch --config "target.$host.rustflags=[$(remap)]"
-check_paths target/release/viper-patch
-# Replace rather than overwrite, so a running copy of the old binary is left alone.
-cp target/release/viper-patch dist/.viper-patch.new && mv -f dist/.viper-patch.new dist/viper-patch
-
-# The Windows patcher and the release zip.
-if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-  win=x86_64-pc-windows-gnu
-  CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
-    cargo build --release -p viper-patch --target $win --config "target.$win.rustflags=[$(remap) \"-C\", \"target-feature=+crt-static\"]"
-  check_paths target/$win/release/viper-patch.exe
-  cp target/$win/release/viper-patch.exe dist/
-  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-  pkg=dist/viper-$version-windows
-  rm -rf "$pkg" "$pkg.zip"
-  mkdir "$pkg"
-  cp dist/viper-patch.exe mods/examples/trainer/viper.toml "$pkg/"
-  cp LICENSE "$pkg/LICENSE.txt"
-  cp crates/viper/menu/DejaVu-LICENSE "$pkg/DejaVu-LICENSE.txt"
-  sed 's/\r*$/\r/' docs/install-windows.txt > "$pkg/README.txt"
-  # Flat, so extracting it into the game folder puts viper-patch.exe next to the game.
-  (cd "$pkg" && zip -qrX "../viper-$version-windows.zip" .)
-  rm -rf "$pkg"
-else
-  echo "build.sh: x86_64-w64-mingw32-gcc not found; skipping the Windows patcher and release zip" >&2
-fi
 echo "built: $(ls dist | tr '\n' ' ')"

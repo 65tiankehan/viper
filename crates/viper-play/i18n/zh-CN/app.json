@@ -59,9 +59,6 @@
   "app.github.sourceHint": "阅读代码、报告问题并提交 Pull Request",
   "app.github.sourceShort": "源代码与 PR",
   "app.github.sourceTitle": "GitHub 上的源代码与 PR",
-  "app.hero.activeMods": {
-    "other": "{count} 个已启用的模组已干净地链接到独立副本中 — 你的原始游戏文件不会被改动。在游戏中按 {keys} 或 {altKey} 打开 VIper 修改器。"
-  },
   "app.hero.betaPill": "测试版通道",
   "app.hero.eyebrow": "GTA VI 模组加载器",
   "app.hero.fullChangelog": "完整更新日志 »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "提交模组建议",
   "app.upload.title": "上传模组",
   "app.upload.uploading": "正在上传...",
-  "app.loader.asi": "不修补游戏即可加载 VIper",
-  "app.loader.asi.desc": "测试版。开启：运行时从自己的 mods 文件夹加载 VIper，游戏从未经修改的原文件运行。关闭：VIper 像以前一样修补游戏的副本。下次启动时生效。"
+  "app.launch.ownLauncher": "我们建议使用 americas launcher 而不是 viper.exe",
+  "app.runtimes.title": "你的运行环境",
+  "app.runtimes.desc": "VIper 会加载到你正在使用的运行环境中。请从你自己的启动器启动游戏：%LOCALAPPDATA%\\VIper\\mods 中的模组会在这里开启的每个运行环境中加载。",
+  "app.runtimes.find": "添加运行环境…",
+  "app.runtimes.none": "尚未找到运行环境。请通过“添加运行环境…”添加你的运行环境。",
+  "app.runtimes.viaModsFolder": "通过其模组文件夹",
+  "app.runtimes.viaDarnerMods": "通过其模组文件夹 (DARNER_MODS)",
+  "app.runtimes.viaProxy": "通过 xinput1_4.dll",
+  "app.runtimes.notFound": "在此电脑上未找到",
+  "app.runtimes.otherXinput": "旁边已有另一个 xinput1_4.dll；VIper 不会动它",
+  "app.runtimes.findFolderFor": "查找我的 {runtime} 文件夹",
+  "app.runtimes.lastNone": "尚未与 VIper 一起启动",
+  "app.runtimes.lastOk": "上次启动 {when}：已加载模组：{count}",
+  "app.runtimes.lastUnsupported": "上次启动 {when}：不支持此游戏版本；游戏在无模组状态下运行",
+  "app.runtimes.lastFailed": "上次启动 {when}：VIper 未启动（{detail}）",
+  "app.running.from": {
+    "other": "正在通过 {runtime} 运行 · 游戏版本正常 · 已加载模组：{count}"
+  },
+  "app.running.unsupported": "正在通过 {runtime} 运行 · VIper 不支持此游戏版本；游戏在无模组状态下运行",
+  "app.hero.activeModsLoader": {
+    "other": "已启用模组：{count}。它们会加载到你自己的运行环境中；游戏文件保持原样。在游戏中按 {keys} 或 {altKey} 打开 VIper 训练器。"
+  }
 }

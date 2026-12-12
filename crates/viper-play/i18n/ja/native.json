@@ -283,6 +283,8 @@
   "native.update.promptTitle": "VIper のアップデートがあります",
   "native.update.promptUpdate": "VIper を更新",
   "native.update.promptUpdateNow": "今すぐ VIper を更新しますか？",
-  "native.loader.asiOn": "VIper はゲームにパッチを当てずに読み込まれるようになりました（次回の起動から）。",
-  "native.loader.asiOff": "VIper は再びゲームのコピーにパッチを当てます（次回の起動から）。"
+  "native.runtimes.on": "このランタイムで VIper はオンです。",
+  "native.runtimes.off": "このランタイムで VIper はオフです。",
+  "native.runtimes.findTitle": "ランタイムのプログラム (.exe) を選択",
+  "native.runtimes.added": "{runtime} を追加しました：次回の起動から VIper が読み込まれます。"
 }

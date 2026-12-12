@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Læs koden, rapportér problemer og send pull requests",
   "app.github.sourceShort": "Kildekode & PR",
   "app.github.sourceTitle": "Kildekode & PR på GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} aktivt mod linket rent ind i en separat kopi – dine originale spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer.",
-    "other": "{count} aktive mods linket rent ind i en separat kopi – dine originale spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer."
-  },
   "app.hero.betaPill": "BETAKANAL",
   "app.hero.eyebrow": "MOD-LOADER TIL GTA VI",
   "app.hero.fullChangelog": "Hele ændringsloggen »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Indsend modforslag",
   "app.upload.title": "Upload et mod",
   "app.upload.uploading": "Uploader...",
-  "app.loader.asi": "Indlæs VIper uden at patche spillet",
-  "app.loader.asi.desc": "Beta. Til: runtimen indlæser VIper fra sin egen mod-mappe, og spillet kører fra sin uændrede fil. Fra: VIper patcher en kopi af spillet som før. Gælder fra næste start."
+  "app.launch.ownLauncher": "Vi anbefaler at bruge americas launcher i stedet for viper.exe",
+  "app.runtimes.title": "Dine runtimes",
+  "app.runtimes.desc": "VIper indlæses i den runtime, du allerede bruger. Start spillet fra din egen launcher: modsene i %LOCALAPPDATA%\\VIper\\mods indlæses i hver runtime, der er slået til her.",
+  "app.runtimes.find": "Tilføj en runtime…",
+  "app.runtimes.none": "Ingen runtime fundet endnu. Tilføj din med “Tilføj en runtime…”.",
+  "app.runtimes.viaModsFolder": "via dens mod-mappe",
+  "app.runtimes.viaDarnerMods": "via dens mod-mappe (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "ikke fundet på denne pc",
+  "app.runtimes.otherXinput": "der ligger en anden xinput1_4.dll ved siden af; VIper rører den ikke",
+  "app.runtimes.findFolderFor": "Find min {runtime}-mappe",
+  "app.runtimes.lastNone": "endnu ikke startet med VIper",
+  "app.runtimes.lastOk": "seneste start {when}: indlæste mods: {count}",
+  "app.runtimes.lastUnsupported": "seneste start {when}: denne spilversion understøttes ikke; spillet kørte uden mods",
+  "app.runtimes.lastFailed": "seneste start {when}: VIper startede ikke ({detail})",
+  "app.running.from": {
+    "one": "Kører fra {runtime} · spilversion OK · indlæste mods: {count}",
+    "other": "Kører fra {runtime} · spilversion OK · indlæste mods: {count}"
+  },
+  "app.running.unsupported": "Kører fra {runtime} · VIper understøtter ikke denne spilversion; spillet kører uden mods",
+  "app.hero.activeModsLoader": {
+    "one": "Aktive mods: {count}. De indlæses i din egen runtime; dine spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer.",
+    "other": "Aktive mods: {count}. De indlæses i din egen runtime; dine spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer."
+  }
 }

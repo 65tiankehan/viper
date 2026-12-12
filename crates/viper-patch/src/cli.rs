@@ -10,18 +10,20 @@
 //! store upgrade              update every mod the store installed
 //! update                     install a newer signed VIper release, if there is one
 //! rollback                   go back to the version the last update replaced (and forward again)
-//! patch [<game.exe>]         link the mods folder next to the game into <game>.viper, without starting it
+//! install [--quiet]          put VIper's loader into every runtime found, seed the built-in mods,
+//!                            move mod files from older game folders (what the launcher does at start)
 //! ```
 //!
-//! They work on the VIper folder: the folder of the running program (the game folder), or the one
-//! given with `--dir`.
+//! `mods` and `store` work on the VIper folder (`%LOCALAPPDATA%\VIper`, or `--dir`); `update` and
+//! `rollback` on the folder of the running program.
 
 use std::path::{Path, PathBuf};
 
 use crate::{mods, store, update};
 
 pub const HELP: &str = "\
-MODS (every .dll in the mods folder next to the game is linked into the game; delete it to remove it):
+MODS (every .dll in %LOCALAPPDATA%\\VIper\\mods is loaded into the game by whatever runtime runs it;
+delete it to remove it):
   mods                       list the mods in the mods folder
   store list                 list the mods in the VIper mod store
   store search WORDS         find mods in the store
@@ -33,9 +35,9 @@ MODS (every .dll in the mods folder next to the game is linked into the game; de
                              unless viper.toml says `update = false`)
   rollback                   go back to the VIper version the last update replaced (run it
                              again to switch forward); the version left is not offered again
-  patch [GAME.exe]           link every mod in the mods folder next to the game into <game>.viper
-                             (what viper.exe does before it starts the game), without starting it
-  --dir DIR                  the game folder, if not this program's
+  install [--quiet]          put VIper's loader into your runtimes (VIctory, Darner, LARP, ...),
+                             seed the built-in mods and move mod files from older game folders
+  --dir DIR                  the VIper folder for mods/store, if not %LOCALAPPDATA%\\VIper
 ";
 
 /// The folder of the running program.
@@ -50,7 +52,7 @@ pub fn program_dir() -> PathBuf {
 /// done, with this exit code.
 pub fn dispatch(args: &[String]) -> Option<i32> {
     let cmd = args.first()?.as_str();
-    if !matches!(cmd, "mods" | "store" | "update" | "rollback" | "patch") {
+    if !matches!(cmd, "mods" | "store" | "update" | "rollback" | "install") {
         return None;
     }
     let mut rest: Vec<&str> = Vec::new();
@@ -66,13 +68,21 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
             rest.push(a);
         }
     }
-    let dir = dir.unwrap_or_else(program_dir);
+    let home = || {
+        dir.clone()
+            .or_else(crate::loader::home)
+            .ok_or_else(|| "no %LOCALAPPDATA% for the VIper folder".to_string())
+    };
     let r = match cmd {
-        "mods" => list_mods(&dir),
-        "update" => run_update(&dir),
-        "rollback" => run_rollback(&dir),
-        "patch" => run_patch(&rest),
-        _ => run_store(&dir, &rest),
+        "mods" => home().and_then(|h| list_mods(&h)),
+        "update" => run_update(&dir.clone().unwrap_or_else(program_dir)),
+        "rollback" => run_rollback(&dir.clone().unwrap_or_else(program_dir)),
+        "install" => crate::loader::install_everything(&program_dir(), rest.contains(&"--quiet")).map(|lines| {
+            for l in lines {
+                println!("{l}");
+            }
+        }),
+        _ => home().and_then(|h| run_store(&h, &rest)),
     };
     Some(match r {
         Ok(()) => 0,
@@ -86,22 +96,23 @@ fn fail(m: &str) -> i32 {
 }
 
 fn list_mods(dir: &Path) -> Result<(), String> {
-    let found = mods::scan(dir)?;
+    let found = mods::scan_files(dir)?;
     let state = store::State::load(dir).unwrap_or_default();
     if found.is_empty() {
-        println!("no mods in {} (the built-in trainer is used)", mods::dir(dir).display());
+        println!("no mods in {}", mods::dir(dir).display());
         return Ok(());
     }
-    println!("mods in {}, in link order:", mods::dir(dir).display());
-    for m in found {
-        let file = m.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    println!("mods in {}, in load order:", mods::dir(dir).display());
+    for p in found {
+        let file = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let from = state
             .installed
             .iter()
             .find(|(_, i)| i.file.eq_ignore_ascii_case(&file))
             .map_or(String::new(), |(id, i)| format!("  (store: {id} {})", i.version));
-        let settings = if m.config.is_empty() { "" } else { "  + settings" };
-        println!("  {file:<32} {:>7} KiB{settings}{from}", m.dll.len().div_ceil(1024));
+        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
+        let settings = if p.with_extension("toml").is_file() { "  + settings" } else { "" };
+        println!("  {file:<32} {:>7} KiB{settings}{from}", size.div_ceil(1024));
     }
     Ok(())
 }
@@ -122,19 +133,6 @@ fn run_update(dir: &Path) -> Result<(), String> {
         update::Outcome::Disabled => println!("updates are turned off"),
         update::Outcome::Skipped => println!("update skipped"),
     }
-    Ok(())
-}
-
-fn run_patch(args: &[&str]) -> Result<(), String> {
-    let game = match args {
-        [] => crate::find::game()?,
-        [g] => PathBuf::from(g),
-        _ => return Err("patch takes at most one game executable".into()),
-    };
-    let linked = mods::to_link(game.parent().unwrap_or(Path::new(".")))?;
-    let out = crate::easy::ensure_patched(&game)?;
-    let names: Vec<&str> = linked.iter().map(|m| m.name.as_str()).collect();
-    println!("{}: {} linked", out.display(), names.join(", "));
     Ok(())
 }
 

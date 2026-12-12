@@ -59,9 +59,6 @@
   "app.github.sourceHint": "코드를 읽고, 문제를 신고하고, 풀 리퀘스트를 보내세요",
   "app.github.sourceShort": "소스 및 PR",
   "app.github.sourceTitle": "GitHub의 소스 및 PR",
-  "app.hero.activeMods": {
-    "other": "활성 모드 {count}개가 별도 사본에 깔끔하게 연결됨 — 원본 게임 파일은 그대로입니다. 게임에서 {keys} 또는 {altKey}를 누르면 VIper 트레이너가 열립니다."
-  },
   "app.hero.betaPill": "베타 채널",
   "app.hero.eyebrow": "GTA VI 모드 로더",
   "app.hero.fullChangelog": "전체 변경 내역 »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "모드 제안 제출",
   "app.upload.title": "모드 업로드",
   "app.upload.uploading": "업로드 중...",
-  "app.loader.asi": "게임을 패치하지 않고 VIper 불러오기",
-  "app.loader.asi.desc": "베타. 켜짐: 런타임이 자체 mods 폴더에서 VIper를 불러오고 게임은 수정되지 않은 원본 파일로 실행됩니다. 꺼짐: 이전처럼 VIper가 게임 사본을 패치합니다. 다음 실행부터 적용됩니다."
+  "app.launch.ownLauncher": "viper.exe 대신 americas launcher 사용을 권장합니다",
+  "app.runtimes.title": "내 런타임",
+  "app.runtimes.desc": "VIper는 이미 사용 중인 런타임에 로드됩니다. 직접 쓰는 런처에서 게임을 시작하세요. %LOCALAPPDATA%\\VIper\\mods의 모드는 여기서 켠 모든 런타임에서 로드됩니다.",
+  "app.runtimes.find": "런타임 추가…",
+  "app.runtimes.none": "아직 찾은 런타임이 없습니다. “런타임 추가…”로 추가하세요.",
+  "app.runtimes.viaModsFolder": "모드 폴더를 통해",
+  "app.runtimes.viaDarnerMods": "모드 폴더를 통해 (DARNER_MODS)",
+  "app.runtimes.viaProxy": "xinput1_4.dll을 통해",
+  "app.runtimes.notFound": "이 PC에서 찾을 수 없음",
+  "app.runtimes.otherXinput": "옆에 다른 xinput1_4.dll이 있습니다. VIper는 건드리지 않습니다",
+  "app.runtimes.findFolderFor": "내 {runtime} 폴더 찾기",
+  "app.runtimes.lastNone": "아직 VIper와 함께 시작하지 않음",
+  "app.runtimes.lastOk": "마지막 시작 {when}: 로드된 모드: {count}",
+  "app.runtimes.lastUnsupported": "마지막 시작 {when}: 이 게임 빌드는 지원되지 않아 모드 없이 실행되었습니다",
+  "app.runtimes.lastFailed": "마지막 시작 {when}: VIper가 시작되지 않았습니다 ({detail})",
+  "app.running.from": {
+    "other": "{runtime}에서 실행 중 · 게임 빌드 정상 · 로드된 모드: {count}"
+  },
+  "app.running.unsupported": "{runtime}에서 실행 중 · VIper가 이 게임 빌드를 지원하지 않아 모드 없이 실행됩니다",
+  "app.hero.activeModsLoader": {
+    "other": "활성 모드: {count}. 사용 중인 런타임에 로드되며 게임 파일은 그대로 유지됩니다. 게임에서 {keys} 또는 {altKey}를 눌러 VIper 트레이너를 여세요."
+  }
 }

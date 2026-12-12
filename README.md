@@ -24,7 +24,7 @@ Trainers, script mods and tools, written in Rust: one `viper.exe`, double-click,
 Official VIper Discord: https://discord.gg/4hbkVNgXy
 
 ## What is Viper?
-Viper patches your game's .exe to let you add mods, and gives you a few basic mods to start with. The installer also includes an XBOX emulator, [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) (a fork of [VIctory](https://github.com/Marvisak/VIctory)), so all you need is your game dump and viper to start playing.
+VIper loads mods into GTA VI through the runtime you already use (VIctory, Darner, LARP, ReVIctory, ...): it puts a small loader into your runtime's mods folder and never changes your game's files. It comes with a few basic mods to start with, and `viper.exe` runs the mod store and settings.
 Viper also lets YOU develop mods - just give it to your claude code and start having some fun.
 
 ## LEGAL NOTICE
@@ -88,7 +88,7 @@ more. A mod's own settings go next to it as `mods\<name>.toml`.
 | `viper store install <id>` / `remove <id>` / `upgrade` | Manage mods from the store |
 | `viper update` | Install the newest VIper release by hand |
 | `viper rollback` | Go back to the VIper version the last update replaced (run it again to switch forward) |
-| `viper patch` | Only remake the modded copy (after changing `mods\`), without starting the game |
+| `viper install` | Put VIper into your runtimes (VIctory, Darner, LARP, ...) without opening the launcher |
 | `viper --runtime <victory.exe>` | Start the game with another [VIctory](https://github.com/Marvisak/VIctory) build instead of the built-in one (or set `runtime = "<path>"` under `[viper]` in `viper.toml`) |
 
 **Updates:** when you start `viper.exe` it checks for a newer VIper and asks before installing it.
@@ -185,8 +185,8 @@ Required fields: `api` (proposed Rust method signature) and `use_case`. Optional
 ## Contributing
 
 ```sh
-./build.sh       # the example mods and viper-patch, into dist/
-cargo test       # layout checks, config, hotkeys, hashing, the patcher, updates
+./build.sh       # the example mods and the loader (viper_asi.dll, viper_core.dll, xinput1_4.dll), into dist/
+cargo test       # layout checks, config, hotkeys, hashing, the loader, the install pass, updates
 ```
 
 | Path | What |
@@ -194,8 +194,9 @@ cargo test       # layout checks, config, hotkeys, hashing, the patcher, updates
 | `crates/viper` | The mod SDK: `register!`, `Mod`, `Game`, `Player`, `Vehicle`, `Weapon`, the menu |
 | `crates/viper-rt` | The `no_std` runtime inside the game: OS access, logging, config, hotkeys, engine calls |
 | `crates/viper-layout` | The supported build: addresses, signatures, offsets, the link-block ABI |
-| `crates/viper-patch` | The patcher (library + CLI), mods folder, store and updater |
-| `crates/viper-play` | `viper.exe`: the patcher with [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) built in |
+| `crates/viper-patch` | The launcher's library: the loader install pass, mods folder, store and updater |
+| `crates/viper-loader`, `loader/` | The loader: `viper_asi.dll` (mods-folder stub), `xinput1_4.dll` (proxy), `viper_core.dll` |
+| `crates/viper-play` | `viper.exe`: the launcher, with [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) built in |
 | `crates/viper-release` | Release tooling: update manifests, store index, signing |
 | `mods/examples/` | Example mods |
 | `mods/hotload/` | The hot-reload host (`viper_hotload.dll`), built into `viper.exe` |

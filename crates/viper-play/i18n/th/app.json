@@ -59,9 +59,6 @@
   "app.github.sourceHint": "อ่านโค้ด แจ้งปัญหา และส่ง pull request",
   "app.github.sourceShort": "ซอร์ส & PR",
   "app.github.sourceTitle": "ซอร์ส & PR บน GitHub",
-  "app.hero.activeMods": {
-    "other": "ม็อดที่ใช้งาน {count} ตัวถูกลิงก์เข้าสำเนาแยกอย่างเรียบร้อย — ไฟล์เกมต้นฉบับของคุณไม่ถูกแตะต้อง กด {keys} หรือ {altKey} ในเกมเพื่อเปิด VIper Trainer"
-  },
   "app.hero.betaPill": "ช่องเบต้า",
   "app.hero.eyebrow": "ตัวโหลดม็อด GTA VI",
   "app.hero.fullChangelog": "บันทึกการเปลี่ยนแปลงทั้งหมด »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "ส่งข้อเสนอม็อด",
   "app.upload.title": "อัปโหลดม็อด",
   "app.upload.uploading": "กำลังอัปโหลด...",
-  "app.loader.asi": "โหลด VIper โดยไม่แพตช์เกม",
-  "app.loader.asi.desc": "เบต้า เปิด: รันไทม์จะโหลด VIper จากโฟลเดอร์ mods ของตัวเอง และเกมจะรันจากไฟล์เดิมที่ไม่ถูกแก้ไข ปิด: VIper จะแพตช์สำเนาของเกมเหมือนเดิม มีผลตั้งแต่การเริ่มครั้งถัดไป"
+  "app.launch.ownLauncher": "เราแนะนำให้ใช้ americas launcher แทน viper.exe",
+  "app.runtimes.title": "รันไทม์ของคุณ",
+  "app.runtimes.desc": "VIper จะโหลดเข้าไปในรันไทม์ที่คุณใช้อยู่แล้ว เริ่มเกมจากตัวเรียกใช้ของคุณเอง: ม็อดใน %LOCALAPPDATA%\\VIper\\mods จะโหลดในทุกรันไทม์ที่เปิดไว้ที่นี่",
+  "app.runtimes.find": "เพิ่มรันไทม์…",
+  "app.runtimes.none": "ยังไม่พบรันไทม์ เพิ่มของคุณด้วย “เพิ่มรันไทม์…”",
+  "app.runtimes.viaModsFolder": "ผ่านโฟลเดอร์ม็อดของมัน",
+  "app.runtimes.viaDarnerMods": "ผ่านโฟลเดอร์ม็อดของมัน (DARNER_MODS)",
+  "app.runtimes.viaProxy": "ผ่าน xinput1_4.dll",
+  "app.runtimes.notFound": "ไม่พบในพีซีเครื่องนี้",
+  "app.runtimes.otherXinput": "มี xinput1_4.dll อื่นอยู่ข้างๆ; VIper จะไม่แตะต้อง",
+  "app.runtimes.findFolderFor": "ค้นหาโฟลเดอร์ {runtime} ของฉัน",
+  "app.runtimes.lastNone": "ยังไม่เคยเริ่มพร้อม VIper",
+  "app.runtimes.lastOk": "เริ่มครั้งล่าสุด {when}: ม็อดที่โหลด: {count}",
+  "app.runtimes.lastUnsupported": "เริ่มครั้งล่าสุด {when}: ไม่รองรับเวอร์ชันเกมนี้ เกมจึงทำงานโดยไม่มีม็อด",
+  "app.runtimes.lastFailed": "เริ่มครั้งล่าสุด {when}: VIper ไม่ได้เริ่มทำงาน ({detail})",
+  "app.running.from": {
+    "other": "กำลังทำงานจาก {runtime} · เวอร์ชันเกมใช้ได้ · ม็อดที่โหลด: {count}"
+  },
+  "app.running.unsupported": "กำลังทำงานจาก {runtime} · VIper ไม่รองรับเวอร์ชันเกมนี้ เกมจึงทำงานโดยไม่มีม็อด",
+  "app.hero.activeModsLoader": {
+    "other": "ม็อดที่เปิดใช้: {count} ม็อดจะโหลดเข้าไปในรันไทม์ของคุณเอง ไฟล์เกมจะไม่ถูกแก้ไข กด {keys} หรือ {altKey} ในเกมเพื่อเปิด VIper Trainer"
+  }
 }

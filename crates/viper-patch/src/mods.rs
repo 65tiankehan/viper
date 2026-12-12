@@ -1,55 +1,22 @@
-//! The `mods` folder: every `*.dll` in `<game folder>/mods` is linked into the patched executable.
+//! The `mods` folder: every `*.dll` in `<VIper folder>/mods` (`%LOCALAPPDATA%\VIper\mods`, see
+//! [`crate::loader::home`]) is loaded into the game by `viper_core.dll`, whatever runtime runs it.
 //!
 //! Installing a mod is putting its DLL there (by hand, or with the [store](crate::store)); removing
-//! it is deleting it. A mod's settings can sit next to it as `<name>.toml`, embedded with it the way
-//! `--config` embeds them for a single mod. Mods are linked in file-name order (case-insensitive),
-//! which is also the order they see each hook call in.
+//! it is deleting it. A mod's settings sit next to it as `<name>.toml` (the loader hands them to
+//! the mod). Mods load in file-name order (case-insensitive), which is also the order they see each
+//! hook call in. Every function takes the folder the `mods` folder is in (the VIper folder; tests
+//! pass a temporary one).
 
 use std::path::{Path, PathBuf};
 
-use viper_rt::config::Config;
+use crate::easy;
 
-use crate::{config_text, easy, ModInput};
-
-/// The folder, relative to the game folder.
+/// The folder, relative to the VIper folder.
 pub const MODS_DIR: &str = "mods";
 
-/// A mod found in the folder.
-#[derive(Debug, Clone)]
-pub struct ModFile {
-    pub path: PathBuf,
-    /// The file name without `.dll`.
-    pub name: String,
-    pub dll: Vec<u8>,
-    /// The settings to embed: `<name>.toml` next to it, or the built-in settings when the DLL is
-    /// the built-in mod and has no file of its own. Checked and normalized.
-    pub config: String,
-}
-
-impl ModFile {
-    pub fn input(&self) -> ModInput<'_> {
-        ModInput {
-            name: self.name.clone(),
-            dll: &self.dll,
-            config: self.config.clone(),
-        }
-    }
-}
-
-/// `<game folder>/mods`.
+/// `<base>/mods`.
 pub fn dir(game_dir: &Path) -> PathBuf {
     game_dir.join(MODS_DIR)
-}
-
-/// Every mod in `<game_dir>/mods`, in link order. No folder means no mods. Native DLLs that are
-/// not VIper mods at all (a LARP mod dropped in the wrong folder) are left out; see
-/// [`crate::native`].
-pub fn scan(game_dir: &Path) -> Result<Vec<ModFile>, String> {
-    scan_files(game_dir)?
-        .into_iter()
-        .map(|p| load(&p))
-        .filter(|m| !m.as_ref().is_ok_and(|m| crate::native::is_native_dll(&m.dll)))
-        .collect()
 }
 
 /// The paths of the mod DLLs in `<game_dir>/mods`, in link order (not in subfolders).
@@ -71,33 +38,21 @@ pub fn scan_files(game_dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-fn load(path: &Path) -> Result<ModFile, String> {
-    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let dll = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let sidecar = path.with_extension("toml");
-    let cfg = match std::fs::read(&sidecar) {
-        Ok(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8", sidecar.display()))?;
-            let mut c = Config::default();
-            easy::merge_config(&mut c, &text, &sidecar.display().to_string())?;
-            c
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if easy::default_mod() == Some(dll.as_slice()) {
-                easy::default_config()?
-            } else {
-                Config::default()
+/// Whether `dll` is a native (non-VIper) DLL: a 32-bit PE, or a 64-bit one with an entry point and
+/// no `VIPER_LINK` export (a LARP mod, an ASI plugin, a proxy DLL dropped into the wrong folder).
+/// The loader never loads such a file; the launcher shows it as not a VIper mod.
+pub fn is_native_dll(dll: &[u8]) -> bool {
+    let u16_at = |o: usize| dll.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
+    let u32_at = |o: usize| dll.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+    if u16_at(0) == Some(0x5A4D) {
+        if let Some(nt) = u32_at(0x3C).map(|v| v as usize) {
+            if u32_at(nt) == Some(0x4550) && u16_at(nt + 24) == Some(0x10B) {
+                return true;
             }
         }
-        Err(e) => return Err(format!("cannot read {}: {e}", sidecar.display())),
-    };
-    let config = config_text(&cfg).map_err(|e| format!("{}: {e}", sidecar.display()))?;
-    Ok(ModFile {
-        path: path.to_path_buf(),
-        name,
-        dll,
-        config,
-    })
+    }
+    let Ok(pe) = crate::pe::Pe::parse(dll) else { return false };
+    pe.entry != 0 && pe.exports(dll).is_ok_and(|e| !e.iter().any(|(n, _)| n == viper_layout::LINK_EXPORT))
 }
 
 /// File name the built-in mod gets in the mods folder.
@@ -153,6 +108,9 @@ pub fn seed(game_dir: &Path) -> Result<bool, String> {
     cleanup_stale_downloads(&dir(game_dir));
     let mut wrote = seed_trainer(game_dir)?;
     if seed_kbm(game_dir)? {
+        wrote = true;
+    }
+    if seed_hot_loader(game_dir)? {
         wrote = true;
     }
     Ok(wrote)
@@ -471,75 +429,27 @@ fn managed_built_in_version(
     None
 }
 
-/// What to link for the game in `game_dir`: the mods folder (created with the built-in mod in it
-/// when missing, see [`seed`]), or, when it holds no mod, the mod built into this patcher with its
-/// settings.
-pub fn to_link(game_dir: &Path) -> Result<Vec<ModFile>, String> {
-    seed(game_dir)?;
-    let hot = hot_files(game_dir);
-    let found = scan(game_dir)?;
-    if !found.is_empty() {
-        return with_hot_reload(found, hot.as_deref(), easy::hot_loader());
-    }
-    let dll = easy::default_mod().ok_or_else(|| {
-        format!(
-            "no mod to link: put a mod DLL in {} (this build carries none of its own)",
-            dir(game_dir).display()
-        )
-    })?;
-    let built_in = vec![ModFile {
-        path: PathBuf::from("(built in)"),
-        name: BUILT_IN_FILE.trim_end_matches(".dll").into(),
-        dll: dll.to_vec(),
-        config: config_text(&easy::default_config()?).map_err(|e| e.to_string())?,
-    }];
-    with_hot_reload(built_in, hot.as_deref(), easy::hot_loader())
-}
-
 /// File name of the hot-reload host (`mods/hotload`, built into this patcher).
 pub const HOT_LOADER_FILE: &str = "viper_hotload.dll";
 
-/// `<game folder>/hotreload`: the mods in it are loaded while the game runs, and reloaded when
-/// they change (`viper::hot`, `docs/hot-reload.md`). Hot reload is on while the folder exists.
+/// `<base>/hotreload`: the mods in it are loaded while the game runs, and reloaded when they
+/// change (`viper::hot`, `docs/hot-reload.md`). Hot reload is on while the folder exists.
 pub fn hot_dir(game_dir: &Path) -> PathBuf {
     game_dir.join(viper_layout::HOT_DIR)
 }
 
-/// The file names of the mod DLLs in [`hot_dir`], or `None` when there is no such folder (hot
-/// reload off).
-pub fn hot_files(game_dir: &Path) -> Option<Vec<String>> {
-    let rd = std::fs::read_dir(hot_dir(game_dir)).ok()?;
-    let mut names: Vec<String> = rd
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| viper_rt::hot::is_mod_file(n))
-        .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    Some(names)
-}
-
-/// What to link with hot reload on (`hot`: the DLL names in the hot reload folder; `None` is off):
-/// `mods` without the mods that are in the hot reload folder too (the host runs those, and a mod
-/// must not run twice), plus the host `loader`, unless the mods folder has its own copy of it.
-/// Without a host to link, `mods` stay as they are.
-pub fn with_hot_reload(mut mods: Vec<ModFile>, hot: Option<&[String]>, loader: Option<&[u8]>) -> Result<Vec<ModFile>, String> {
-    let Some(hot) = hot else { return Ok(mods) };
-    let host_stem = HOT_LOADER_FILE.trim_end_matches(".dll");
-    let has_host = mods.iter().any(|m| m.name.eq_ignore_ascii_case(host_stem));
-    if !has_host && loader.is_none() {
-        return Ok(mods);
+/// Hot reload on (the `hotreload` folder exists): puts the hot-reload host built into this
+/// launcher into the mods folder unless one is there. The loader leaves out a mod the hot-reload
+/// folder also has, so none runs twice. Returns whether it wrote the host.
+pub fn seed_hot_loader(game_dir: &Path) -> Result<bool, String> {
+    let host = dir(game_dir).join(HOT_LOADER_FILE);
+    let (true, Some(dll)) = (hot_dir(game_dir).is_dir(), easy::hot_loader()) else { return Ok(false) };
+    if host.is_file() || host.with_extension("dll.disabled").is_file() {
+        return Ok(false);
     }
-    mods.retain(|m| m.name.eq_ignore_ascii_case(host_stem) || !hot.iter().any(|h| h.eq_ignore_ascii_case(&format!("{}.dll", m.name))));
-    if let (false, Some(dll)) = (has_host, loader) {
-        mods.push(ModFile {
-            path: PathBuf::from("(built in)"),
-            name: host_stem.into(),
-            dll: dll.to_vec(),
-            config: config_text(&Config::default()).map_err(|e| e.to_string())?,
-        });
-    }
-    Ok(mods)
+    std::fs::create_dir_all(dir(game_dir)).map_err(|e| format!("cannot create {}: {e}", dir(game_dir).display()))?;
+    std::fs::write(&host, dll).map_err(|e| format!("cannot write {}: {e}", host.display()))?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -560,32 +470,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join(MODS_DIR)).unwrap();
         d
-    }
-
-    #[test]
-    fn scans_dlls_in_name_order_with_settings() {
-        let d = tmp("scan");
-        let m = dir(&d);
-        std::fs::write(m.join("b_mod.DLL"), b"b").unwrap();
-        std::fs::write(m.join("A_mod.dll"), b"a").unwrap();
-        std::fs::write(m.join("A_mod.toml"), "[keys]\nhello = \"F10\"\n").unwrap();
-        std::fs::write(m.join("notes.txt"), b"x").unwrap();
-        std::fs::write(m.join(".hidden.dll"), b"x").unwrap();
-        let found = scan(&d).unwrap();
-        let names: Vec<_> = found.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["A_mod", "b_mod"]);
-        assert!(found[0].config.contains("hello"));
-        assert_eq!(found[1].dll, b"b");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn bad_settings_are_reported() {
-        let d = tmp("bad");
-        std::fs::write(dir(&d).join("x.dll"), b"x").unwrap();
-        std::fs::write(dir(&d).join("x.toml"), "[keys]\nhello = \"NotAKey\"\n").unwrap();
-        assert!(scan(&d).is_err());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -630,58 +514,21 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    fn file(name: &str) -> ModFile {
-        ModFile { path: PathBuf::from(format!("{name}.dll")), name: name.into(), dll: name.as_bytes().to_vec(), config: String::new() }
-    }
-
-    fn names(mods: &[ModFile]) -> Vec<&str> {
-        mods.iter().map(|m| m.name.as_str()).collect()
-    }
-
     #[test]
-    fn hot_reload_links_the_host_and_leaves_out_what_it_loads() {
-        let mods = vec![file("viper_trainer"), file("my_mod")];
-        let off = with_hot_reload(mods.clone(), None, Some(b"host")).unwrap();
-        assert_eq!(names(&off), ["viper_trainer", "my_mod"], "no hotreload folder: nothing changes");
-
-        let hot = ["My_Mod.dll".to_string()];
-        let on = with_hot_reload(mods.clone(), Some(&hot), Some(b"host")).unwrap();
-        assert_eq!(names(&on), ["viper_trainer", "viper_hotload"], "my_mod runs from the hot folder only");
-        assert_eq!(on[1].dll, b"host");
-
-        let empty = with_hot_reload(mods.clone(), Some(&[]), Some(b"host")).unwrap();
-        assert_eq!(names(&empty), ["viper_trainer", "my_mod", "viper_hotload"], "an empty folder still gets the host");
-
-        // The player's own host in the mods folder is used instead of the built-in one.
-        let own = vec![file("my_mod"), file("viper_hotload")];
-        let r = with_hot_reload(own, Some(&hot), Some(b"host")).unwrap();
-        assert_eq!(names(&r), ["viper_hotload"]);
-        assert_eq!(r[0].dll, b"viper_hotload");
-
-        // No host at all: nothing would load the hot folder, so nothing is left out.
-        let none = with_hot_reload(mods, Some(&hot), None).unwrap();
-        assert_eq!(names(&none), ["viper_trainer", "my_mod"]);
-    }
-
-    #[test]
-    fn hot_files_lists_mod_dlls_only() {
+    fn hot_loader_seeded_only_with_a_hotreload_folder() {
         let d = tmp("hot");
-        assert_eq!(hot_files(&d), None, "no folder: off");
-        let h = hot_dir(&d);
-        std::fs::create_dir_all(&h).unwrap();
-        assert_eq!(hot_files(&d), Some(vec![]));
-        std::fs::write(h.join("b.dll"), b"b").unwrap();
-        std::fs::write(h.join("A.DLL"), b"a").unwrap();
-        std::fs::write(h.join("a.toml"), b"").unwrap();
-        std::fs::write(h.join(format!("{}a_1_2.dll", viper_rt::hot::COPY_PREFIX)), b"copy").unwrap();
-        assert_eq!(hot_files(&d), Some(vec!["A.DLL".to_string(), "b.dll".to_string()]));
+        assert!(!seed_hot_loader(&d).unwrap(), "no hotreload folder");
+        std::fs::create_dir_all(hot_dir(&d)).unwrap();
+        let wrote = seed_hot_loader(&d).unwrap();
+        assert_eq!(wrote, easy::hot_loader().is_some());
+        assert!(!seed_hot_loader(&d).unwrap(), "already there");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn no_folder_is_no_mods() {
         let d = std::env::temp_dir().join("viper-mods-test-none-at-all");
-        assert!(scan(&d).unwrap().is_empty());
+        assert!(scan_files(&d).unwrap().is_empty());
     }
 
     fn fake_pe(tag: &[u8]) -> Vec<u8> {

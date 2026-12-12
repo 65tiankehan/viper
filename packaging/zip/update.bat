@@ -23,6 +23,7 @@ call :event update_bat_open ""
 if not exist "%VDIR%\viper.exe" goto refetch
 set "STEP=update"
 "%VDIR%\viper.exe" update
+"%VDIR%\viper.exe" install --quiet
 if errorlevel 1 (set "CODE=%ERRORLEVEL%" & goto fail)
 call :event update_bat_done ""
 echo VIper is up to date.

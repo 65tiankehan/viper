@@ -59,9 +59,6 @@
   "app.github.sourceHint": "Đọc mã, báo lỗi và gửi pull request",
   "app.github.sourceShort": "Mã nguồn & PR",
   "app.github.sourceTitle": "Mã nguồn & PR trên GitHub",
-  "app.hero.activeMods": {
-    "other": "{count} mod đang bật được liên kết gọn gàng vào một bản sao riêng — file game gốc của bạn vẫn nguyên vẹn. Nhấn {keys} hoặc {altKey} trong game để mở VIper Trainer."
-  },
   "app.hero.betaPill": "KÊNH BETA",
   "app.hero.eyebrow": "TRÌNH NẠP MOD GTA VI",
   "app.hero.fullChangelog": "Toàn bộ nhật ký thay đổi »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "Gửi đề xuất mod",
   "app.upload.title": "Tải mod lên",
   "app.upload.uploading": "Đang tải lên...",
-  "app.loader.asi": "Tải VIper mà không vá trò chơi",
-  "app.loader.asi.desc": "Beta. Bật: runtime tải VIper từ thư mục mod riêng của nó và trò chơi chạy từ tệp gốc không bị sửa đổi. Tắt: VIper vá một bản sao của trò chơi như trước. Áp dụng từ lần khởi động tiếp theo."
+  "app.launch.ownLauncher": "Chúng tôi khuyên dùng americas launcher thay cho viper.exe",
+  "app.runtimes.title": "Runtime của bạn",
+  "app.runtimes.desc": "VIper được nạp vào runtime bạn đang dùng. Hãy khởi động trò chơi từ launcher của bạn: các mod trong %LOCALAPPDATA%\\VIper\\mods được nạp vào mọi runtime đang bật ở đây.",
+  "app.runtimes.find": "Thêm runtime…",
+  "app.runtimes.none": "Chưa tìm thấy runtime nào. Thêm runtime của bạn bằng “Thêm runtime…”.",
+  "app.runtimes.viaModsFolder": "qua thư mục mod của nó",
+  "app.runtimes.viaDarnerMods": "qua thư mục mod của nó (DARNER_MODS)",
+  "app.runtimes.viaProxy": "qua xinput1_4.dll",
+  "app.runtimes.notFound": "không tìm thấy trên PC này",
+  "app.runtimes.otherXinput": "bên cạnh có một xinput1_4.dll khác; VIper không đụng vào",
+  "app.runtimes.findFolderFor": "Tìm thư mục {runtime} của tôi",
+  "app.runtimes.lastNone": "chưa khởi động cùng VIper",
+  "app.runtimes.lastOk": "lần khởi động gần nhất {when}: số mod đã nạp: {count}",
+  "app.runtimes.lastUnsupported": "lần khởi động gần nhất {when}: phiên bản trò chơi này không được hỗ trợ; trò chơi đã chạy không có mod",
+  "app.runtimes.lastFailed": "lần khởi động gần nhất {when}: VIper không khởi động ({detail})",
+  "app.running.from": {
+    "other": "Đang chạy từ {runtime} · phiên bản trò chơi OK · số mod đã nạp: {count}"
+  },
+  "app.running.unsupported": "Đang chạy từ {runtime} · VIper không hỗ trợ phiên bản trò chơi này; trò chơi chạy không có mod",
+  "app.hero.activeModsLoader": {
+    "other": "Số mod đang bật: {count}. Chúng được nạp vào runtime của bạn; tệp trò chơi vẫn nguyên vẹn. Nhấn {keys} hoặc {altKey} trong trò chơi để mở VIper Trainer."
+  }
 }

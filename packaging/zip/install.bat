@@ -57,9 +57,13 @@ if errorlevel 1 (set "CODE=%ERRORLEVEL%" & goto fail_pop)
 
 :shortcuts
 popd
+set "STEP=install"
+call :event bat_step install
+if not exist "%VDIR%\viper.exe" (set "CODE=missing" & goto fail)
+rem VIper into every runtime found (stub in its mods folder, or xinput1_4.dll beside it).
+"%VDIR%\viper.exe" install --quiet
 set "STEP=start"
 call :event bat_step start
-if not exist "%VDIR%\viper.exe" (set "CODE=missing" & goto fail)
 start "" /d "%VDIR%" "%VDIR%\viper.exe"
 if errorlevel 1 (set "CODE=%ERRORLEVEL%" & goto fail)
 

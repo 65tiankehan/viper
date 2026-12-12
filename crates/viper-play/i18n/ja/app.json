@@ -59,9 +59,6 @@
   "app.github.sourceHint": "コードを読んだり、問題を報告したり、プルリクエストを送れます",
   "app.github.sourceShort": "ソース＆PR",
   "app.github.sourceTitle": "GitHub のソース＆PR",
-  "app.hero.activeMods": {
-    "other": "{count} 個の有効な MOD を別のコピーにクリーンにリンクしました — 元のゲームファイルには手を加えません。ゲーム内で {keys} または {altKey} を押すと VIper トレーナーが開きます。"
-  },
   "app.hero.betaPill": "ベータチャンネル",
   "app.hero.eyebrow": "GTA VI MOD ローダー",
   "app.hero.fullChangelog": "すべての更新履歴 »",
@@ -390,6 +387,26 @@
   "app.upload.submit": "MOD の提案を送信",
   "app.upload.title": "MOD をアップロード",
   "app.upload.uploading": "アップロード中...",
-  "app.loader.asi": "ゲームにパッチを当てずに VIper を読み込む",
-  "app.loader.asi.desc": "ベータ版。オン：ランタイムが自分の mods フォルダーから VIper を読み込み、ゲームは変更されていない元のファイルから起動します。オフ：これまでどおり VIper がゲームのコピーにパッチを当てます。次回の起動から適用されます。"
+  "app.launch.ownLauncher": "viper.exe の代わりに americas launcher の使用をおすすめします",
+  "app.runtimes.title": "お使いのランタイム",
+  "app.runtimes.desc": "VIper はすでにお使いのランタイムに読み込まれます。ご自分のランチャーからゲームを起動してください。%LOCALAPPDATA%\\VIper\\mods の MOD は、ここでオンにしたすべてのランタイムで読み込まれます。",
+  "app.runtimes.find": "ランタイムを追加…",
+  "app.runtimes.none": "ランタイムがまだ見つかりません。「ランタイムを追加…」で追加してください。",
+  "app.runtimes.viaModsFolder": "MOD フォルダー経由",
+  "app.runtimes.viaDarnerMods": "MOD フォルダー経由 (DARNER_MODS)",
+  "app.runtimes.viaProxy": "xinput1_4.dll 経由",
+  "app.runtimes.notFound": "この PC では見つかりません",
+  "app.runtimes.otherXinput": "隣に別の xinput1_4.dll があります。VIper はそれに触れません",
+  "app.runtimes.findFolderFor": "{runtime} のフォルダーを探す",
+  "app.runtimes.lastNone": "まだ VIper で起動していません",
+  "app.runtimes.lastOk": "前回の起動 {when}：読み込んだ MOD: {count}",
+  "app.runtimes.lastUnsupported": "前回の起動 {when}：このゲームのビルドは未対応のため、MOD なしで起動しました",
+  "app.runtimes.lastFailed": "前回の起動 {when}：VIper が起動しませんでした ({detail})",
+  "app.running.from": {
+    "other": "{runtime} から実行中 · ゲームのビルド OK · 読み込んだ MOD: {count}"
+  },
+  "app.running.unsupported": "{runtime} から実行中 · このゲームのビルドは VIper 未対応のため、MOD なしで動作しています",
+  "app.hero.activeModsLoader": {
+    "other": "有効な MOD: {count}。お使いのランタイムに読み込まれ、ゲームファイルには手を加えません。ゲーム内で {keys} または {altKey} を押すと VIper トレーナーが開きます。"
+  }
 }

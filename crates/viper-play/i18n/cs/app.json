@@ -59,11 +59,6 @@
   "app.github.sourceHint": "Čtěte kód, hlaste chyby a posílejte pull requesty",
   "app.github.sourceShort": "Kód a PR",
   "app.github.sourceTitle": "Kód a PR na GitHubu",
-  "app.hero.activeMods": {
-    "one": "{count} aktivní mod je čistě propojen do samostatné kopie — původní soubory hry zůstávají nedotčené. Ve hře stiskněte {keys} nebo {altKey} pro VIper Trainer.",
-    "few": "{count} aktivní mody jsou čistě propojeny do samostatné kopie — původní soubory hry zůstávají nedotčené. Ve hře stiskněte {keys} nebo {altKey} pro VIper Trainer.",
-    "other": "{count} aktivních modů je čistě propojeno do samostatné kopie — původní soubory hry zůstávají nedotčené. Ve hře stiskněte {keys} nebo {altKey} pro VIper Trainer."
-  },
   "app.hero.betaPill": "BETA KANÁL",
   "app.hero.eyebrow": "ZAVADĚČ MODŮ PRO GTA VI",
   "app.hero.fullChangelog": "Celý seznam změn »",
@@ -402,6 +397,30 @@
   "app.upload.submit": "Odeslat návrh modu",
   "app.upload.title": "Nahrát mod",
   "app.upload.uploading": "Nahrávání...",
-  "app.loader.asi": "Načítat VIper bez úpravy hry",
-  "app.loader.asi.desc": "Beta. Zapnuto: běhové prostředí načte VIper ze své složky s mody a hra běží ze svého neupraveného souboru. Vypnuto: VIper upraví kopii hry jako dosud. Platí od příštího spuštění."
+  "app.launch.ownLauncher": "Doporučujeme používat americas launcher místo viper.exe",
+  "app.runtimes.title": "Vaše běhová prostředí",
+  "app.runtimes.desc": "VIper se načte do běhového prostředí, které už používáte. Spouštějte hru ze svého launcheru: mody z %LOCALAPPDATA%\\VIper\\mods se načtou v každém zde zapnutém prostředí.",
+  "app.runtimes.find": "Přidat prostředí…",
+  "app.runtimes.none": "Zatím nebylo nalezeno žádné prostředí. Přidejte své tlačítkem „Přidat prostředí…“.",
+  "app.runtimes.viaModsFolder": "přes jeho složku modů",
+  "app.runtimes.viaDarnerMods": "přes jeho složku modů (DARNER_MODS)",
+  "app.runtimes.viaProxy": "přes xinput1_4.dll",
+  "app.runtimes.notFound": "na tomto PC nenalezeno",
+  "app.runtimes.otherXinput": "vedle je jiný xinput1_4.dll; VIper na něj nesahá",
+  "app.runtimes.findFolderFor": "Najít mou složku {runtime}",
+  "app.runtimes.lastNone": "zatím nespuštěno s VIperem",
+  "app.runtimes.lastOk": "poslední spuštění {when}: načtené mody: {count}",
+  "app.runtimes.lastUnsupported": "poslední spuštění {when}: tato verze hry není podporována; hra běžela bez modů",
+  "app.runtimes.lastFailed": "poslední spuštění {when}: VIper se nespustil ({detail})",
+  "app.running.from": {
+    "one": "Běží z {runtime} · verze hry v pořádku · načtené mody: {count}",
+    "few": "Běží z {runtime} · verze hry v pořádku · načtené mody: {count}",
+    "other": "Běží z {runtime} · verze hry v pořádku · načtené mody: {count}"
+  },
+  "app.running.unsupported": "Běží z {runtime} · VIper tuto verzi hry nepodporuje; hra běží bez modů",
+  "app.hero.activeModsLoader": {
+    "one": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer.",
+    "few": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer.",
+    "other": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer."
+  }
 }

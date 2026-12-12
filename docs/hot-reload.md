@@ -1,6 +1,6 @@
 # Hot reload
 
-A mod in the `mods` folder is linked into the patched game, so a new build of it needs a restart
+A mod in the `mods` folder is loaded when the game starts, so a new build of it needs a restart
 of the game. While you work on a mod, use **hot reload** instead: put the DLL in the `hotreload`
 folder next to the game, and VIper loads it into the running game, and loads it again every time
 you copy a new build over it. No restart, and the rest of the game (your position, the mission,
@@ -52,7 +52,7 @@ time, and the same over two looks (so a file still being copied is not picked up
    (`vcruntime140_viper_hot_<name>_<n>_<time>.dll`; see below for the name);
 2. loads the copy with the game's own `LoadLibraryExW`. A VIper mod has no imports and no entry
    point, so nothing of it runs yet;
-3. fills its link block with what `viper-patch` would have written: the game's base and import
+3. fills its link block as the loader does for the mods folder: the game's base and import
    slots (from the host's own block), its settings, and a mod slot after the linked mods';
 4. stops the running copy, if there is one: its `on_unload` hooks run and VIper closes its menu,
    hides its images and withdraws its exports;
@@ -163,10 +163,11 @@ yourself. The `hotreload` folder must still exist for `viper.exe` to link the ho
   unit-tested on fake images; `viper_rt::sys::load_library`.
 * `viper::register!` emits `viper_unload` (`viper::__private::unload`), and `Mod::on_unload`
   registers the hooks it runs.
-* `viper-patch`: `mods::with_hot_reload` adds the host and leaves out the mods in `hotreload`.
+* `viper-patch`: `mods::seed_hot_loader` puts the host into the mods folder while a `hotreload`
+  folder exists; the loader (`viper_core.dll`) leaves out the mods that are in `hotreload`.
 * `viper_layout`: the `hotreload` folder name, the export names, and the `LoadLibraryExW` /
-  `LoadLibraryExA` import slots the patcher checks against the game.
+  `LoadLibraryExA` import slots, checked against the game in `viper-patch`'s tests.
 
-The host calls a loaded mod's `viper_input_hook`, the same entry the patcher points the game at,
+The host calls a loaded mod's `viper_input_hook`, the same entry the loader points the game at,
 with the mod's `hook_resume` set to a host function that returns: the mod's dispatcher runs exactly
 as in a linked mod, on every hook call, and control comes back to the host.

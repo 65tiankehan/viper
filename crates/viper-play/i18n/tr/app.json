@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Kodu oku, sorun bildir ve pull request gönder",
   "app.github.sourceShort": "Kaynak ve PR'lar",
   "app.github.sourceTitle": "GitHub'da kaynak ve PR'lar",
-  "app.hero.activeMods": {
-    "one": "{count} etkin mod ayrı bir kopyaya temiz şekilde bağlandı — orijinal oyun dosyaların el değmeden kalır. VIper Trainer için oyunda {keys} veya {altKey} tuşuna bas.",
-    "other": "{count} etkin mod ayrı bir kopyaya temiz şekilde bağlandı — orijinal oyun dosyaların el değmeden kalır. VIper Trainer için oyunda {keys} veya {altKey} tuşuna bas."
-  },
   "app.hero.betaPill": "BETA KANALI",
   "app.hero.eyebrow": "GTA VI MOD YÜKLEYİCİ",
   "app.hero.fullChangelog": "Tüm değişiklikler »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Mod Önerisi Gönder",
   "app.upload.title": "Mod Yükle",
   "app.upload.uploading": "Yükleniyor...",
-  "app.loader.asi": "VIper'ı oyunu yamalamadan yükle",
-  "app.loader.asi.desc": "Beta. Açık: çalışma ortamı VIper'ı kendi mod klasöründen yükler ve oyun değiştirilmemiş dosyasından çalışır. Kapalı: VIper eskisi gibi oyunun bir kopyasını yamalar. Bir sonraki başlatmada geçerli olur."
+  "app.launch.ownLauncher": "viper.exe yerine americas launcher kullanmanızı öneririz",
+  "app.runtimes.title": "Çalışma ortamlarınız",
+  "app.runtimes.desc": "VIper zaten kullandığınız çalışma ortamına yüklenir. Oyunu kendi başlatıcınızdan açın: %LOCALAPPDATA%\\VIper\\mods içindeki modlar burada açık olan her ortamda yüklenir.",
+  "app.runtimes.find": "Çalışma ortamı ekle…",
+  "app.runtimes.none": "Henüz çalışma ortamı bulunamadı. Kendinizinkini “Çalışma ortamı ekle…” ile ekleyin.",
+  "app.runtimes.viaModsFolder": "mod klasörü üzerinden",
+  "app.runtimes.viaDarnerMods": "mod klasörü üzerinden (DARNER_MODS)",
+  "app.runtimes.viaProxy": "xinput1_4.dll üzerinden",
+  "app.runtimes.notFound": "bu bilgisayarda bulunamadı",
+  "app.runtimes.otherXinput": "yanında başka bir xinput1_4.dll var; VIper ona dokunmaz",
+  "app.runtimes.findFolderFor": "{runtime} klasörümü bul",
+  "app.runtimes.lastNone": "henüz VIper ile başlatılmadı",
+  "app.runtimes.lastOk": "son başlatma {when}: yüklenen mod: {count}",
+  "app.runtimes.lastUnsupported": "son başlatma {when}: bu oyun sürümü desteklenmiyor; oyun modsuz çalıştı",
+  "app.runtimes.lastFailed": "son başlatma {when}: VIper başlamadı ({detail})",
+  "app.running.from": {
+    "one": "{runtime} üzerinden çalışıyor · oyun sürümü uygun · yüklenen mod: {count}",
+    "other": "{runtime} üzerinden çalışıyor · oyun sürümü uygun · yüklenen mod: {count}"
+  },
+  "app.running.unsupported": "{runtime} üzerinden çalışıyor · bu oyun sürümü VIper tarafından desteklenmiyor; oyun modsuz çalışıyor",
+  "app.hero.activeModsLoader": {
+    "one": "Etkin mod: {count}. Kendi çalışma ortamınıza yüklenirler; oyun dosyalarınız değişmez. VIper Trainer için oyunda {keys} veya {altKey} tuşuna basın.",
+    "other": "Etkin mod: {count}. Kendi çalışma ortamınıza yüklenirler; oyun dosyalarınız değişmez. VIper Trainer için oyunda {keys} veya {altKey} tuşuna basın."
+  }
 }

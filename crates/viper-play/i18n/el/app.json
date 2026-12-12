@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Διάβασε τον κώδικα, ανάφερε προβλήματα και στείλε pull requests",
   "app.github.sourceShort": "Κώδικας & PRs",
   "app.github.sourceTitle": "Κώδικας & PRs στο GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} ενεργό mod συνδεδεμένο καθαρά σε ξεχωριστό αντίγραφο — τα αρχικά αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πάτα {keys} ή {altKey} μέσα στο παιχνίδι για τον VIper Trainer.",
-    "other": "{count} ενεργά mods συνδεδεμένα καθαρά σε ξεχωριστό αντίγραφο — τα αρχικά αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πάτα {keys} ή {altKey} μέσα στο παιχνίδι για τον VIper Trainer."
-  },
   "app.hero.betaPill": "ΚΑΝΑΛΙ BETA",
   "app.hero.eyebrow": "GTA VI MOD LOADER",
   "app.hero.fullChangelog": "Όλες οι αλλαγές »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Υποβολή Πρότασης Mod",
   "app.upload.title": "Ανέβασμα Mod",
   "app.upload.uploading": "Ανέβασμα...",
-  "app.loader.asi": "Φόρτωση του VIper χωρίς τροποποίηση του παιχνιδιού",
-  "app.loader.asi.desc": "Beta. Ενεργό: το περιβάλλον εκτέλεσης φορτώνει το VIper από τον δικό του φάκελο mods και το παιχνίδι τρέχει από το αμετάβλητο αρχείο του. Ανενεργό: το VIper τροποποιεί ένα αντίγραφο του παιχνιδιού, όπως πριν. Ισχύει από την επόμενη εκκίνηση."
+  "app.launch.ownLauncher": "Προτείνουμε να χρησιμοποιείτε τον americas launcher αντί για το viper.exe",
+  "app.runtimes.title": "Τα περιβάλλοντα εκτέλεσής σας",
+  "app.runtimes.desc": "Το VIper φορτώνεται στο περιβάλλον εκτέλεσης που ήδη χρησιμοποιείτε. Ξεκινήστε το παιχνίδι από τον δικό σας launcher: τα mods στο %LOCALAPPDATA%\\VIper\\mods φορτώνονται σε κάθε περιβάλλον που είναι ενεργό εδώ.",
+  "app.runtimes.find": "Προσθήκη περιβάλλοντος…",
+  "app.runtimes.none": "Δεν βρέθηκε ακόμη περιβάλλον εκτέλεσης. Προσθέστε το δικό σας με «Προσθήκη περιβάλλοντος…».",
+  "app.runtimes.viaModsFolder": "μέσω του φακέλου mods του",
+  "app.runtimes.viaDarnerMods": "μέσω του φακέλου mods του (DARNER_MODS)",
+  "app.runtimes.viaProxy": "μέσω xinput1_4.dll",
+  "app.runtimes.notFound": "δεν βρέθηκε σε αυτόν τον υπολογιστή",
+  "app.runtimes.otherXinput": "δίπλα υπάρχει άλλο xinput1_4.dll· το VIper δεν το αγγίζει",
+  "app.runtimes.findFolderFor": "Εύρεση του φακέλου {runtime}",
+  "app.runtimes.lastNone": "δεν έχει ξεκινήσει ακόμη με το VIper",
+  "app.runtimes.lastOk": "τελευταία εκκίνηση {when}: φορτωμένα mods: {count}",
+  "app.runtimes.lastUnsupported": "τελευταία εκκίνηση {when}: αυτή η έκδοση του παιχνιδιού δεν υποστηρίζεται· το παιχνίδι έτρεξε χωρίς mods",
+  "app.runtimes.lastFailed": "τελευταία εκκίνηση {when}: το VIper δεν ξεκίνησε ({detail})",
+  "app.running.from": {
+    "one": "Εκτελείται από {runtime} · έκδοση παιχνιδιού OK · φορτωμένα mods: {count}",
+    "other": "Εκτελείται από {runtime} · έκδοση παιχνιδιού OK · φορτωμένα mods: {count}"
+  },
+  "app.running.unsupported": "Εκτελείται από {runtime} · το VIper δεν υποστηρίζει αυτή την έκδοση του παιχνιδιού· το παιχνίδι τρέχει χωρίς mods",
+  "app.hero.activeModsLoader": {
+    "one": "Ενεργά mods: {count}. Φορτώνονται στο δικό σας περιβάλλον εκτέλεσης· τα αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πατήστε {keys} ή {altKey} στο παιχνίδι για τον VIper Trainer.",
+    "other": "Ενεργά mods: {count}. Φορτώνονται στο δικό σας περιβάλλον εκτέλεσης· τα αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πατήστε {keys} ή {altKey} στο παιχνίδι για τον VIper Trainer."
+  }
 }

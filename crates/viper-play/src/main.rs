@@ -1,21 +1,20 @@
-//! `viper.exe`: the whole of VIper for players, in one file.
+//! `viper.exe`: VIper's launcher, optional since 0.3.
 //!
-//! Double-click it: it finds your copy of the game (by its contents, next to itself, in the
-//! current folder, the parent folder or their subfolders; otherwise it asks you to pick the
-//! `.exe`), writes `<game>.viper` next to it with the built-in mod and its settings (only when
-//! that file is missing or out of date; the original is never changed), and runs it with VIctory
-//! in this process.
+//! VIper gets into the game through the player's own runtime and launcher: the stub in a runtime's
+//! mods folder or the `xinput1_4.dll` proxy beside it (`viper_patch::loader`), which load the mods
+//! in `%LOCALAPPDATA%\VIper\mods` into the running game. The game executable is never changed.
+//! This program puts those files in place for every runtime it finds (also `viper.exe install`),
+//! runs the mod store and the settings, and shows "Running from <runtime>" while a game runs.
 //!
-//! Every DLL in the `mods` folder next to the game is linked in (see `viper_patch::mods`); the
-//! folder is created with the built-in trainer in it on the first start. Before the game starts,
-//! a newer signed VIper release and newer versions of store mods are installed
-//! (`viper_patch::update`), unless `viper.toml` says `update = false`. The version an update
-//! replaced is kept, and the window offers to go back to it (and forward again): the player
-//! decides, nothing switches by itself.
+//! It can still start the game itself with a runtime it manages (deprecated: the page recommends
+//! the player's own launcher); VIper then gets in the same way. Before that, a newer signed VIper
+//! release and newer versions of store mods are installed (`viper_patch::update`), unless
+//! `viper.toml` says `update = false`. The version an update replaced is kept, and the window
+//! offers to go back to it (and forward again).
 //!
-//! Command line: `viper [<game.exe or patched.exe>] [-- <arguments for the game>]`, plus the
-//! `mods`, `store ...` and `update` commands. The game restarts itself by starting this program
-//! again with the same arguments, so that form must keep working.
+//! Command line: `viper [<game.exe>] [-- <arguments for the game>]`, plus the `mods`, `store ...`,
+//! `update` and `install` commands. The game restarts itself by starting this program again with
+//! the same arguments, so that form must keep working.
 //!
 //! On Windows it is a windowed program: double-clicked, it shows a small window with the steps
 //! and a progress bar (see `ui`), never a console; its messages go to a log file. The command-line
@@ -69,7 +68,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::exit;
 
-use viper_patch::{easy, find, inspect};
+use viper_patch::find;
 
 const HELP: &str = "\
 viper: patch your own copy of the game with VIper and run it with VIctory
@@ -224,7 +223,7 @@ fn main() {
     }
     let first = args.first().and_then(|a| a.to_str()).unwrap_or("");
     // Command-line uses print into the console they were started from.
-    let cli = matches!(first, "mods" | "store" | "update" | "rollback" | "patch")
+    let cli = matches!(first, "mods" | "store" | "update" | "rollback" | "install")
         || args.iter().any(|a| matches!(a.to_str(), Some("-h" | "--help" | "--license")));
     if cli {
         #[cfg(windows)]
@@ -237,10 +236,7 @@ fn main() {
             print!("{HELP}\n{}", viper_patch::cli::HELP);
             exit(0);
         }
-        if first == "patch" {
-            exit(patch_only(args.get(1).map(PathBuf::from)));
-        }
-        // `viper mods`, `viper store ...`, `viper update`.
+        // `viper mods`, `viper store ...`, `viper update`, `viper install`.
         let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         if let Some(code) = viper_patch::cli::dispatch(&text) {
             exit(code);
@@ -250,21 +246,6 @@ fn main() {
         exit(0);
     }
     exit(launcher(&args))
-}
-
-/// `viper patch [<game.exe>]`: makes the modded copy and stops.
-fn patch_only(game: Option<PathBuf>) -> i32 {
-    let result = game.map_or_else(find::game, Ok).and_then(|g| easy::ensure_patched(&g));
-    match result {
-        Ok(p) => {
-            println!("modded copy ready: {}", p.display());
-            0
-        }
-        Err(e) => {
-            eprintln!("error: {e}");
-            1
-        }
-    }
 }
 
 /// What the launcher does, step by step, as the console log shows it (English; the window shows
@@ -350,7 +331,7 @@ trait Report {
     /// Initializes unified saves state in the launcher UI.
     fn set_share_saves(&self, _enabled: bool) {}
 
-    fn set_asi_loader(&self, _enabled: bool) {}
+    fn watch_runtimes(&self) {}
 }
 
 /// What the player picked before the game starts.
@@ -449,8 +430,8 @@ impl Report for ui::Progress {
     fn set_custom_runtime(&self, env_vars: &str, launch_args: &str) {
         ui::Progress::set_custom_runtime(self, env_vars, launch_args);
     }
-    fn set_asi_loader(&self, enabled: bool) {
-        ui::Progress::set_asi_loader(self, enabled);
+    fn watch_runtimes(&self) {
+        ui::Progress::watch_runtimes(self);
     }
     fn set_share_saves(&self, enabled: bool) {
         ui::Progress::set_share_saves(self, enabled);
@@ -653,7 +634,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         &viper_patch::update::custom_launch_args(&program_dir),
     );
     r.set_share_saves(viper_patch::update::share_saves(&program_dir));
-    r.set_asi_loader(viper_patch::update::asi_loader(&program_dir));
+    r.watch_runtimes();
     #[cfg(windows)]
     {
         let (ram_gb, vram_gb, rec, rec_jobs) = system::performance_profile();
@@ -693,7 +674,6 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
 
     // Resolve and report the saved/local game executable FIRST (before any network calls)
     // so the launcher never looks like it forgot the user's game .exe while checking for updates.
-    let already_patched = game.as_ref().is_some_and(|p| std::fs::read(p).is_ok_and(|b| inspect(&b).is_ok()));
     if game.is_none() {
         // Check locally first, then fall back to the last user-selected game .exe, without
         // popping up a file picker on launcher startup.
@@ -821,45 +801,28 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         }
     };
     let game_dir = game.parent().map(PathBuf::from).unwrap_or_default();
-    // Loader mode "asi" (`viper_patch::asi`): the runtime loads VIper from its mods folder and the
-    // game runs from its own, untouched executable.
-    let mut asi_mode = !no_mods && !already_patched && viper_patch::asi::enabled(&program_dir);
-
-    let exe = if asi_mode {
-        r.step(STEP_MODS);
-        let assigned = keybinds::ensure_auto_assigned_menu_keys(&viper_patch::mods::dir(&game_dir));
-        if !assigned.is_empty() {
-            let summary: Vec<String> = assigned.iter().map(|(stem, k)| format!("{stem} -> {k}")).collect();
-            r.status(&tr!("native.launch.assignedMenuKeys", keys = summary.join(", ")));
-        }
-        r.status(&tr!("native.launch.linkingMods"));
-        println!("{}", viper_patch::asi::prepare(&game_dir)?);
-        std::path::absolute(&game).unwrap_or(game)
-    } else if no_mods || already_patched {
-        // Without mods, or already the modded copy (how the game names itself when it restarts).
+    // VIper gets into the game through the runtime (the stub in its mods folder, or the
+    // xinput1_4.dll proxy beside it; `viper_patch::loader`); the game runs from its own, untouched
+    // executable. The install pass puts VIper's files where they belong for every runtime,
+    // including the one started below, seeds the built-in mods and moves older mod files over.
+    let viper_home = viper_patch::loader::home().ok_or_else(|| "no %LOCALAPPDATA% to keep VIper in".to_string())?;
+    if no_mods {
         r.skip(STEP_MODS);
-        game
     } else {
         r.step(STEP_MODS);
-        // Give every enabled mod a menu key before its toml is embedded, so no mod falls back to a
-        // compiled default that may clash with another mod's key.
-        let assigned = keybinds::ensure_auto_assigned_menu_keys(&viper_patch::mods::dir(&game_dir));
+        r.status(&tr!("native.launch.linkingMods"));
+        for line in viper_patch::loader::install_everything(&program_dir, true)? {
+            println!("{line}");
+        }
+        // Give every enabled mod a menu key, so no mod falls back to a compiled default that may
+        // clash with another mod's key.
+        let assigned = keybinds::ensure_auto_assigned_menu_keys(&viper_patch::mods::dir(&viper_home));
         if !assigned.is_empty() {
             let summary: Vec<String> = assigned.iter().map(|(stem, k)| format!("{stem} -> {k}")).collect();
             r.status(&tr!("native.launch.assignedMenuKeys", keys = summary.join(", ")));
         }
-        r.status(&tr!("native.launch.linkingMods"));
-        let patched = easy::ensure_patched(&game)?;
-        std::path::absolute(&patched).unwrap_or(patched)
-    };
-    // LARP/LARPcity mods are native DLLs that larp.exe itself loads from `<larp root>\mods`,
-    // `<larp root>\bin\mods` and `%LOCALAPPDATA%\larp\mods`. One dropped into the game's own
-    // mods folder is left out of the patch (`viper_patch::native`); say where it belongs. Keep a
-    // `mods` folder in each installed managed LARP runtime so players find the place.
-    let native_notice = viper_patch::native::notice(&viper_patch::native::in_mods_folder(&game_dir));
-    if let Some(n) = &native_notice {
-        println!("mods           {n}");
     }
+    let exe = std::path::absolute(&game).unwrap_or(game);
     for larp in [runtime::ManagedRuntime::Larp, runtime::ManagedRuntime::LarpAmd] {
         let exe = larp.exe_path(&program_dir);
         if let Some(root) = exe.parent().and_then(std::path::Path::parent).filter(|_| exe.is_file()) {
@@ -1004,52 +967,6 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         }
         _ => None,
     };
-    // Loader mode "asi" needs a runtime that loads a mods folder (ReVIctory and VIctory-xmem
-    // don't, nor is anything known of a custom command): patch the game as before for those.
-    let exe = if asi_mode {
-        let loads_mods = match &chosen_runtime {
-            ChosenRuntime::Managed { runtime: rt, .. } => !matches!(rt, runtime::ManagedRuntime::ReVictory | runtime::ManagedRuntime::VictoryXmem),
-            ChosenRuntime::Victory(_) => victory_source
-                .and_then(|p| std::fs::read(victory_patch::resolve_runtime_exe(p)).ok())
-                .is_some_and(|b| viper_patch::asi::runtime_loads_mods(&b)),
-            ChosenRuntime::Custom { .. } => false,
-        };
-        // No mods folder: the XInput proxy beside a runtime that imports XInput does the stub's job.
-        let proxied = !loads_mods
-            && victory_source.map(victory_patch::resolve_runtime_exe).is_some_and(|rt| {
-                let imports = std::fs::read(&rt).is_ok_and(|b| viper_patch::asi::runtime_imports_xinput(&b));
-                match viper_patch::asi::proxy().filter(|_| imports) {
-                    Some(p) => match viper_patch::asi::install_proxy(&rt, p) {
-                        Ok(dest) => {
-                            println!("loader         asi through {}", dest.display());
-                            true
-                        }
-                        Err(e) => {
-                            println!("loader         {e}");
-                            false
-                        }
-                    },
-                    None => false,
-                }
-            });
-        if loads_mods || proxied {
-            exe
-        } else {
-            println!("loader         this runtime has no mods folder for VIper's loader: the game is patched instead");
-            asi_mode = false;
-            let patched = easy::ensure_patched(&exe)?;
-            std::path::absolute(&patched).unwrap_or(patched)
-        }
-    } else {
-        exe
-    };
-    // Started any other way: a stub left in a runtime's mods folder must find nothing to link.
-    if !asi_mode {
-        let n = viper_patch::asi::unstage();
-        if n > 0 {
-            println!("loader         {n} staged file(s) of loader mode asi removed");
-        }
-    }
     let launch_victory = match victory_source {
         Some(rt) => {
             r.step(STEP_PATCH_VICTORY);
@@ -1116,7 +1033,6 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
 
     r.step(STEP_START);
     let mut notes = Vec::new();
-    notes.extend(native_notice);
     #[cfg(windows)]
     notes.extend(system::preflight(active_managed, gpu_pref_set));
     notes.push(match &chosen_runtime {
@@ -1402,10 +1318,11 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     cmd.env("DARNER_ALLOW_MODDED", "1");
     cmd.env("VICTORY_ALLOW_MODDED", "1");
     cmd.env("LARP_ALLOW_MODDED", "1");
-    if asi_mode {
-        for (k, v) in viper_patch::asi::runtime_env() {
-            cmd.env(k, v);
-        }
+    // Darner loads its mods folder (VIper's stub) only with DARNER_MODS=1; without mods, the stub
+    // and the proxy stay out (VIPER_OFF).
+    cmd.env("DARNER_MODS", "1");
+    if no_mods {
+        cmd.env("VIPER_OFF", "1");
     }
     if let Some(ref profile_dir) = foxhound_profile_dir {
         cmd.env("VICTORY_TITLE_PROFILE_DIR", profile_dir);

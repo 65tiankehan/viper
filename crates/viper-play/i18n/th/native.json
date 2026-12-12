@@ -283,6 +283,8 @@
   "native.update.promptTitle": "มีอัปเดต VIper",
   "native.update.promptUpdate": "อัปเดต VIper",
   "native.update.promptUpdateNow": "อัปเดต VIper ตอนนี้?",
-  "native.loader.asiOn": "ตอนนี้ VIper โหลดโดยไม่แพตช์เกมแล้ว (ตั้งแต่การเริ่มครั้งถัดไป)",
-  "native.loader.asiOff": "VIper กลับไปแพตช์สำเนาของเกมอีกครั้ง (ตั้งแต่การเริ่มครั้งถัดไป)"
+  "native.runtimes.on": "เปิด VIper สำหรับรันไทม์นี้แล้ว",
+  "native.runtimes.off": "ปิด VIper สำหรับรันไทม์นี้แล้ว",
+  "native.runtimes.findTitle": "ค้นหาโปรแกรมรันไทม์ของคุณ (.exe)",
+  "native.runtimes.added": "เพิ่ม {runtime} แล้ว: VIper จะโหลดเข้าไปตั้งแต่การเริ่มครั้งถัดไป"
 }

@@ -291,8 +291,11 @@ enum Msg {
     CustomRuntime { env_vars: String, launch_args: String },
     /// Initial state of the "Share Saves Across Runtimes" toggle.
     ShareSaves(bool),
-    /// Initial state of the "Load VIper without patching the game" switch.
-    AsiLoader(bool),
+    /// The "Your runtimes" page and the game running now with VIper in it (`viper_patch::loader`).
+    YourRuntimes {
+        list: Option<Vec<viper_patch::loader::RuntimeView>>,
+        running: Option<viper_patch::loader::StatusFile>,
+    },
     /// Background save-folder scan finished.
     SavesScanned {
         active_path: Option<String>,
@@ -684,7 +687,9 @@ struct UiState<'a> {
     custom_env_vars: &'a str,
     custom_launch_args: &'a str,
     share_saves: bool,
-    asi_loader: bool,
+    your_runtimes: &'a [viper_patch::loader::RuntimeView],
+    running: Option<&'a viper_patch::loader::StatusFile>,
+    launched_by_viper: bool,
     active_saves_path: Option<&'a str>,
     detected_saves: &'a [crate::saves::DetectedSaveSource],
     beta_visible: bool,
@@ -729,7 +734,8 @@ enum IpcAction {
     SetPreloadJobs { jobs: u32 },
     SetCustomRuntime { env_vars: String, launch_args: String },
     SetShareSaves { enabled: bool },
-    SetAsiLoader { enabled: bool },
+    SetRuntimeEnabled { id: String, enabled: bool },
+    FindRuntimeFolder,
     OpenSavesFolder,
     ScanSaves,
     ImportSaves { source_path: String },
@@ -860,7 +866,8 @@ struct Shared {
     custom_env_vars: String,
     custom_launch_args: String,
     share_saves: bool,
-    asi_loader: bool,
+    your_runtimes: Vec<viper_patch::loader::RuntimeView>,
+    running: Option<viper_patch::loader::StatusFile>,
     active_saves_path: Option<String>,
     detected_saves: Vec<crate::saves::DetectedSaveSource>,
     selected_runtime: Option<String>,
@@ -940,7 +947,8 @@ impl Shared {
             custom_env_vars: String::new(),
             custom_launch_args: String::new(),
             share_saves: true,
-            asi_loader: false,
+            your_runtimes: Vec::new(),
+            running: None,
             active_saves_path: crate::saves::shared_saves_dir().map(|p| p.display().to_string()),
             detected_saves: Vec::new(),
             selected_runtime: None,
@@ -1005,7 +1013,8 @@ impl Shared {
         self.custom_env_vars = old.custom_env_vars;
         self.custom_launch_args = old.custom_launch_args;
         self.share_saves = old.share_saves;
-        self.asi_loader = old.asi_loader;
+        self.your_runtimes = old.your_runtimes;
+        self.running = old.running;
         self.active_saves_path = old.active_saves_path;
         self.detected_saves = old.detected_saves;
         self.selected_runtime = old.selected_runtime;
@@ -1025,10 +1034,10 @@ impl Shared {
         self.store_error = old.store_error;
         self.dev_account = old.dev_account;
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
-        if let Some(dir) = self.game_dir.clone() {
+        if let Some(dir) = Some(mods_base()) {
             mark_installed(&dir, &mut self.store_mods);
         }
-        self.installed_mods = match &self.game_dir {
+        self.installed_mods = match &Some(mods_base()) {
             Some(dir) => scan_installed_mods(dir, &self.store_mods),
             None => old.installed_mods,
         };
@@ -1380,7 +1389,7 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             .unwrap_or(&dll_name)
             .to_string();
         let size = entry.metadata().map_or(0, |m| m.len());
-        let native = std::fs::read(&path).is_ok_and(|b| viper_patch::native::is_native_dll(&b));
+        let native = std::fs::read(&path).is_ok_and(|b| viper_patch::mods::is_native_dll(&b));
         let config_text = std::fs::read_to_string(mods_dir.join(format!("{stem}.toml"))).unwrap_or_default();
         let custom_ui_html = std::fs::read_to_string(mods_dir.join(format!("{stem}.ui.html")))
             .or_else(|_| std::fs::read_to_string(mods_dir.join(&stem).join("ui.html")))
@@ -2325,9 +2334,21 @@ impl Progress {
     pub fn set_share_saves(&self, enabled: bool) {
         self.post(Msg::ShareSaves(enabled));
     }
-    /// Initializes the "Load VIper without patching the game" switch in the UI.
-    pub fn set_asi_loader(&self, enabled: bool) {
-        self.post(Msg::AsiLoader(enabled));
+    /// Keeps the "Your runtimes" page and the "Running from ..." line current: the running game
+    /// every 3 s (its status file), the runtimes every 30 s.
+    pub fn watch_runtimes(&self) {
+        let hwnd = self.hwnd;
+        if hwnd == 0 {
+            return;
+        }
+        std::thread::spawn(move || {
+            let mut n = 0u32;
+            loop {
+                post_runtimes(hwnd as HWND, n % 10 == 0);
+                n += 1;
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        });
     }
 
     /// Shows the problem and waits until the window is closed. If this window is gone already
@@ -2351,6 +2372,21 @@ impl Progress {
         let _ = self.closed.recv();
         state().switch_chosen
     }
+}
+
+/// The folder the mods folder is in: the VIper folder (`%LOCALAPPDATA%\\VIper`) since 0.3, whatever
+/// runtime runs the game. The store, the installed-mods list, key bindings and rollback all work
+/// on it; the game folder is only for starting the game (and its saves).
+fn mods_base() -> PathBuf {
+    viper_patch::loader::home().unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Reads the running game's status (and, with `list`, every runtime) and posts it to the window.
+fn post_runtimes(hwnd: HWND, list: bool) {
+    let Some(home) = viper_patch::loader::home() else { return };
+    let running = viper_patch::loader::running(&home);
+    let list = list.then(|| viper_patch::loader::plan(&viper_patch::cli::program_dir(), &home, &viper_patch::loader::Folders::here()));
+    post_msg(hwnd, Msg::YourRuntimes { list, running });
 }
 
 fn post_msg(hwnd: HWND, m: Msg) {
@@ -2762,8 +2798,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         offline_mode: s.offline_mode,
         performance_mode: s.performance_mode,
         favorite_mods: &s.favorite_mods,
-        beta_mods_default: s
-            .game_dir
+        beta_mods_default: Some(mods_base())
             .as_deref()
             .is_some_and(|d| viper_patch::rollback::Prefs::load(d).beta_default),
         preload_jobs: s.preload_jobs,
@@ -2775,7 +2810,9 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         custom_env_vars: &s.custom_env_vars,
         custom_launch_args: &s.custom_launch_args,
         share_saves: s.share_saves,
-        asi_loader: s.asi_loader,
+        your_runtimes: &s.your_runtimes,
+        running: s.running.as_ref(),
+        launched_by_viper: s.program_dir.is_some(),
         active_saves_path: s.active_saves_path.as_deref(),
         detected_saves: &s.detected_saves,
         beta_visible: beta_visible(&s),
@@ -3177,7 +3214,7 @@ fn spawn_dev_action(hwnd: HWND, f: impl FnOnce(&str) -> Result<String, String> +
 fn set_channel(save: impl FnOnce(&Path) -> Result<(), String>) {
     {
         let mut s = state();
-        if let Some(dir) = s.game_dir.clone() {
+        if let Some(dir) = Some(mods_base()) {
             if let Err(e) = save(&dir) {
                 s.toast = Some(tr!("native.mods.saveBetaChoiceFailed", error = e));
             }
@@ -3435,19 +3472,30 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 }
             }
         }
-        IpcAction::SetAsiLoader { enabled } => {
-            let dir = {
-                let mut s = state();
-                s.asi_loader = enabled;
-                s.toast = Some(if enabled { tr!("native.loader.asiOn") } else { tr!("native.loader.asiOff") });
-                s.program_dir.clone()
-            };
-            redraw_state();
-            if let Some(dir) = dir {
-                if let Err(e) = viper_patch::update::set_asi_loader(&dir, enabled) {
-                    eprintln!("VIper: could not save the loader setting: {e}");
-                }
-            }
+        IpcAction::SetRuntimeEnabled { id, enabled } => {
+            let program = viper_patch::cli::program_dir();
+            let h = hwnd as isize;
+            std::thread::spawn(move || {
+                let toast = match viper_patch::loader::set_enabled(&program, &id, enabled) {
+                    Ok(_) => tr!(if enabled { "native.runtimes.on" } else { "native.runtimes.off" }),
+                    Err(e) => e,
+                };
+                post_runtimes(h as HWND, true);
+                post_msg(h as HWND, Msg::StoreActionDone(Some(toast)));
+            });
+        }
+        IpcAction::FindRuntimeFolder => {
+            let program = viper_patch::cli::program_dir();
+            let h = hwnd as isize;
+            std::thread::spawn(move || {
+                let Some(exe) = pick_native_file(&tr!("native.runtimes.findTitle"), "Programs (*.exe)\0*.exe\0\0", "exe") else { return };
+                let toast = match viper_patch::loader::add_exe(&program, &exe) {
+                    Ok(_) => tr!("native.runtimes.added", runtime = viper_patch::loader::display_name(&exe.to_string_lossy())),
+                    Err(e) => e,
+                };
+                post_runtimes(h as HWND, true);
+                post_msg(h as HWND, Msg::StoreActionDone(Some(toast)));
+            });
         }
         IpcAction::OpenSavesFolder => {
             let active = {
@@ -3766,7 +3814,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 let mut s = state();
                 s.store_loading = true;
                 s.store_error = None;
-                s.game_dir.clone()
+                Some(mods_base())
             };
             redraw_state();
             spawn_store_refresh(hwnd, game_dir);
@@ -3776,7 +3824,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 let mut s = state();
                 s.store_busy_id = Some(id.clone());
                 let cached = s.store_mods.iter().find(|m| m.id == id).cloned();
-                (s.game_dir.clone(), cached)
+                (Some(mods_base()), cached)
             };
             redraw_state();
             if let Some(dir) = game_dir {
@@ -3807,7 +3855,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 let mut s = state();
                 s.store_busy_id = Some(id.clone());
                 let cached = s.store_mods.iter().find(|m| m.id == id).cloned();
-                (s.game_dir.clone(), cached)
+                (Some(mods_base()), cached)
             };
             redraw_state();
             if let Some(dir) = game_dir {
@@ -3828,7 +3876,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let (game_dir, cached_mods) = {
                 let mut s = state();
                 s.store_busy_id = Some(id.clone());
-                (s.game_dir.clone(), s.store_mods.clone())
+                (Some(mods_base()), s.store_mods.clone())
             };
             redraw_state();
             if let Some(dir) = game_dir {
@@ -3855,7 +3903,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let (game_dir, cached_mods) = {
                 let mut s = state();
                 s.store_loading = true;
-                (s.game_dir.clone(), s.store_mods.clone())
+                (Some(mods_base()), s.store_mods.clone())
             };
             redraw_state();
             if let Some(dir) = game_dir {
@@ -3905,7 +3953,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let (game_dir, catalog) = {
                 let mut s = state();
                 s.store_busy_id = Some(file.clone());
-                (s.game_dir.clone(), s.store_mods.clone())
+                (Some(mods_base()), s.store_mods.clone())
             };
             redraw_state();
             if let Some(dir) = game_dir {
@@ -3919,7 +3967,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModUnpin { file } => {
             {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     s.toast = Some(match viper_patch::rollback::unpin(&dir, &file) {
                         Ok(_) => tr!("native.mods.unpinned", name = default_display_name(mod_stem(&file))),
                         Err(e) => tr!("native.mods.unpinFailed", file = file, error = e),
@@ -3938,7 +3986,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModsRefresh => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mut catalog = std::mem::take(&mut s.store_mods);
                     mark_installed(&dir, &mut catalog);
                     s.store_mods = catalog;
@@ -3955,7 +4003,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModToggle { name, enabled } => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     let active = mods_dir.join(format!("{name}.dll"));
                     let disabled = mods_dir.join(format!("{name}.dll.disabled"));
@@ -3984,7 +4032,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModUninstall { name } => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     let dll_name = format!("{name}.dll");
                     let active = mods_dir.join(&dll_name);
@@ -4027,7 +4075,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModSaveConfig { name, config } => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     let _ = std::fs::create_dir_all(&mods_dir);
                     let path = mods_dir.join(format!("{name}.toml"));
@@ -4048,7 +4096,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModSetKeybind { name, action, binding } => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     match crate::keybinds::set_mod_key_binding(&mods_dir, &name, &action, &binding) {
                         Ok(norm) => {
@@ -4074,7 +4122,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::ModResetKeybind { name, action } => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     match crate::keybinds::reset_mod_key_binding(&mods_dir, &name, &action) {
                         Ok(norm) => {
@@ -4100,7 +4148,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::AutoAssignKeybinds => {
             let changed = {
                 let mut s = state();
-                if let Some(dir) = s.game_dir.clone() {
+                if let Some(dir) = Some(mods_base()) {
                     let mods_dir = viper_patch::mods::dir(&dir);
                     let assigned = crate::keybinds::ensure_auto_assigned_menu_keys(&mods_dir);
                     if assigned.is_empty() {
@@ -4123,7 +4171,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             }
         }
         IpcAction::ModListFiles { req_id, subdir } => {
-            let game_dir = state().game_dir.clone();
+            let game_dir = Some(mods_base());
             let hwnd_raw = hwnd as isize;
             std::thread::spawn(move || {
                 let res: Result<Vec<String>, String> = (|| {
@@ -4150,7 +4198,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             });
         }
         IpcAction::ModReadFile { req_id, path } => {
-            let game_dir = state().game_dir.clone();
+            let game_dir = Some(mods_base());
             let hwnd_raw = hwnd as isize;
             std::thread::spawn(move || {
                 const MAX_READ: u64 = 24 * 1024 * 1024;
@@ -4174,7 +4222,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             });
         }
         IpcAction::ModImportFile { req_id, subdir } => {
-            let game_dir = state().game_dir.clone();
+            let game_dir = Some(mods_base());
             let hwnd_raw = hwnd as isize;
             std::thread::spawn(move || {
                 let res: Result<Option<String>, String> = (|| {
@@ -4471,9 +4519,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                                     let _ = viper_patch::update::set_saved_game_exe(pdir, &abs);
                                 }
                                 s.selected_game_exe = Some(abs.clone());
-                                s.mods_dir = Some(viper_patch::mods::dir(&dir));
+                                s.mods_dir = Some(viper_patch::mods::dir(&mods_base()));
                                 s.game_dir = Some(dir.clone());
-                                s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                                s.installed_mods = scan_installed_mods(&mods_base(), &s.store_mods);
                                 refresh_saves_in_state(&mut s);
                                 for (j, (_, st)) in s.steps.iter_mut().enumerate() {
                                     if j <= 1 && *st != State::Skipped {
@@ -4485,7 +4533,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                                 s.toast = Some(tr!("native.game.selected", file = file));
                                 if !s.store_loading {
                                     s.store_loading = true;
-                                    spawn_store_refresh(hwnd, Some(dir));
+                                    spawn_store_refresh(hwnd, Some(mods_base()));
                                 }
                             }
                             Err(e) => {
@@ -4495,13 +4543,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     }
                 }
                 Msg::GameDir(dir) => {
-                    s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
-                    s.mods_dir = Some(viper_patch::mods::dir(&dir));
+                    s.installed_mods = scan_installed_mods(&mods_base(), &s.store_mods);
+                    s.mods_dir = Some(viper_patch::mods::dir(&mods_base()));
                     s.game_dir = Some(dir.clone());
                     refresh_saves_in_state(&mut s);
                     if s.store_mods.is_empty() && !s.store_loading {
                         s.store_loading = true;
-                        spawn_store_refresh(hwnd, Some(dir));
+                        spawn_store_refresh(hwnd, Some(mods_base()));
                     }
                 }
                 Msg::Switch(offer) => {
@@ -4605,7 +4653,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.share_saves = enabled;
                     refresh_saves_in_state(&mut s);
                 }
-                Msg::AsiLoader(enabled) => s.asi_loader = enabled,
+                Msg::YourRuntimes { list, running } => {
+                    if let Some(l) = list {
+                        s.your_runtimes = l;
+                    }
+                    s.running = running;
+                }
                 Msg::SavesScanned { active_path, sources } => {
                     s.active_saves_path = active_path;
                     s.detected_saves = sources;
@@ -4621,7 +4674,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         Ok(mods) => {
                             s.store_mods = mods;
                             s.store_error = None;
-                            if let Some(dir) = s.game_dir.clone() {
+                            if let Some(dir) = Some(mods_base()) {
                                 s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                                 auto_update_built_ins(hwnd, &dir, &s.store_mods);
                                 // Told once: "Partner Slap is now part of Partner Interactions: ..."
@@ -4638,7 +4691,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.store_busy_id = None;
                     s.store_loading = false;
                     s.toast = toast;
-                    if let Some(dir) = s.game_dir.clone() {
+                    if let Some(dir) = Some(mods_base()) {
                         s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                         s.store_loading = true;
                         spawn_store_refresh(hwnd, Some(dir));
@@ -4670,7 +4723,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         s.dev_loading = true;
                         spawn_dev_refresh(hwnd, t);
                     }
-                    if let Some(dir) = s.game_dir.clone() {
+                    if let Some(dir) = Some(mods_base()) {
                         s.store_loading = true;
                         spawn_store_refresh(hwnd, Some(dir));
                     }

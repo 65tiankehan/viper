@@ -289,6 +289,8 @@
   "native.update.promptTitle": "En VIper-oppdatering er tilgjengelig",
   "native.update.promptUpdate": "Oppdater VIper",
   "native.update.promptUpdateNow": "Oppdatere VIper nå?",
-  "native.loader.asiOn": "VIper lastes nå uten å patche spillet (fra neste oppstart).",
-  "native.loader.asiOff": "VIper patcher igjen en kopi av spillet (fra neste oppstart)."
+  "native.runtimes.on": "VIper er på for dette kjøremiljøet.",
+  "native.runtimes.off": "VIper er av for dette kjøremiljøet.",
+  "native.runtimes.findTitle": "Finn programmet til kjøremiljøet ditt (.exe)",
+  "native.runtimes.added": "{runtime} lagt til: VIper lastes inn i det fra neste oppstart."
 }

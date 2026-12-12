@@ -289,6 +289,8 @@
   "native.update.promptTitle": "Há uma atualização do VIper",
   "native.update.promptUpdate": "Atualizar VIper",
   "native.update.promptUpdateNow": "Atualizar o VIper agora?",
-  "native.loader.asiOn": "O VIper agora carrega sem modificar o jogo (a partir da próxima inicialização).",
-  "native.loader.asiOff": "O VIper volta a modificar uma cópia do jogo (a partir da próxima inicialização)."
+  "native.runtimes.on": "O VIper está ligado para este runtime.",
+  "native.runtimes.off": "O VIper está desligado para este runtime.",
+  "native.runtimes.findTitle": "Encontre o programa do seu runtime (.exe)",
+  "native.runtimes.added": "{runtime} adicionado: o VIper carrega nele a partir da próxima inicialização."
 }

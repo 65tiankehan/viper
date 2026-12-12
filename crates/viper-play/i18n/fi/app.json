@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Lue koodia, ilmoita ongelmista ja lähetä pull requesteja",
   "app.github.sourceShort": "Lähdekoodi & PR:t",
   "app.github.sourceTitle": "Lähdekoodi & PR:t GitHubissa",
-  "app.hero.activeMods": {
-    "one": "{count} aktiivinen modi linkitetty siististi erilliseen kopioon – alkuperäiset pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin.",
-    "other": "{count} aktiivista modia linkitetty siististi erilliseen kopioon – alkuperäiset pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin."
-  },
   "app.hero.betaPill": "BEETAKANAVA",
   "app.hero.eyebrow": "GTA VI -MODILATAAJA",
   "app.hero.fullChangelog": "Koko muutosloki »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Lähetä modiehdotus",
   "app.upload.title": "Lataa modi",
   "app.upload.uploading": "Ladataan...",
-  "app.loader.asi": "Lataa VIper muuttamatta peliä",
-  "app.loader.asi.desc": "Beta. Päällä: ajoympäristö lataa VIperin omasta modikansiostaan ja peli käynnistyy muuttamattomasta tiedostostaan. Pois: VIper muokkaa kopiota pelistä kuten ennenkin. Tulee voimaan seuraavalla käynnistyskerralla."
+  "app.launch.ownLauncher": "Suosittelemme käyttämään americas launcheria viper.exen sijaan",
+  "app.runtimes.title": "Ajoympäristösi",
+  "app.runtimes.desc": "VIper latautuu ajoympäristöön, jota jo käytät. Käynnistä peli omasta käynnistimestäsi: kansion %LOCALAPPDATA%\\VIper\\mods modit latautuvat jokaiseen tässä päälle kytkettyyn ajoympäristöön.",
+  "app.runtimes.find": "Lisää ajoympäristö…",
+  "app.runtimes.none": "Ajoympäristöä ei ole vielä löydetty. Lisää omasi kohdasta ”Lisää ajoympäristö…”.",
+  "app.runtimes.viaModsFolder": "modikansionsa kautta",
+  "app.runtimes.viaDarnerMods": "modikansionsa kautta (DARNER_MODS)",
+  "app.runtimes.viaProxy": "xinput1_4.dll:n kautta",
+  "app.runtimes.notFound": "ei löytynyt tästä tietokoneesta",
+  "app.runtimes.otherXinput": "vieressä on toinen xinput1_4.dll; VIper ei koske siihen",
+  "app.runtimes.findFolderFor": "Etsi {runtime}-kansioni",
+  "app.runtimes.lastNone": "ei vielä käynnistetty VIperin kanssa",
+  "app.runtimes.lastOk": "viimeisin käynnistys {when}: ladattuja modeja: {count}",
+  "app.runtimes.lastUnsupported": "viimeisin käynnistys {when}: tätä peliversiota ei tueta; peli toimi ilman modeja",
+  "app.runtimes.lastFailed": "viimeisin käynnistys {when}: VIper ei käynnistynyt ({detail})",
+  "app.running.from": {
+    "one": "Käynnissä ajoympäristöstä {runtime} · peliversio OK · ladattuja modeja: {count}",
+    "other": "Käynnissä ajoympäristöstä {runtime} · peliversio OK · ladattuja modeja: {count}"
+  },
+  "app.running.unsupported": "Käynnissä ajoympäristöstä {runtime} · VIper ei tue tätä peliversiota; peli toimii ilman modeja",
+  "app.hero.activeModsLoader": {
+    "one": "Aktiivisia modeja: {count}. Ne latautuvat omaan ajoympäristöösi; pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin.",
+    "other": "Aktiivisia modeja: {count}. Ne latautuvat omaan ajoympäristöösi; pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin."
+  }
 }

@@ -140,7 +140,7 @@ fn list_enabled_stems(mods_dir: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.path().is_file())
         // A native DLL (a LARP mod dropped here) is left out of the game, so it gets no key.
-        .filter(|e| !std::fs::read(e.path()).is_ok_and(|b| viper_patch::native::is_native_dll(&b)))
+        .filter(|e| !std::fs::read(e.path()).is_ok_and(|b| viper_patch::mods::is_native_dll(&b)))
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') {
@@ -387,7 +387,7 @@ mod tests {
         pe32[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
         pe32[0x40..0x44].copy_from_slice(b"PE\0\0");
         pe32[0x40 + 24..0x40 + 26].copy_from_slice(&0x10Bu16.to_le_bytes());
-        assert!(viper_patch::native::is_native_dll(&pe32));
+        assert!(viper_patch::mods::is_native_dll(&pe32));
         std::fs::write(mods.join("larp_dummy_mod.dll"), &pe32).unwrap();
         std::fs::write(mods.join("alpha_mod.dll"), b"dll").unwrap();
         assert_eq!(ensure_auto_assigned_menu_keys(&mods), vec![("alpha_mod".to_string(), "F5".to_string())]);

@@ -289,6 +289,8 @@
   "native.update.promptTitle": "VIper अपडेट उपलब्ध है",
   "native.update.promptUpdate": "VIper अपडेट करें",
   "native.update.promptUpdateNow": "VIper अभी अपडेट करें?",
-  "native.loader.asiOn": "अब VIper गेम को पैच किए बिना लोड होता है (अगली शुरुआत से)।",
-  "native.loader.asiOff": "VIper फिर से गेम की कॉपी को पैच करता है (अगली शुरुआत से)।"
+  "native.runtimes.on": "इस रनटाइम के लिए VIper चालू है।",
+  "native.runtimes.off": "इस रनटाइम के लिए VIper बंद है।",
+  "native.runtimes.findTitle": "अपने रनटाइम का प्रोग्राम (.exe) खोजें",
+  "native.runtimes.added": "{runtime} जोड़ा गया: अगली शुरुआत से VIper इसमें लोड होगा।"
 }

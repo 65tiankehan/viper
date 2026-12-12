@@ -806,7 +806,7 @@ mod tests {
         assert!(mods::dir(&d).join(DISABLED_DIR).join("bad.dll").exists());
         assert!(mods::dir(&d).join("good.dll").exists());
         assert!(st.installed.is_empty());
-        let names: Vec<_> = mods::scan(&d).unwrap().into_iter().map(|m| m.name).collect();
+        let names: Vec<_> = mods::scan_files(&d).unwrap().into_iter().map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["good"], "a disabled mod is not linked");
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -998,7 +998,7 @@ mod tests {
         assert!(!m.join("viper_partner_loot.dll").exists());
         assert_eq!(std::fs::read(m.join("viper_partner_loot.dll.disabled")).unwrap(), NEW);
         assert!(!m.join("viper_partner_slap.dll.disabled").exists());
-        let names: Vec<_> = mods::scan(&d).unwrap().into_iter().map(|m| m.name).collect();
+        let names: Vec<_> = mods::scan_files(&d).unwrap().into_iter().map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
         assert!(names.is_empty(), "nothing is linked: {names:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }

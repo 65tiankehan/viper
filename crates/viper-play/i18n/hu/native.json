@@ -289,6 +289,8 @@
   "native.update.promptTitle": "VIper frissítés érhető el",
   "native.update.promptUpdate": "Frissítés",
   "native.update.promptUpdateNow": "Frissíted most a VIpert?",
-  "native.loader.asiOn": "A VIper mostantól a játék módosítása nélkül töltődik be (a következő indítástól).",
-  "native.loader.asiOff": "A VIper ismét a játék egy másolatát módosítja (a következő indítástól)."
+  "native.runtimes.on": "A VIper be van kapcsolva ehhez a környezethez.",
+  "native.runtimes.off": "A VIper ki van kapcsolva ehhez a környezethez.",
+  "native.runtimes.findTitle": "Keresd meg a futtatókörnyezeted programját (.exe)",
+  "native.runtimes.added": "{runtime} hozzáadva: a VIper a következő indítástól betöltődik bele."
 }

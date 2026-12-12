@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Read the code, report issues and send pull requests",
   "app.github.sourceShort": "Source & PRs",
   "app.github.sourceTitle": "Source & PRs on GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} active mod linked cleanly into a separate copy — your original game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer.",
-    "other": "{count} active mods linked cleanly into a separate copy — your original game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer."
-  },
   "app.hero.betaPill": "BETA CHANNEL",
   "app.hero.eyebrow": "GTA VI MOD LOADER",
   "app.hero.fullChangelog": "Full changelog »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Submit Mod Suggestion",
   "app.upload.title": "Upload a Mod",
   "app.upload.uploading": "Uploading...",
-  "app.loader.asi": "Load VIper without patching the game",
-  "app.loader.asi.desc": "Beta. On: the runtime loads VIper from its own mods folder and the game runs from its untouched file. Off: VIper patches a copy of the game, as before. Applies from the next start."
+  "app.launch.ownLauncher": "We recommend using americas launcher instead of viper.exe",
+  "app.runtimes.title": "Your runtimes",
+  "app.runtimes.desc": "VIper loads into the runtime you already use. Start the game from your own launcher: the mods in %LOCALAPPDATA%\\VIper\\mods load in every runtime switched on here.",
+  "app.runtimes.find": "Add a runtime…",
+  "app.runtimes.none": "No runtime found yet. Add yours with “Add a runtime…”.",
+  "app.runtimes.viaModsFolder": "via its mods folder",
+  "app.runtimes.viaDarnerMods": "via its mods folder (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "not found on this PC",
+  "app.runtimes.otherXinput": "another xinput1_4.dll is next to it; VIper leaves it alone",
+  "app.runtimes.findFolderFor": "Find my {runtime} folder",
+  "app.runtimes.lastNone": "not started with VIper yet",
+  "app.runtimes.lastOk": "last start {when}: mods loaded: {count}",
+  "app.runtimes.lastUnsupported": "last start {when}: this game build isn't supported; the game ran without mods",
+  "app.runtimes.lastFailed": "last start {when}: VIper did not start ({detail})",
+  "app.running.from": {
+    "one": "Running from {runtime} · game build OK · mods loaded: {count}",
+    "other": "Running from {runtime} · game build OK · mods loaded: {count}"
+  },
+  "app.running.unsupported": "Running from {runtime} · this game build isn't supported by VIper; the game runs without mods",
+  "app.hero.activeModsLoader": {
+    "one": "Active mods: {count}. They load into your own runtime; your game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer.",
+    "other": "Active mods: {count}. They load into your own runtime; your game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer."
+  }
 }

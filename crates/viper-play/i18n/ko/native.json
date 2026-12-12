@@ -283,6 +283,8 @@
   "native.update.promptTitle": "VIper 업데이트가 있습니다",
   "native.update.promptUpdate": "VIper 업데이트",
   "native.update.promptUpdateNow": "지금 VIper를 업데이트할까요?",
-  "native.loader.asiOn": "이제 VIper가 게임을 패치하지 않고 로드됩니다(다음 실행부터).",
-  "native.loader.asiOff": "VIper가 다시 게임 사본을 패치합니다(다음 실행부터)."
+  "native.runtimes.on": "이 런타임에서 VIper가 켜져 있습니다.",
+  "native.runtimes.off": "이 런타임에서 VIper가 꺼져 있습니다.",
+  "native.runtimes.findTitle": "런타임 프로그램(.exe)을 찾으세요",
+  "native.runtimes.added": "{runtime} 추가됨: 다음 시작부터 VIper가 로드됩니다."
 }

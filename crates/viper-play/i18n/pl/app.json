@@ -59,12 +59,6 @@
   "app.github.sourceHint": "Czytaj kod, zgłaszaj problemy i wysyłaj pull requesty",
   "app.github.sourceShort": "Kod i PR-y",
   "app.github.sourceTitle": "Kod i PR-y na GitHubie",
-  "app.hero.activeMods": {
-    "one": "{count} aktywny mod podpięty do osobnej kopii — oryginalne pliki gry pozostają nietknięte. Naciśnij {keys} lub {altKey} w grze, by otworzyć trainer VIper.",
-    "few": "{count} aktywne mody podpięte do osobnej kopii — oryginalne pliki gry pozostają nietknięte. Naciśnij {keys} lub {altKey} w grze, by otworzyć trainer VIper.",
-    "many": "{count} aktywnych modów podpiętych do osobnej kopii — oryginalne pliki gry pozostają nietknięte. Naciśnij {keys} lub {altKey} w grze, by otworzyć trainer VIper.",
-    "other": "Aktywne mody: {count}, podpięte do osobnej kopii — oryginalne pliki gry pozostają nietknięte. Naciśnij {keys} lub {altKey} w grze, by otworzyć trainer VIper."
-  },
   "app.hero.betaPill": "KANAŁ BETA",
   "app.hero.eyebrow": "LOADER MODÓW GTA VI",
   "app.hero.fullChangelog": "Pełna lista zmian »",
@@ -408,6 +402,32 @@
   "app.upload.submit": "Wyślij propozycję moda",
   "app.upload.title": "Wyślij moda",
   "app.upload.uploading": "Wysyłanie...",
-  "app.loader.asi": "Wczytuj VIper bez modyfikowania gry",
-  "app.loader.asi.desc": "Beta. Włączone: środowisko uruchomieniowe wczytuje VIper z własnego folderu modów, a gra działa z niezmienionego pliku. Wyłączone: VIper modyfikuje kopię gry, jak dotąd. Obowiązuje od następnego uruchomienia."
+  "app.launch.ownLauncher": "Zalecamy używanie americas launcher zamiast viper.exe",
+  "app.runtimes.title": "Twoje środowiska uruchomieniowe",
+  "app.runtimes.desc": "VIper wczytuje się do środowiska, którego już używasz. Uruchamiaj grę z własnego launchera: mody z %LOCALAPPDATA%\\VIper\\mods wczytują się w każdym włączonym tu środowisku.",
+  "app.runtimes.find": "Dodaj środowisko…",
+  "app.runtimes.none": "Nie znaleziono jeszcze żadnego środowiska. Dodaj swoje przyciskiem „Dodaj środowisko…”.",
+  "app.runtimes.viaModsFolder": "przez jego folder modów",
+  "app.runtimes.viaDarnerMods": "przez jego folder modów (DARNER_MODS)",
+  "app.runtimes.viaProxy": "przez xinput1_4.dll",
+  "app.runtimes.notFound": "nie znaleziono na tym PC",
+  "app.runtimes.otherXinput": "obok jest inny xinput1_4.dll; VIper go nie rusza",
+  "app.runtimes.findFolderFor": "Znajdź mój folder {runtime}",
+  "app.runtimes.lastNone": "jeszcze nie uruchomiono z VIperem",
+  "app.runtimes.lastOk": "ostatnie uruchomienie {when}: wczytane mody: {count}",
+  "app.runtimes.lastUnsupported": "ostatnie uruchomienie {when}: ta wersja gry nie jest obsługiwana; gra działała bez modów",
+  "app.runtimes.lastFailed": "ostatnie uruchomienie {when}: VIper się nie uruchomił ({detail})",
+  "app.running.from": {
+    "one": "Uruchomiono z {runtime} · wersja gry OK · wczytane mody: {count}",
+    "few": "Uruchomiono z {runtime} · wersja gry OK · wczytane mody: {count}",
+    "many": "Uruchomiono z {runtime} · wersja gry OK · wczytane mody: {count}",
+    "other": "Uruchomiono z {runtime} · wersja gry OK · wczytane mody: {count}"
+  },
+  "app.running.unsupported": "Uruchomiono z {runtime} · VIper nie obsługuje tej wersji gry; gra działa bez modów",
+  "app.hero.activeModsLoader": {
+    "one": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer.",
+    "few": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer.",
+    "many": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer.",
+    "other": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer."
+  }
 }

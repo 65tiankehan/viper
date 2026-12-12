@@ -4,7 +4,7 @@
 //! Catalogs are `i18n/<code>/<namespace>.json` (see `ui/src/i18n.ts`); the Rust side reads the
 //! `native` namespace, compiled in. The player's choice (`"auto"` or a code) is kept with the
 //! launcher's other settings (`viper_patch::update::language`); the resolved code is written to
-//! `[viper] language` in the game folder's `viper.toml` ([`write_game_language`]), which is what
+//! `[viper] language` in the VIper folder's `viper.toml` ([`write_game_language`]), which is what
 //! every mod in the game reads (`viper_rt::lang`).
 
 use std::collections::HashMap;
@@ -324,7 +324,13 @@ pub fn choose_game(program_dir: Option<&Path>, choice: &str) -> Result<Option<&'
     Ok(resolve_game(c))
 }
 
+/// Writes the language to the `viper.toml` every mod reads: the VIper folder's (mods built on 0.3
+/// and later keep `viper.toml` there) and the game folder's, when known (mods built before 0.3).
 fn sync_game_dir() -> std::io::Result<()> {
+    if let Some(home) = viper_patch::loader::home() {
+        std::fs::create_dir_all(&home)?;
+        write_game_language(&home, current())?;
+    }
     let game = GAME_DIR.read().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(g) = game {
         write_game_language(&g, current())?;
@@ -362,10 +368,10 @@ pub fn choose(program_dir: Option<&Path>, code: &str) -> Result<&'static Languag
     Ok(l)
 }
 
-/// The game folder is known: writes the language to its viper.toml (when it changed).
+/// The game folder is known: writes the language to the mods' viper.toml (when it changed).
 pub fn set_game_dir(dir: &Path) {
     *GAME_DIR.write().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_path_buf());
-    if let Err(e) = write_game_language(dir, current()) {
+    if let Err(e) = sync_game_dir() {
         eprintln!("VIper: could not write the language to viper.toml: {e}");
     }
 }

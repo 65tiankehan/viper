@@ -59,11 +59,6 @@
   "app.github.sourceHint": "קראו את הקוד, דווחו על בעיות ושלחו בקשות משיכה",
   "app.github.sourceShort": "קוד ובקשות משיכה",
   "app.github.sourceTitle": "קוד ובקשות משיכה ב-GitHub",
-  "app.hero.activeMods": {
-    "one": "מוד פעיל אחד מקושר בצורה נקייה לעותק נפרד — קובצי המשחק המקוריים נשארים בלי שינוי. לחצו {keys} או {altKey} במשחק כדי לפתוח את הטריינר של VIper.",
-    "two": "שני מודים פעילים מקושרים בצורה נקייה לעותק נפרד — קובצי המשחק המקוריים נשארים בלי שינוי. לחצו {keys} או {altKey} במשחק כדי לפתוח את הטריינר של VIper.",
-    "other": "{count} מודים פעילים מקושרים בצורה נקייה לעותק נפרד — קובצי המשחק המקוריים נשארים בלי שינוי. לחצו {keys} או {altKey} במשחק כדי לפתוח את הטריינר של VIper."
-  },
   "app.hero.betaPill": "ערוץ בטא",
   "app.hero.eyebrow": "טוען מודים ל-GTA VI",
   "app.hero.fullChangelog": "יומן השינויים המלא «",
@@ -402,6 +397,30 @@
   "app.upload.submit": "שליחת הצעת מוד",
   "app.upload.title": "העלאת מוד",
   "app.upload.uploading": "מעלה...",
-  "app.loader.asi": "טעינת VIper בלי לשנות את המשחק",
-  "app.loader.asi.desc": "בטא. מופעל: סביבת ההרצה טוענת את VIper מתיקיית המודים שלה, והמשחק רץ מהקובץ המקורי שלו ללא שינוי. כבוי: VIper משנה עותק של המשחק, כמו קודם. חל מההפעלה הבאה."
+  "app.launch.ownLauncher": "אנחנו ממליצים להשתמש ב-americas launcher במקום ב-viper.exe",
+  "app.runtimes.title": "סביבות ההרצה שלך",
+  "app.runtimes.desc": "VIper נטען לסביבת ההרצה שכבר בשימושך. הפעל את המשחק מהמפעיל שלך: המודים ב-%LOCALAPPDATA%\\VIper\\mods נטענים בכל סביבת הרצה שמופעלת כאן.",
+  "app.runtimes.find": "הוספת סביבת הרצה…",
+  "app.runtimes.none": "עדיין לא נמצאה סביבת הרצה. הוסף את שלך עם „הוספת סביבת הרצה…”.",
+  "app.runtimes.viaModsFolder": "דרך תיקיית המודים שלה",
+  "app.runtimes.viaDarnerMods": "דרך תיקיית המודים שלה (DARNER_MODS)",
+  "app.runtimes.viaProxy": "דרך xinput1_4.dll",
+  "app.runtimes.notFound": "לא נמצאה במחשב הזה",
+  "app.runtimes.otherXinput": "לידה יש קובץ xinput1_4.dll אחר; VIper לא נוגע בו",
+  "app.runtimes.findFolderFor": "מצא את תיקיית {runtime} שלי",
+  "app.runtimes.lastNone": "עדיין לא הופעלה עם VIper",
+  "app.runtimes.lastOk": "הפעלה אחרונה {when}: מודים שנטענו: {count}",
+  "app.runtimes.lastUnsupported": "הפעלה אחרונה {when}: גרסת המשחק הזו אינה נתמכת; המשחק רץ בלי מודים",
+  "app.runtimes.lastFailed": "הפעלה אחרונה {when}: VIper לא עלה ({detail})",
+  "app.running.from": {
+    "one": "רץ מתוך {runtime} · גרסת המשחק תקינה · מודים שנטענו: {count}",
+    "two": "רץ מתוך {runtime} · גרסת המשחק תקינה · מודים שנטענו: {count}",
+    "other": "רץ מתוך {runtime} · גרסת המשחק תקינה · מודים שנטענו: {count}"
+  },
+  "app.running.unsupported": "רץ מתוך {runtime} · VIper אינו תומך בגרסת המשחק הזו; המשחק רץ בלי מודים",
+  "app.hero.activeModsLoader": {
+    "one": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer.",
+    "two": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer.",
+    "other": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer."
+  }
 }

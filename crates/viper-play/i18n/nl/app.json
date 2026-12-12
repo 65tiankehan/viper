@@ -59,10 +59,6 @@
   "app.github.sourceHint": "Lees de code, meld problemen en stuur pull requests",
   "app.github.sourceShort": "Broncode & PR's",
   "app.github.sourceTitle": "Broncode & PR's op GitHub",
-  "app.hero.activeMods": {
-    "one": "{count} actieve mod netjes gekoppeld in een aparte kopie — je originele gamebestanden blijven onaangeroerd. Druk in de game op {keys} of {altKey} voor de VIper-trainer.",
-    "other": "{count} actieve mods netjes gekoppeld in een aparte kopie — je originele gamebestanden blijven onaangeroerd. Druk in de game op {keys} of {altKey} voor de VIper-trainer."
-  },
   "app.hero.betaPill": "BÈTAKANAAL",
   "app.hero.eyebrow": "GTA VI MODLOADER",
   "app.hero.fullChangelog": "Volledige changelog »",
@@ -396,6 +392,28 @@
   "app.upload.submit": "Modsuggestie indienen",
   "app.upload.title": "Mod uploaden",
   "app.upload.uploading": "Uploaden...",
-  "app.loader.asi": "VIper laden zonder het spel te patchen",
-  "app.loader.asi.desc": "Bèta. Aan: de runtime laadt VIper uit zijn eigen modsmap en het spel draait vanaf het ongewijzigde bestand. Uit: VIper patcht zoals voorheen een kopie van het spel. Geldt vanaf de volgende start."
+  "app.launch.ownLauncher": "We raden aan americas launcher te gebruiken in plaats van viper.exe",
+  "app.runtimes.title": "Je runtimes",
+  "app.runtimes.desc": "VIper laadt in de runtime die je al gebruikt. Start het spel vanuit je eigen launcher: de mods in %LOCALAPPDATA%\\VIper\\mods laden in elke runtime die hier aan staat.",
+  "app.runtimes.find": "Runtime toevoegen…",
+  "app.runtimes.none": "Nog geen runtime gevonden. Voeg de jouwe toe met ‘Runtime toevoegen…’.",
+  "app.runtimes.viaModsFolder": "via zijn modsmap",
+  "app.runtimes.viaDarnerMods": "via zijn modsmap (DARNER_MODS)",
+  "app.runtimes.viaProxy": "via xinput1_4.dll",
+  "app.runtimes.notFound": "niet gevonden op deze pc",
+  "app.runtimes.otherXinput": "er staat een andere xinput1_4.dll naast; VIper laat die met rust",
+  "app.runtimes.findFolderFor": "Mijn {runtime}-map zoeken",
+  "app.runtimes.lastNone": "nog niet met VIper gestart",
+  "app.runtimes.lastOk": "laatste start {when}: geladen mods: {count}",
+  "app.runtimes.lastUnsupported": "laatste start {when}: deze spelversie wordt niet ondersteund; het spel draaide zonder mods",
+  "app.runtimes.lastFailed": "laatste start {when}: VIper startte niet ({detail})",
+  "app.running.from": {
+    "one": "Draait via {runtime} · spelversie OK · geladen mods: {count}",
+    "other": "Draait via {runtime} · spelversie OK · geladen mods: {count}"
+  },
+  "app.running.unsupported": "Draait via {runtime} · deze spelversie wordt niet door VIper ondersteund; het spel draait zonder mods",
+  "app.hero.activeModsLoader": {
+    "one": "Actieve mods: {count}. Ze laden in je eigen runtime; je spelbestanden blijven onaangeroerd. Druk in het spel op {keys} of {altKey} voor de VIper Trainer.",
+    "other": "Actieve mods: {count}. Ze laden in je eigen runtime; je spelbestanden blijven onaangeroerd. Druk in het spel op {keys} of {altKey} voor de VIper Trainer."
+  }
 }
