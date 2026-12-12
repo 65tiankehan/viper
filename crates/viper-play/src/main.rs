@@ -618,6 +618,12 @@ fn launcher_window(args: &[OsString], log: &std::path::Path, since: std::time::S
     let (code, text) = match run(args, &window) {
         // The window closed itself when the game's window came up; the game has ended now.
         Ok(0) => return 0,
+        // LARP's family (LARP, LARP AMD, VODKA, Leila) ends with exit 1 when the player closes the
+        // game's window: not a crash.
+        Ok(code) if closed_by_player(code, &log_tail(&log)) => {
+            println!("the game was closed (exit {code}: its window went away)");
+            return 0;
+        }
         Ok(code) => {
             install_funnel::send("game_crash", "", &format!("exit {:#x}", code as u32));
             (code, system::explain_stop(code, since, &log))
@@ -1378,12 +1384,33 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             c
         }
         ChosenRuntime::Custom { command, .. } => {
-            let exe_str = exe.to_string_lossy();
-            let mut expanded = if command.contains("{exe}") {
-                command.replace("{exe}", &exe_str)
-            } else {
-                format!("{command} \"{exe_str}\"")
+            // A command that is only the runtime's program starts the way that runtime's own
+            // launcher starts it (VODKA and LARP: `run <game> --execute ...`; Leila, VIctory,
+            // Darner: `play ... <game>`); a command with `{exe}` or arguments of its own is the
+            // player's, used as written.
+            let start = match (&vodka_plan, &leila_plan) {
+                (Some(vp), _) => CustomStart::Run {
+                    flags: vodka_run_flags(&vp.run_flags, perf_mode, &custom_args),
+                    title: vodka_title_args(&vp.title_args, true, &custom_args),
+                },
+                (_, Some(lp)) => CustomStart::Play {
+                    flags: leila::play_flags(&lp.play_args, perf_mode, &custom_args),
+                },
+                _ => runtime_exe_path
+                    .as_deref()
+                    .and_then(|p| std::fs::read(p).ok())
+                    .and_then(|b| viper_patch::loader::classify(&b))
+                    .map_or(CustomStart::Append, |k| match k {
+                        viper_patch::loader::Kind::Larp | viper_patch::loader::Kind::Proxy => {
+                            CustomStart::Run { flags: Vec::new(), title: Vec::new() }
+                        }
+                        viper_patch::loader::Kind::Victory | viper_patch::loader::Kind::Darner => {
+                            CustomStart::Play { flags: Vec::new() }
+                        }
+                    }),
             };
+            let mut expanded = custom_command_line(command, &exe.to_string_lossy(), &start);
+            println!("runtime        {expanded}");
             append_shell_args(&mut expanded, &custom_args);
             #[cfg(windows)]
             let c = {
@@ -1765,6 +1792,66 @@ fn has_cli_flag(args: &[String], flag: &str) -> bool {
 
 /// Appends extra CLI arguments to a shell command line (`cmd /C` or `sh -c`), quoting tokens that
 /// contain whitespace or quotes.
+/// The line LARP's family writes when the player closes the game's window; it then exits with 1.
+const WINDOW_CLOSED_LINE: &str = "game window handle is no longer valid";
+
+/// Whether exit `code`, with `log` (the runtime's output, in the launcher log) ending as it does,
+/// is the player closing the game rather than a crash.
+fn closed_by_player(code: i32, log: &str) -> bool {
+    code == 1 && log.contains(WINDOW_CLOSED_LINE)
+}
+
+/// The last 64 KB of the launcher log (the runtime's output goes there).
+fn log_tail(log: &std::path::Path) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(log) else { return String::new() };
+    let len = f.metadata().map_or(0, |m| m.len());
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
+    let mut b = Vec::new();
+    let _ = f.read_to_end(&mut b);
+    String::from_utf8_lossy(&b).into_owned()
+}
+
+/// How a custom runtime whose command is only its program is started (see [`custom_command_line`]).
+#[derive(Debug, Clone, PartialEq)]
+enum CustomStart {
+    /// `<command> "<game>"` (a runtime VIper doesn't know).
+    Append,
+    /// `<command> run "<game>" --execute <flags> <title args>` (VODKA, LARP, ReVIctory).
+    Run { flags: Vec<String>, title: Vec<String> },
+    /// `<command> play <flags> "<game>"` (Leila, VIctory, Darner).
+    Play { flags: Vec<String> },
+}
+
+/// The command line of a custom runtime for the game `exe`: `{exe}` in the command is replaced by
+/// it (the player wrote the whole line); a command that is only the runtime's program (a path,
+/// quoted or not, nothing after it) gets the subcommand its kind needs (`start`); any other
+/// command gets the game appended, as before.
+fn custom_command_line(command: &str, exe: &str, start: &CustomStart) -> String {
+    if command.contains("{exe}") {
+        return command.replace("{exe}", exe);
+    }
+    let t = command.trim();
+    let bare = match t.strip_prefix('"') {
+        Some(rest) => rest.find('"').is_some_and(|i| rest[i + 1..].trim().is_empty()),
+        None => !t.contains(char::is_whitespace) || t.to_ascii_lowercase().ends_with(".exe"),
+    };
+    let quoted = |v: &[String]| {
+        let mut s = String::new();
+        append_shell_args(&mut s, v);
+        s
+    };
+    // The program, quoted when its unquoted path has spaces (arguments follow it now).
+    let prog = if bare && !t.starts_with('"') && t.contains(char::is_whitespace) { format!("\"{t}\"") } else { t.to_string() };
+    match start {
+        CustomStart::Run { flags, title } if bare => {
+            format!("{prog} run \"{exe}\" --execute{}{}", quoted(flags), quoted(title))
+        }
+        CustomStart::Play { flags } if bare => format!("{prog} play{} \"{exe}\"", quoted(flags)),
+        _ => format!("{t} \"{exe}\""),
+    }
+}
+
 fn append_shell_args(buf: &mut String, args: &[String]) {
     for a in args {
         if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"') {
@@ -1987,6 +2074,56 @@ stream_budget = 2000 # 6GB card cap
                 stream_budget: None,
             }
         );
+    }
+
+    /// beta.6: a custom runtime "vodka" whose command is VODKA's program got only the game
+    /// (`unrecognized subcommand`); it starts as VODKA's launcher starts it now, while a command
+    /// with `{exe}` or its own arguments is used as written.
+    #[test]
+    fn custom_runtime_command_lines() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let game = r"C:\RAGE-Research\GTA6\game_scarlett_master.exe";
+        let vodka = CustomStart::Run { flags: s(&["--console", "series-s"]), title: s(&["--", "-skipToIIS"]) };
+        assert_eq!(
+            custom_command_line(r#""C:\Games\Vodka 1\vodka.exe""#, game, &vodka),
+            format!(r#""C:\Games\Vodka 1\vodka.exe" run "{game}" --execute --console series-s -- -skipToIIS"#)
+        );
+        assert_eq!(
+            custom_command_line(r"C:\Vodka\vodka.exe", game, &vodka),
+            format!(r#"C:\Vodka\vodka.exe run "{game}" --execute --console series-s -- -skipToIIS"#)
+        );
+        // The player's own line: the template, or arguments of its own.
+        assert_eq!(
+            custom_command_line(r#""C:\Vodka\vodka.exe" run {exe} --execute"#, game, &vodka),
+            format!(r#""C:\Vodka\vodka.exe" run {game} --execute"#)
+        );
+        assert_eq!(
+            custom_command_line(r#""C:\Vodka\vodka.exe" run"#, game, &vodka),
+            format!(r#""C:\Vodka\vodka.exe" run "{game}""#)
+        );
+        // Leila / VIctory / Darner: play.
+        let play = CustomStart::Play { flags: s(&["--series-s"]) };
+        assert_eq!(custom_command_line(r"D:\Leila\Leila.exe", game, &play), format!(r#"D:\Leila\Leila.exe play --series-s "{game}""#));
+        assert_eq!(
+            custom_command_line(r"C:\Program Files\Vodka\vodka.exe", game, &CustomStart::Run { flags: vec![], title: vec![] }),
+            format!(r#""C:\Program Files\Vodka\vodka.exe" run "{game}" --execute"#)
+        );
+        // A runtime VIper doesn't know: the game appended, as in 0.2.
+        assert_eq!(custom_command_line(r"D:\x\other.exe", game, &CustomStart::Append), format!(r#"D:\x\other.exe "{game}""#));
+    }
+
+    /// VODKA / LARP exit 1 when the player closes the window ("game window handle is no longer
+    /// valid"): closed, not a crash; exit 1 without that line, or another code with it, stays one.
+    #[test]
+    fn closing_the_window_is_not_a_crash() {
+        let log = "…\nERROR larp_gpu::host: present: game window handle is no longer valid; exiting\n";
+        assert!(closed_by_player(1, log));
+        assert!(!closed_by_player(1, "ERROR something else\n"));
+        assert!(!closed_by_player(0xC000_0005u32 as i32, log));
+        let d = std::env::temp_dir().join(format!("viper-closed-{}", std::process::id()));
+        std::fs::write(&d, format!("{}{log}", "x".repeat(100_000))).unwrap();
+        assert!(closed_by_player(1, &log_tail(&d)), "found in the log's tail");
+        std::fs::remove_file(&d).unwrap();
     }
 
     #[test]

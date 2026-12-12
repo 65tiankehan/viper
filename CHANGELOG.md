@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.7 - 2026-12-12
+> A custom runtime added as just its program (VODKA, for one) starts again: VIper gives it the command its own launcher would. Closing the game's window under LARP or VODKA no longer counts as a crash.
+
+- **Custom runtimes**: a custom runtime whose command is only the runtime's program now starts the way that runtime's own launcher starts it. VODKA gets `run <game> --execute` with its launcher's settings (it stopped with "unrecognized subcommand"), LARP and ReVIctory `run <game> --execute`, Leila, VIctory and Darner `play <game>`. A command with `{exe}`, or with arguments of its own, is used exactly as written, as before.
+- **Closing the game**: LARP, LARP (AMD), VODKA and Leila end with exit code 1 when you close the game's window ("game window handle is no longer valid"). The launcher now treats that as the game being closed: no crash message and no crash report.
+
 ## v0.3.0-beta.6 - 2026-12-12
 > Finding your game is easier: pick the game's folder instead of the .exe, paste its path, or drop the folder onto the launcher, and VIper finds game_scarlett_master.exe inside it. When the launcher can't find the game, it says where it looked.
 
