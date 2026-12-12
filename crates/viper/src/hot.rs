@@ -44,7 +44,7 @@ use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use viper_rt::hot::{self as h, LinkValues, Stamp, Watcher};
-use viper_rt::layout::{CONFIG_SIZE, GAME_TABLE_EXPORT, HOOK_EXPORT, HOT_DIR, LINK_EXPORT, UNLOAD_EXPORT};
+use viper_rt::layout::{CONFIG_SIZE, GAME_TABLE_EXPORT, HOME_DIR_EXPORT, HOME_DIR_LEN, HOOK_EXPORT, HOT_DIR, LINK_EXPORT, UNLOAD_EXPORT};
 use viper_rt::{link, sys};
 
 use crate::Mod;
@@ -167,7 +167,7 @@ impl Host {
     /// The first poll: the folder (created when it is the default one), left-over copies removed.
     fn start(&mut self) {
         self.started = true;
-        self.game_dir = sys::exe_dir();
+        self.game_dir = sys::viper_dir();
         if !self.custom {
             self.dir = self.game_dir.clone();
             self.dir.extend(wide(HOT_DIR));
@@ -388,12 +388,8 @@ impl Host {
             Err(err) => {
                 sys::delete_file(&path);
                 return Err(match err.host_last_error {
-                    Some(code) => alloc::format!(
-                        "failed to load {full} (game and host LoadLibraryExW refused it; GetLastError={code})"
-                    ),
-                    None => alloc::format!(
-                        "failed to load {full} (game loader refused it and host LoadLibraryExW unavailable)"
-                    ),
+                    Some(code) => alloc::format!("failed to load {full} (game and host LoadLibraryExW refused it; GetLastError={code})"),
+                    None => alloc::format!("failed to load {full} (game loader refused it and host LoadLibraryExW unavailable)"),
                 });
             }
         };
@@ -410,6 +406,17 @@ impl Host {
         };
         // SAFETY: the mod's exported link block, in its writable data.
         unsafe { h::fill_link(link_block as *mut u8, &values) }?;
+        // The VIper folder the loader gave the host, so the hot-loaded mod keeps its files there too.
+        if let Some(home) = link::home_dir() {
+            if let Some(slot) = unsafe { h::find_export(base, HOME_DIR_EXPORT) } {
+                let mut w = home;
+                w.push(0);
+                if w.len() <= HOME_DIR_LEN {
+                    // SAFETY: the mod's exported `[u16; HOME_DIR_LEN]`, before it first runs.
+                    unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), slot as *mut u16, w.len()) };
+                }
+            }
+        }
         let gt = link::game_table_ptr();
         if gt != 0 {
             if let Some(slot) = unsafe { h::find_export(base, GAME_TABLE_EXPORT) } {

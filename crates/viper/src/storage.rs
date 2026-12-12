@@ -105,10 +105,10 @@ pub(crate) fn clean_path(rel: &str) -> Result<String> {
     Ok(out)
 }
 
-/// `mods\<package>\<rel>` next to the game.
+/// `mods\<package>\<rel>` in the VIper folder (the game folder for a mod no loader gave one).
 #[cfg(not(test))]
 fn full_path(package: &str, rel: &str) -> viper_rt::sys::WidePath {
-    let dir = viper_rt::sys::exe_dir();
+    let dir = viper_rt::sys::viper_dir();
     viper_rt::sys::WidePath::join(&[&dir], &alloc::format!("mods\\{package}\\{rel}"))
 }
 
@@ -126,7 +126,7 @@ fn read(_: &str, _: &str) -> Option<Vec<u8>> {
 #[cfg(not(test))]
 fn write(package: &str, rel: &str, data: &[u8]) -> Result<()> {
     use viper_rt::sys;
-    let dir = sys::exe_dir();
+    let dir = sys::viper_dir();
     let mut sub = alloc::format!("mods\\{package}");
     if !sys::create_dir(&sys::WidePath::join(&[&dir], &sub)) {
         return Err(Error::Io("can't create the mod's folder"));

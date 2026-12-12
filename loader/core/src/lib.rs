@@ -36,7 +36,9 @@ use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use viper_layout::{game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOOK_EXPORT, LINK_EXPORT};
+use viper_layout::{
+    game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOME_DIR_EXPORT, HOME_DIR_LEN, HOOK_EXPORT, LINK_EXPORT,
+};
 use viper_loader as vl;
 use viper_rt::hot::{self as hot, LinkValues};
 
@@ -52,6 +54,20 @@ struct Mbi {
     state: u32,
     protect: u32,
     typ: u32,
+}
+
+#[repr(C)]
+struct ProcessEntry {
+    size: u32,
+    usage: u32,
+    pid: u32,
+    heap: usize,
+    module: u32,
+    threads: u32,
+    parent: u32,
+    priority: i32,
+    flags: u32,
+    exe: [u16; 260],
 }
 
 #[repr(C)]
@@ -89,6 +105,9 @@ extern "system" {
     fn CreateThread(a: H, s: usize, f: extern "system" fn(H) -> u32, p: H, fl: u32, id: *mut u32) -> H;
     fn Sleep(ms: u32);
     fn VirtualQuery(a: usize, m: *mut Mbi, l: usize) -> usize;
+    fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> H;
+    fn Process32FirstW(h: H, e: *mut ProcessEntry) -> i32;
+    fn Process32NextW(h: H, e: *mut ProcessEntry) -> i32;
     fn ReadProcessMemory(p: H, a: usize, b: *mut u8, n: usize, r: *mut usize) -> i32;
     fn VirtualAlloc(a: usize, s: usize, t: u32, p: u32) -> usize;
     fn VirtualProtect(a: usize, s: usize, p: u32, o: *mut u32) -> i32;
@@ -198,7 +217,7 @@ unsafe extern "system" fn on_fault(p: *mut ExceptionPointers) -> i32 {
     let rsp = (core::ptr::read_unaligned(ctx.add(0x98) as *const u64) & !0xF) - 8;
     core::ptr::write_unaligned(ctx.add(0x98) as *mut u64, rsp);
     core::ptr::write_unaligned(ctx.add(0x80) as *mut u64, 4);
-    core::ptr::write_unaligned(ctx.add(0xF8) as *mut u64, ExitThread as usize as u64);
+    core::ptr::write_unaligned(ctx.add(0xF8) as *mut u64, ExitThread as *const () as usize as u64);
     -1 // EXCEPTION_CONTINUE_EXECUTION
 }
 
@@ -420,6 +439,43 @@ fn find_game(skip: &[usize], image_only: bool) -> Option<usize> {
     None
 }
 
+/// A mapped game executable of another build than the supported one: an image mapping with an
+/// x86-64 executable header (not a DLL), the console title's preferred base and an image size
+/// over 128 MiB. Returns its timestamp and size for the status file.
+fn other_build() -> Option<String> {
+    let mut a = 0x10000usize;
+    while a < 0x7FFF_FFFE_0000 {
+        let m = query(a)?;
+        if m.base == m.alloc_base && m.typ == MEM_IMAGE && readable(&m) && m.region_size >= 0x400 {
+            let mut h = [0u8; 0x400];
+            let mut got = 0usize;
+            let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), m.base, h.as_mut_ptr(), h.len(), &mut got) } != 0;
+            let u16_at = |o: usize| h.get(o..o + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            let u32_at = |o: usize| h.get(o..o + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+            let u64_at = |o: usize| h.get(o..o + 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()));
+            let nt = u32_at(0x3C) as usize;
+            if ok
+                && u16_at(0) == 0x5A4D
+                && nt < 0x300
+                && u32_at(nt) == 0x4550
+                && u16_at(nt + 4) == 0x8664
+                && u16_at(nt + 22) & 0x2000 == 0
+                && u64_at(nt + 24 + 24) == game::PREFERRED_BASE
+                && u32_at(nt + 24 + 56) >= 0x0800_0000
+                && u32_at(nt + 8) != game::TIMESTAMP
+            {
+                return Some(format!(
+                    "timestamp {:#010x}, image size {:#x}",
+                    u32_at(nt + 8),
+                    u32_at(nt + 24 + 56)
+                ));
+            }
+        }
+        a = m.base + m.region_size.max(0x1000);
+    }
+    None
+}
+
 fn site_ok(img: &Mapped, s: &viper_layout::Site) -> bool {
     img.read(s.rva, s.bytes.len()) == Some(s.bytes)
 }
@@ -504,12 +560,15 @@ struct Loaded {
     entry: usize,
     early: Option<usize>,
     table_slot: Option<usize>,
+    /// `VIPER_HOME_DIR`, when the mod has it (SDK 0.3 and later): the VIper folder, where the mod
+    /// keeps `viper.toml`, its settings, storage and log. Older mods use the game folder.
+    home_slot: Option<usize>,
     config: Vec<u8>,
 }
 
 /// Loads every mod in `dir` (file-name order, case-insensitive) from a copy in `cache`, and
 /// removes the copies there no mod needs any more (those another game has loaded stay).
-fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
+fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec<Loaded> {
     let mut keep: Vec<String> = Vec::new();
     let mut names: Vec<String> = list(dir)
         .into_iter()
@@ -544,6 +603,7 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
         };
         if let Err(e) = vl::check_mod_file(&bytes) {
             log!("mod {name}: not loaded: {e}");
+            refused.push((name.clone(), e.into()));
             continue;
         }
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
@@ -552,12 +612,14 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
             None => Vec::new(),
             Some(n) if n >= CONFIG_SIZE as u64 => {
                 log!("mod {name}: not loaded: {stem}.toml is {n} bytes; at most {} fit", CONFIG_SIZE - 1);
+                refused.push((name.clone(), format!("{stem}.toml is over 4 KiB")));
                 continue;
             }
             Some(_) => read_file(&toml, CONFIG_SIZE).unwrap_or_default(),
         };
         if config.contains(&0) {
             log!("mod {name}: not loaded: {stem}.toml contains a NUL byte");
+            refused.push((name.clone(), format!("{stem}.toml contains a NUL byte")));
             continue;
         }
         if config.len() >= CONFIG_SIZE {
@@ -586,20 +648,24 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
         let w = wide(&copy);
         let base = unsafe { LoadLibraryExW(w.as_ptr(), core::ptr::null_mut(), 0) };
         if base == 0 {
-            log!("mod {name}: the system loader refused it (error {})", last_error());
+            let e = last_error();
+            log!("mod {name}: the system loader refused it (error {e})");
+            refused.push((name.clone(), format!("Windows refused to load it (error {e})")));
             continue;
         }
         // SAFETY: an image the system loader just mapped.
-        let (link, entry, early, table_slot) = unsafe {
+        let (link, entry, early, table_slot, home_slot) = unsafe {
             (
                 hot::find_export(base, LINK_EXPORT),
                 hot::find_export(base, HOOK_EXPORT),
                 hot::find_export(base, EARLY_EXPORT),
                 hot::find_export(base, GAME_TABLE_EXPORT),
+                hot::find_export(base, HOME_DIR_EXPORT),
             )
         };
         let (Some(link), Some(entry)) = (link, entry) else {
             log!("mod {name}: not a VIper mod (no {LINK_EXPORT} and {HOOK_EXPORT} exports); left mapped, never called");
+            refused.push((name.clone(), "not a VIper mod".into()));
             continue;
         };
         log!(
@@ -619,6 +685,7 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
             entry,
             early,
             table_slot,
+            home_slot,
             config,
         });
     }
@@ -671,6 +738,164 @@ fn sweep(run_root: &str, own: &str) {
             unsafe { RemoveDirectoryW(w.as_ptr()) };
         } else if !is_dir && name.starts_with("viper_core-") && !own.eq_ignore_ascii_case(&name) {
             delete(&path);
+        }
+    }
+}
+
+// ---- status file (core -> launcher) -------------------------------------------------------------
+
+/// What the launcher shows about this game: `<VIper folder>\status\<pid>.json`, rewritten (tmp +
+/// rename) at each step and every 5 s while the game runs (`heartbeat`).
+#[derive(Default)]
+struct Status {
+    pid: u32,
+    parent_pid: u32,
+    started_at: u64,
+    runtime_exe: String,
+    via: String,
+    /// `waiting`, `running`, `unsupported`, `no-mods`, `failed`, `child` (the game runs in a child
+    /// process of this one, which has its own file).
+    state: &'static str,
+    detail: String,
+    game_build_ok: bool,
+    mods_loaded: Vec<String>,
+    mods_refused: Vec<(String, String)>,
+    legacy_paths: Vec<String>,
+    early_registration: bool,
+    hooked_after_imports: bool,
+    heartbeat: u64,
+}
+
+fn unix_now() -> u64 {
+    let mut ft = 0u64;
+    unsafe { GetSystemTimeAsFileTime(&mut ft) };
+    (ft / 10_000_000).saturating_sub(11_644_473_600)
+}
+
+fn json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+impl Status {
+    fn to_json(&self) -> String {
+        let mut o = String::from("{");
+        o.push_str(&format!(
+            "\"version\":1,\"pid\":{},\"parent_pid\":{},\"started_at\":{},\"heartbeat\":{},",
+            self.pid, self.parent_pid, self.started_at, self.heartbeat
+        ));
+        o.push_str("\"core_version\":");
+        json_str(&mut o, env!("CARGO_PKG_VERSION"));
+        for (k, v) in [("runtime_exe", &self.runtime_exe), ("via", &self.via), ("detail", &self.detail)] {
+            o.push_str(&format!(",\"{k}\":"));
+            json_str(&mut o, v);
+        }
+        o.push_str(",\"state\":");
+        json_str(&mut o, self.state);
+        o.push_str(&format!(
+            ",\"game_build_ok\":{},\"early_registration\":{},\"hooked_after_imports\":{}",
+            self.game_build_ok, self.early_registration, self.hooked_after_imports
+        ));
+        for (k, list) in [("mods_loaded", &self.mods_loaded), ("legacy_paths", &self.legacy_paths)] {
+            o.push_str(&format!(",\"{k}\":["));
+            for (i, m) in list.iter().enumerate() {
+                if i > 0 {
+                    o.push(',');
+                }
+                json_str(&mut o, m);
+            }
+            o.push(']');
+        }
+        o.push_str(",\"mods_refused\":[");
+        for (i, (n, why)) in self.mods_refused.iter().enumerate() {
+            if i > 0 {
+                o.push(',');
+            }
+            o.push_str("{\"name\":");
+            json_str(&mut o, n);
+            o.push_str(",\"why\":");
+            json_str(&mut o, why);
+            o.push('}');
+        }
+        o.push_str("]}\n");
+        o
+    }
+
+    fn write(&mut self, dir: &str) {
+        self.heartbeat = unix_now();
+        let path = format!("{dir}\\{}.json", self.pid);
+        let tmp = format!("{path}.tmp");
+        if write_file(&tmp, self.to_json().as_bytes()) {
+            let (a, b) = (wide(&tmp), wide(&path));
+            unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 1) };
+        }
+    }
+}
+
+/// The parent of this process (0 when unknown).
+fn parent_pid() -> u32 {
+    let me = unsafe { GetCurrentProcessId() };
+    let h = unsafe { CreateToolhelp32Snapshot(2, 0) };
+    if h as isize == -1 {
+        return 0;
+    }
+    let mut e: ProcessEntry = unsafe { core::mem::zeroed() };
+    e.size = core::mem::size_of::<ProcessEntry>() as u32;
+    let mut found = 0;
+    let mut ok = unsafe { Process32FirstW(h, &mut e) } != 0;
+    while ok {
+        if e.pid == me {
+            found = e.parent;
+            break;
+        }
+        ok = unsafe { Process32NextW(h, &mut e) } != 0;
+    }
+    unsafe { CloseHandle(h) };
+    found
+}
+
+/// A child of this process whose core runs the game (Darner starts the game in a child of the
+/// process that loaded its mods; both load the core). Its pid, when its status file says so.
+fn child_with_game(dir: &str) -> Option<u32> {
+    let me = unsafe { GetCurrentProcessId() };
+    let needle = format!("\"parent_pid\":{me},");
+    for (name, is_dir) in list(dir) {
+        if is_dir || !name.ends_with(".json") {
+            continue;
+        }
+        let Some(text) = read_file(&format!("{dir}\\{name}"), 64 * 1024) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&text);
+        if text.contains(&needle) && !text.contains("\"state\":\"waiting\"") && !text.contains("\"state\":\"child\"") {
+            return name.trim_end_matches(".json").parse().ok();
+        }
+    }
+    None
+}
+
+/// Removes status files of processes that ended more than a day ago, keeping the newest 20.
+fn prune_status(dir: &str) {
+    let mut files: Vec<(u64, String)> = list(dir)
+        .into_iter()
+        .filter(|(n, d)| !d && n.ends_with(".json"))
+        .filter_map(|(n, _)| {
+            let p = format!("{dir}\\{n}");
+            file_age_ms(&p).map(|a| (a, p))
+        })
+        .collect();
+    files.sort();
+    for (age, p) in files.into_iter().skip(20) {
+        if age > 86_400_000 {
+            delete(&p);
         }
     }
 }
@@ -787,12 +1012,27 @@ fn run() -> u32 {
     mkdir(&run_root);
     mkdir(&cache);
     sweep(&run_root, &format!("viper_core-{}.dll", unsafe { GetCurrentProcessId() }));
+    let status_dir = format!("{}\\status", s.home);
+    mkdir(&status_dir);
+    prune_status(&status_dir);
+    let mut st = Status {
+        pid: unsafe { GetCurrentProcessId() },
+        parent_pid: parent_pid(),
+        started_at: unix_now(),
+        runtime_exe: narrow(&exe),
+        via: s.stub.clone(),
+        state: "waiting",
+        ..Default::default()
+    };
+    st.write(&status_dir);
 
     // The mods first: the runtime maps the game after it has loaded its mods, and every moment
     // between that and the hooks lets the title run further without them.
-    let mods = load_mods(&s.mods, &cache);
+    let mods = load_mods(&s.mods, &cache, &mut st.mods_refused);
     if mods.is_empty() {
         log!("no mods in {}: nothing to do", s.mods);
+        st.state = "no-mods";
+        st.write(&status_dir);
         return 0;
     }
 
@@ -802,6 +1042,7 @@ fn run() -> u32 {
     let t0 = now_ms();
     let mut rejected: Vec<usize> = Vec::new();
     let (base, img, t1) = 'search: loop {
+        let mut next_child_look = 0u64;
         let base = loop {
             let waited = now_ms() - t0;
             // An image mapping is the game; anything else only once none has turned up for 10 s.
@@ -813,11 +1054,34 @@ fn run() -> u32 {
                     "the game was not mapped within {} minutes: nothing to do",
                     WAIT_FOR_GAME_MS / 60_000
                 );
+                st.state = "failed";
+                st.detail = "the game was not mapped in this process".into();
+                st.write(&status_dir);
                 return 0;
             }
+            if waited > 10_000 && now_ms() >= next_child_look {
+                next_child_look = now_ms() + 1000;
+                // Darner runs the game in a child of the process that loaded its mods.
+                if let Some(child) = child_with_game(&status_dir) {
+                    log!("the game runs in process {child}, a child of this one: nothing to do here");
+                    st.state = "child";
+                    st.detail = format!("{child}");
+                    st.write(&status_dir);
+                    return 0;
+                }
+                if let Some(other) = other_build() {
+                    if waited > 30_000 && st.detail.is_empty() {
+                        log!("a game executable of another build is mapped ({other}); VIper stays out");
+                        st.state = "unsupported";
+                        st.detail = other;
+                        st.write(&status_dir);
+                    }
+                }
+            }
             // Every runtime measured maps the game within 1.3 s of loading its mods; past 10 s
-            // (a runtime that builds shaders first) a slower look is enough.
-            unsafe { Sleep(if waited < 10_000 { 2 } else { 25 }) };
+            // (a runtime that builds shaders first, or the outer process of Darner) a slower look
+            // is enough.
+            unsafe { Sleep(if waited < 10_000 { 2 } else { 250 }) };
         };
         let kind = query(base).map_or(0, |m| m.typ);
         log!(
@@ -844,6 +1108,11 @@ fn run() -> u32 {
                 continue 'search;
             }
             if now_ms() - t1 > WAIT_FOR_IMAGE_MS {
+                if let Some(e) = &check {
+                    st.state = "unsupported";
+                    st.detail = format!("{e:?}");
+                    st.write(&status_dir);
+                }
                 match check {
                     Some(e) => log!("{base:#x} is not the build VIper supports ({e:?}); looking on"),
                     None => log!("{base:#x}: the hook sites never held the expected bytes (another tool hooks there?); looking on"),
@@ -920,6 +1189,16 @@ fn run() -> u32 {
             // SAFETY: the mod's exported `u64` slot.
             unsafe { core::ptr::write_volatile(slot as *mut u64, &TABLE as *const GameTable as u64) };
         }
+        match m.home_slot {
+            Some(slot) => {
+                let w: Vec<u16> = s.home.encode_utf16().chain([b'\\' as u16, 0]).collect();
+                if w.len() <= HOME_DIR_LEN {
+                    // SAFETY: the mod's exported `[u16; HOME_DIR_LEN]`, written before it runs.
+                    unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), slot as *mut u16, w.len()) };
+                }
+            }
+            None => st.legacy_paths.push(m.file.clone()),
+        }
     }
     unsafe {
         core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, vl::PAGE_SIZE);
@@ -961,12 +1240,30 @@ fn run() -> u32 {
     for m in &mods {
         log!("  {} at {:#x}", m.file, m.base);
     }
+    if !st.legacy_paths.is_empty() {
+        log!(
+            "built with an older VIper (settings and logs stay in the game folder): {}",
+            st.legacy_paths.join(", ")
+        );
+    }
+    st.state = "running";
+    st.detail.clear();
+    st.game_build_ok = true;
+    st.mods_loaded = mods.iter().map(|m| m.file.clone()).collect();
+    st.early_registration = layout.early_stub.is_some() && patches.1.is_some();
+    st.hooked_after_imports = bound;
+    st.write(&status_dir);
 
     // 6. Watch the sites for a while: a runtime that writes over them gets them written again.
     let t2 = now_ms();
     let mut bound_logged = bound;
+    let mut next_beat = now_ms() + 5000;
     while now_ms() - t2 < WATCH_MS {
         unsafe { Sleep(20) };
+        if now_ms() >= next_beat {
+            next_beat = now_ms() + 5000;
+            st.write(&status_dir);
+        }
         if !bound_logged && vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE) {
             bound_logged = true;
             log!("the runtime bound the game's imports ({} ms after the hooks)", now_ms() - t2);
@@ -994,8 +1291,11 @@ fn run() -> u32 {
             }
         }
     }
-    log!("hook sites unchanged for {} s; done", WATCH_MS / 1000);
-    0
+    log!("hook sites unchanged for {} s; heartbeat every 5 s from now on", WATCH_MS / 1000);
+    loop {
+        unsafe { Sleep(5000) };
+        st.write(&status_dir);
+    }
 }
 
 /// The entry point: nothing happens before `viper_core_start`.

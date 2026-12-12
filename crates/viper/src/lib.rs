@@ -227,12 +227,19 @@ macro_rules! register {
         #[used]
         pub static mut VIPER_GAME_TABLE: u64 = 0;
 
+        /// The VIper folder (`%LOCALAPPDATA%\\VIper\\`), filled by the loader before the mod
+        /// runs: `viper.toml`, this mod's log, settings and storage live there.
+        #[unsafe(no_mangle)]
+        #[used]
+        pub static mut VIPER_HOME_DIR: [u16; $crate::__private::rt::layout::HOME_DIR_LEN] = [0; $crate::__private::rt::layout::HOME_DIR_LEN];
+
         extern "C" fn __viper_dispatch() {
             let register: fn(&mut $crate::Mod) = $register;
             // SAFETY: called only from the hook entry below, with our own link block and table slot.
             unsafe {
                 let tbl = ::core::ptr::read_volatile(::core::ptr::addr_of!(VIPER_GAME_TABLE)) as usize as *const $crate::__private::rt::layout::GameTable;
                 $crate::__private::rt::link::install_game_table(tbl);
+                $crate::__private::rt::link::install_home_dir(::core::ptr::addr_of!(VIPER_HOME_DIR) as *const u16);
                 $crate::__private::dispatch(::core::ptr::addr_of!(VIPER_LINK), register, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             }
         }
@@ -292,6 +299,7 @@ macro_rules! register {
             unsafe {
                 let tbl = ::core::ptr::read_volatile(::core::ptr::addr_of!(VIPER_GAME_TABLE)) as usize as *const $crate::__private::rt::layout::GameTable;
                 $crate::__private::rt::link::install_game_table(tbl);
+                $crate::__private::rt::link::install_home_dir(::core::ptr::addr_of!(VIPER_HOME_DIR) as *const u16);
                 $crate::__private::dispatch_early(::core::ptr::addr_of!(VIPER_LINK), register, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             }
         }

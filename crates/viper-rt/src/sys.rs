@@ -346,6 +346,13 @@ pub fn read_file(path: &WidePath, max: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The VIper folder, where mods keep `viper.toml`, their logs, settings and storage
+/// (`%LOCALAPPDATA%\VIper\`, given by the loader), UTF-16 with a trailing separator; the game
+/// folder ([`exe_dir`]) when the loader gave none (an older loader or a patched game).
+pub fn viper_dir() -> Vec<u16> {
+    crate::link::home_dir().unwrap_or_else(exe_dir)
+}
+
 /// The game executable's folder, UTF-16 with a trailing separator (empty if unknown).
 pub fn exe_dir() -> Vec<u16> {
     let mut buf = [0u16; 520];
@@ -404,7 +411,9 @@ pub fn create_dir(path: &WidePath) -> bool {
     if is_dir(path) {
         return true;
     }
-    let Some(f) = opt_imp!("CreateDirectoryW": fn(*const u16, *mut c_void) -> i32) else { return false };
+    let Some(f) = opt_imp!("CreateDirectoryW": fn(*const u16, *mut c_void) -> i32) else {
+        return false;
+    };
     unsafe { f(path.0.as_ptr(), core::ptr::null_mut()) };
     is_dir(path)
 }
@@ -421,7 +430,9 @@ pub fn delete_file(path: &WidePath) -> bool {
 pub fn rename_replace(from: &WidePath, to: &WidePath) -> bool {
     const REPLACE_EXISTING: u32 = 1;
     const WRITE_THROUGH: u32 = 8;
-    let Some(f) = opt_imp!("MoveFileExW": fn(*const u16, *const u16, u32) -> i32) else { return false };
+    let Some(f) = opt_imp!("MoveFileExW": fn(*const u16, *const u16, u32) -> i32) else {
+        return false;
+    };
     unsafe { f(from.0.as_ptr(), to.0.as_ptr(), REPLACE_EXISTING | WRITE_THROUGH) != 0 }
 }
 
@@ -638,7 +649,9 @@ const PAGE_READWRITE: u32 = 0x04;
 /// Commits `size` bytes of zeroed read-write memory at exactly `addr`. `false` if that range is
 /// taken (by anything) or the game imports no `VirtualAlloc`.
 pub fn alloc_at(addr: usize, size: usize) -> bool {
-    let Some(f) = opt_imp!("VirtualAlloc": fn(usize, usize, u32, u32) -> usize) else { return false };
+    let Some(f) = opt_imp!("VirtualAlloc": fn(usize, usize, u32, u32) -> usize) else {
+        return false;
+    };
     unsafe { f(addr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) == addr }
 }
 

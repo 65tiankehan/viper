@@ -47,6 +47,13 @@ pub const ACTION_EXPORT: &str = "viper_queue_action";
 /// mod with a rebuilt one (optional: mods built before it existed lack it, and are just stopped).
 /// `extern "C" fn() -> i32`, see `viper::__private::unload` for the result codes.
 pub const UNLOAD_EXPORT: &str = "viper_unload";
+/// Export name of an optional `[u16; HOME_DIR_LEN]` in a mod DLL (mods built before it existed
+/// lack it): the VIper folder (`%LOCALAPPDATA%\VIper\`, NUL-terminated, with a trailing
+/// separator), filled by the loader before the mod runs. A mod keeps `viper.toml`, its log, its
+/// settings and storage there; without it (an older mod) it uses the game folder.
+pub const HOME_DIR_EXPORT: &str = "VIPER_HOME_DIR";
+/// Room in [`HOME_DIR_EXPORT`], in UTF-16 units.
+pub const HOME_DIR_LEN: usize = 520;
 /// The folder next to the game whose mod DLLs are loaded, and reloaded when they change, while the
 /// game runs (hot reload, `viper::hot`). Its existence turns hot reload on in the launcher.
 pub const HOT_DIR: &str = "hotreload";

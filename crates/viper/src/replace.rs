@@ -321,9 +321,9 @@ impl Rule {
     }
 }
 
-/// Returns the conventional external `.glb` models folder: `<game>/mods/models/`.
+/// Returns the conventional external `.glb` models folder: `<VIper folder>/mods/models/`.
 pub fn models_folder() -> String {
-    let mut base = crate::files::game_folder();
+    let mut base = crate::files::viper_folder();
     if !base.is_empty() && !base.ends_with('\\') && !base.ends_with('/') {
         base.push('\\');
     }
@@ -357,7 +357,7 @@ pub fn resolve_glb_path(path: &str) -> String {
     }
     let clean = p.trim_start_matches(['/', '\\']);
     if clean.starts_with("mods/") || clean.starts_with("mods\\") {
-        let mut base = crate::files::game_folder();
+        let mut base = crate::files::viper_folder();
         if !base.is_empty() && !base.ends_with('\\') && !base.ends_with('/') {
             base.push('\\');
         }

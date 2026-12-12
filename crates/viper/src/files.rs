@@ -79,6 +79,12 @@ impl core::fmt::Debug for DataFile {
     }
 }
 
+/// The VIper folder (`%LOCALAPPDATA%\VIper\`, or the game folder for a mod no loader gave one),
+/// with a trailing separator: where `mods\` with the mods' own files lives.
+pub fn viper_folder() -> String {
+    char::decode_utf16(sys::viper_dir()).map(|c| c.unwrap_or('?')).collect()
+}
+
 /// The game folder, as a path the game's devices open (with a trailing separator).
 pub fn game_folder() -> String {
     char::decode_utf16(sys::exe_dir()).map(|c| c.unwrap_or('?')).collect()
@@ -154,7 +160,11 @@ impl Game<'_> {
             return Err(Error::NotFound);
         }
         record.load();
-        Ok(DataFile { kind, path: path.into(), record })
+        Ok(DataFile {
+            kind,
+            path: path.into(),
+            record,
+        })
     }
 
     /// Loads `data` (a file's contents) with the game's loader for `kind`, as file `name` (e.g.

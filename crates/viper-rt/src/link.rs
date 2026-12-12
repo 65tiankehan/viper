@@ -11,6 +11,34 @@ use viper_layout::{FieldOff, GameTable, Imp, Link, OptImp, Sym, CONFIG_SIZE, LIN
 
 static LINK: AtomicPtr<Link> = AtomicPtr::new(core::ptr::null_mut());
 static GAME_TABLE: AtomicPtr<GameTable> = AtomicPtr::new(core::ptr::null_mut());
+static HOME_DIR: AtomicPtr<u16> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Records the mod's `VIPER_HOME_DIR` export (the VIper folder, filled by the loader).
+///
+/// # Safety
+/// `dir` must point at the mod's exported `[u16; HOME_DIR_LEN]`, valid for the life of the process.
+pub unsafe fn install_home_dir(dir: *const u16) {
+    HOME_DIR.store(dir as *mut u16, Ordering::Release);
+}
+
+/// The VIper folder the loader gave this mod (UTF-16, trailing separator, no NUL), or `None` when
+/// it gave none (a patched game or an older loader).
+pub fn home_dir() -> Option<alloc::vec::Vec<u16>> {
+    let p = HOME_DIR.load(Ordering::Acquire);
+    if p.is_null() {
+        return None;
+    }
+    let mut out = alloc::vec::Vec::new();
+    for i in 0..viper_layout::HOME_DIR_LEN {
+        // SAFETY: the installed export holds HOME_DIR_LEN units.
+        let c = unsafe { read_volatile(p.add(i)) };
+        if c == 0 {
+            break;
+        }
+        out.push(c);
+    }
+    (!out.is_empty()).then_some(out)
+}
 
 /// Records where the link block is.
 ///

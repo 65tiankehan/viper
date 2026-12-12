@@ -414,7 +414,7 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
     let mut problems: Vec<String> = Vec::new();
     let (mut cfg, p) = Config::parse(core::str::from_utf8(link::config_text()).unwrap_or(""));
     problems.extend(p.iter().map(|p| alloc::format!("embedded config {p}")));
-    let dir = sys::exe_dir();
+    let dir = sys::viper_dir();
     let file = sys::read_file(&sys::WidePath::join(&[&dir], CONFIG_FILE), MAX_CONFIG_FILE);
     if let Some(text) = &file {
         let (c, p) = Config::parse(&String::from_utf8_lossy(text));
