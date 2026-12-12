@@ -397,7 +397,7 @@ impl Image for Mapped {
 
 /// Looks through the address space for an allocation that starts with the supported build's
 /// header. A runtime maps the game where it likes and keeps it out of the module list.
-fn find_game() -> Option<usize> {
+fn find_game(skip: &[usize]) -> Option<usize> {
     let b = &game::SUPPORTED;
     let mut a = 0x10000usize;
     while a < 0x7FFF_FFFE_0000 {
@@ -408,7 +408,7 @@ fn find_game() -> Option<usize> {
             let mut header = [0u8; 0x400];
             let mut got = 0usize;
             let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), m.base, header.as_mut_ptr(), header.len(), &mut got) } != 0;
-            if ok && got == header.len() && vl::header_matches(b, &header) {
+            if ok && got == header.len() && vl::header_matches(b, &header) && !skip.contains(&m.base) {
                 return Some(m.base);
             }
         }
@@ -544,7 +544,19 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
             continue;
         }
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
-        let config = read_file(&format!("{dir}\\{stem}.toml"), CONFIG_SIZE + 1).unwrap_or_default();
+        let toml = format!("{dir}\\{stem}.toml");
+        let config = match file_size(&toml) {
+            None => Vec::new(),
+            Some(n) if n >= CONFIG_SIZE as u64 => {
+                log!("mod {name}: not loaded: {stem}.toml is {n} bytes; at most {} fit", CONFIG_SIZE - 1);
+                continue;
+            }
+            Some(_) => read_file(&toml, CONFIG_SIZE).unwrap_or_default(),
+        };
+        if config.contains(&0) {
+            log!("mod {name}: not loaded: {stem}.toml contains a NUL byte");
+            continue;
+        }
         if config.len() >= CONFIG_SIZE {
             log!(
                 "mod {name}: not loaded: {stem}.toml is {} bytes; at most {} fit",
@@ -609,11 +621,25 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
     }
     for (f, d) in list(cache) {
         let path = format!("{cache}\\{f}");
-        if !d && !keep.iter().any(|k| k.eq_ignore_ascii_case(&path)) {
+        // Not one written in the last hour: another game starting now may be about to load it.
+        if !d && !keep.iter().any(|k| k.eq_ignore_ascii_case(&path)) && file_age_ms(&path).is_some_and(|a| a > 3_600_000) {
             delete(&path);
         }
     }
     out
+}
+
+/// How long ago the file was last written.
+fn file_age_ms(path: &str) -> Option<u64> {
+    let p = wide(path);
+    let mut d: FindData = unsafe { core::mem::zeroed() };
+    let h = unsafe { FindFirstFileW(p.as_ptr(), &mut d) };
+    if h as isize == -1 {
+        return None;
+    }
+    unsafe { FindClose(h) };
+    let written = ((d.times[5] as u64) << 32 | d.times[4] as u64) / 10_000;
+    Some(now_ms().saturating_sub(written))
 }
 
 fn file_size(path: &str) -> Option<u64> {
@@ -767,50 +793,56 @@ fn run() -> u32 {
         return 0;
     }
 
-    // 1. The game.
-    let t0 = now_ms();
-    let base = loop {
-        if let Some(b) = find_game() {
-            break b;
-        }
-        let waited = now_ms() - t0;
-        if waited > WAIT_FOR_GAME_MS {
-            log!(
-                "the game was not mapped within {} minutes: nothing to do",
-                WAIT_FOR_GAME_MS / 60_000
-            );
-            return 0;
-        }
-        // Every runtime measured maps the game within 1.3 s of loading its mods; past 10 s
-        // (a runtime that builds shaders first) a slower look is enough.
-        unsafe { Sleep(if waited < 10_000 { 2 } else { 25 }) };
-    };
-    let kind = query(base).map_or(0, |m| m.typ);
-    log!(
-        "game image at {base:#x} ({}, after {} ms)",
-        if kind == MEM_IMAGE { "image mapping" } else { "private memory" },
-        now_ms() - t0
-    );
-
-    // 2. Complete and the supported build?
+    // 1. The game, and 2. whether it is complete and the supported build. A header that never
+    // checks out (a raw copy of the file, say) is passed over and the search goes on.
     let b = &game::SUPPORTED;
-    let t1 = now_ms();
-    let img = loop {
-        let img = Mapped::new(base, game::SIZE_OF_IMAGE as usize);
-        if site_ok(&img, &b.input_dispatch.site) && site_ok(&img, &b.early_dispatch.site) {
-            match vl::verify_mapped(b, &img, base as u64) {
-                Ok(()) => break img,
-                Err(e) if now_ms() - t1 > WAIT_FOR_IMAGE_MS => {
-                    log!("this is not the build VIper supports ({e:?}); VIper does not run");
-                    return 0;
-                }
-                Err(_) => {}
+    let t0 = now_ms();
+    let mut rejected: Vec<usize> = Vec::new();
+    let (base, img, t1) = 'search: loop {
+        let base = loop {
+            if let Some(b) = find_game(&rejected) {
+                break b;
             }
-        } else if now_ms() - t1 > WAIT_FOR_IMAGE_MS {
-            log!("the hook sites never held the expected bytes (another tool hooks there?); VIper does not run");
-            return 0;
+            let waited = now_ms() - t0;
+            if waited > WAIT_FOR_GAME_MS {
+                log!(
+                    "the game was not mapped within {} minutes: nothing to do",
+                    WAIT_FOR_GAME_MS / 60_000
+                );
+                return 0;
+            }
+            // Every runtime measured maps the game within 1.3 s of loading its mods; past 10 s
+            // (a runtime that builds shaders first) a slower look is enough.
+            unsafe { Sleep(if waited < 10_000 { 2 } else { 25 }) };
+        };
+        let kind = query(base).map_or(0, |m| m.typ);
+        log!(
+            "game image at {base:#x} ({}, after {} ms)",
+            if kind == MEM_IMAGE { "image mapping" } else { "private memory" },
+            now_ms() - t0
+        );
+        let t1 = now_ms();
+        loop {
+            let img = Mapped::new(base, game::SIZE_OF_IMAGE as usize);
+            let sites = site_ok(&img, &b.input_dispatch.site) && site_ok(&img, &b.early_dispatch.site);
+            let check = if sites {
+                vl::verify_mapped(b, &img, base as u64).err()
+            } else {
+                None
+            };
+            if sites && check.is_none() {
+                break 'search (base, img, t1);
+            }
+            if now_ms() - t1 > WAIT_FOR_IMAGE_MS {
+                match check {
+                    Some(e) => log!("{base:#x} is not the build VIper supports ({e:?}); looking on"),
+                    None => log!("{base:#x}: the hook sites never held the expected bytes (another tool hooks there?); looking on"),
+                }
+                rejected.push(base);
+                continue 'search;
+            }
+            unsafe { Sleep(2) };
         }
-        unsafe { Sleep(2) };
     };
     log!("{} checked: every signature matches ({} ms)", b.name, now_ms() - t1);
 
@@ -931,9 +963,21 @@ fn run() -> u32 {
         }
         for p in [Some(patches.0), patches.1].into_iter().flatten() {
             let now = unsafe { core::ptr::read_volatile(p.at as *const u64) };
-            if now != p.new {
+            // Only the bytes the hook wrote are ours; the neighbours are left as they are now.
+            let ours = (0..8).fold(0u64, |m, k| {
+                if (p.old ^ p.new) >> (8 * k) & 0xFF != 0 {
+                    m | 0xFF << (8 * k)
+                } else {
+                    m
+                }
+            });
+            if now & ours != p.new & ours {
                 log!("the runtime wrote over the hook at {:#x} ({:#018x}); writing it again", p.at, now);
-                let again = vl::QwordPatch { old: now, ..p };
+                let again = vl::QwordPatch {
+                    old: now,
+                    new: (now & !ours) | (p.new & ours),
+                    ..p
+                };
                 if !write_qword(&again) {
                     log!("could not write it again");
                 }

@@ -1037,6 +1037,13 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     } else {
         exe
     };
+    // Started any other way: a stub left in a runtime's mods folder must find nothing to link.
+    if !asi_mode {
+        let n = viper_patch::asi::unstage();
+        if n > 0 {
+            println!("loader         {n} staged file(s) of loader mode asi removed");
+        }
+    }
     let launch_victory = match victory_source {
         Some(rt) => {
             r.step(STEP_PATCH_VICTORY);

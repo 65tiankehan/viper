@@ -251,6 +251,26 @@ fn stage_files(link: &[ModFile], staged: &Path) -> Result<Vec<String>, String> {
     Ok(link.iter().map(|m| m.name.clone()).collect())
 }
 
+/// Empties the staged mods folder, so a stub left in a runtime's mods folder (or the proxy beside
+/// it) finds nothing to link: the launcher does this whenever it starts a game any other way
+/// (patched, or without mods). Returns how many files it removed.
+pub fn unstage() -> usize {
+    let Some(home) = home() else { return 0 };
+    unstage_dir(&home.join("mods"))
+}
+
+fn unstage_dir(staged: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(staged) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if (name.ends_with(".dll") || name.ends_with(".toml")) && e.path().is_file() && std::fs::remove_file(e.path()).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Everything the launcher does before it starts the runtime in this mode: the core and stubs
 /// installed, the mods staged into `<VIper folder>\mods`. Returns a line for the log.
 pub fn prepare(game_dir: &Path) -> Result<String, String> {
@@ -362,6 +382,18 @@ mod tests {
         std::fs::write(d.join(PROXY_FILE), b"MZ someone's controller fix").unwrap();
         assert!(install_proxy(&rt, &ours).unwrap_err().contains("somebody else's"));
         assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), b"MZ someone's controller fix");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn unstaging_leaves_nothing_to_link() {
+        let d = tmp("unstage");
+        std::fs::write(d.join("00_a.dll"), b"a").unwrap();
+        std::fs::write(d.join("00_a.toml"), b"").unwrap();
+        std::fs::write(d.join("notes.txt"), b"x").unwrap();
+        assert_eq!(unstage_dir(&d), 2);
+        assert!(d.join("notes.txt").exists());
+        assert_eq!(unstage_dir(&d.join("missing")), 0);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
