@@ -248,6 +248,14 @@ later; the first streamed UI movie follows 2.8-18 s after the map.
   mod's checked settings) as `NN_<name>.dll` + `NN_<name>.toml` in `%LOCALAPPDATA%\VIper\mods`,
   and starts the runtime on the original executable with `DARNER_MODS=1`.
 
+**Where mods keep their files.** Only the DLLs and their embedded settings are staged in
+`%LOCALAPPDATA%\VIper\mods`; the game folder stays the source of truth. A mod's log
+(`mods\<package>.log`), its saved settings (`mods\<package>\settings.toml`), its storage, model
+files and the player's `viper.toml` resolve against the game folder exactly as with a patched game
+(the runtime answers the game's `GetModuleFileNameW` with the game's path), and the launcher stages
+again from the game folder at every start. So nothing moves for players, and two game folders keep
+their own settings; the staged folder is a per-start copy, not a second place to edit mods.
+
 A patched game is never hooked twice: its image size differs and its hook sites hold jumps, so the
 core finds no game to link.
 
