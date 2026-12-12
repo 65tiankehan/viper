@@ -397,7 +397,9 @@ impl Image for Mapped {
 
 /// Looks through the address space for an allocation that starts with the supported build's
 /// header. A runtime maps the game where it likes and keeps it out of the module list.
-fn find_game(skip: &[usize]) -> Option<usize> {
+/// `image_only`: only image mappings count. ReVIctory also keeps the executable's raw bytes in
+/// private memory (same header, file layout), next to the image it maps; that copy is never the game.
+fn find_game(skip: &[usize], image_only: bool) -> Option<usize> {
     let b = &game::SUPPORTED;
     let mut a = 0x10000usize;
     while a < 0x7FFF_FFFE_0000 {
@@ -408,7 +410,8 @@ fn find_game(skip: &[usize]) -> Option<usize> {
             let mut header = [0u8; 0x400];
             let mut got = 0usize;
             let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), m.base, header.as_mut_ptr(), header.len(), &mut got) } != 0;
-            if ok && got == header.len() && vl::header_matches(b, &header) && !skip.contains(&m.base) {
+            if ok && got == header.len() && vl::header_matches(b, &header) && !skip.contains(&m.base) && (!image_only || m.typ == MEM_IMAGE)
+            {
                 return Some(m.base);
             }
         }
@@ -800,10 +803,11 @@ fn run() -> u32 {
     let mut rejected: Vec<usize> = Vec::new();
     let (base, img, t1) = 'search: loop {
         let base = loop {
-            if let Some(b) = find_game(&rejected) {
+            let waited = now_ms() - t0;
+            // An image mapping is the game; anything else only once none has turned up for 10 s.
+            if let Some(b) = find_game(&rejected, waited < 10_000) {
                 break b;
             }
-            let waited = now_ms() - t0;
             if waited > WAIT_FOR_GAME_MS {
                 log!(
                     "the game was not mapped within {} minutes: nothing to do",
@@ -832,6 +836,12 @@ fn run() -> u32 {
             };
             if sites && check.is_none() {
                 break 'search (base, img, t1);
+            }
+            // A copy outside an image mapping: move to the image as soon as one appears.
+            if kind != MEM_IMAGE && find_game(&[base], true).is_some() {
+                log!("{base:#x} is a copy in private memory, an image mapping has appeared; looking there");
+                rejected.push(base);
+                continue 'search;
             }
             if now_ms() - t1 > WAIT_FOR_IMAGE_MS {
                 match check {
