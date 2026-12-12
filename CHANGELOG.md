@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.4 - 2026-12-12
+> Importing saves only ever copies real saves: beta.3 offered a runtime's game folder as a save folder and could copy the game's own data (tens of GB) into the VIper folder until the disk was full. Error messages are no longer hidden behind the side bar.
+
+- **Saves**: a folder is offered for import only when it holds save slots (the runtimes' `<title>\saves` layout), and an import never copies a folder whole any more. Beta.3 listed the `data` folder beside each runtime it knew; for a runtime kept in the game folder (Darner beside `game_scarlett_master.exe`) that is the game's own data, 58 GB of map files, and "Import" filled the drive.
+- **Messages**: the notice at the bottom of the window is drawn above the side bar, and a long message wraps instead of running under it.
+
 ## v0.3.0-beta.3 - 2026-12-12
 > Your saves live in one VIper folder for every runtime, also when you start the game from your own launcher, and VIper brings in your saves from every runtime's folder (ReVIctory's too), never putting an older save over a newer one. When you start the game from your own emulator or launcher, the VIper launcher opens beside it with your mods, the store and settings, and a short notice in the game says VIper is loaded. The mod menu has a new look.
 

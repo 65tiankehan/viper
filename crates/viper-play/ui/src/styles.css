@@ -1368,7 +1368,9 @@ body {
   position: fixed;
   bottom: 20px;
   inset-inline-end: 24px;
-  z-index: 20;
+  z-index: 50;
+  max-width: min(720px, calc(100vw - 48px));
+  overflow-wrap: anywhere;
   padding: 10px 16px;
   border-radius: 10px;
   background: rgba(20, 24, 38, 0.96);

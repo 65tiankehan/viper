@@ -2792,6 +2792,8 @@ export default function App() {
     <div className="app">
       <div className="bg-glow bg-glow-1" />
       <div className="bg-glow bg-glow-2" />
+      {/* At the root: inside <main> (z-index 1) the drawer (z-index 2) covered it. */}
+      {state.toast && <div className="toast">{state.toast}</div>}
 
       {/* Left Navigation Drawer */}
       <aside className={`drawer ${drawerOpen ? "open" : "collapsed"}`}>
@@ -3599,7 +3601,6 @@ export default function App() {
             </div>
           </div>
         )}
-        {state.toast && <div className="toast">{state.toast}</div>}
 
         {/* PLAY / LAUNCHER TAB */}
         {tab === "play" && (

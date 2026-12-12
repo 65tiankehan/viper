@@ -333,10 +333,12 @@ fn scan_save_sources_in(
             continue;
         }
         let is_active = active_key.as_ref().is_some_and(|ak| ak == &key);
-        let (file_count, total_bytes, modified_epoch) = dir_stats(&path);
-        if file_count == 0 && !is_active {
+        // Only folders that hold save slots: the folder beside a runtime that lives in the game folder
+        // is the game's own `data` (58 GB of map files on Ohad, 2026-12-12), not saves.
+        if !is_active && scan_slots(&path).is_empty() {
             continue;
         }
+        let (file_count, total_bytes, modified_epoch) = dir_stats(&path);
         results.push(DetectedSaveSource {
             label,
             path: path.display().to_string(),
@@ -926,24 +928,10 @@ fn import_saves_from_with_backups(
         });
     }
 
-    // No save slots found: copy the folder as it is, after backing up all of the destination.
-    if dst_dir.is_dir() && dir_stats(dst_dir).0 > 0 {
-        let bdir = backup.dir()?;
-        let n = copy_dir_recursive(dst_dir, &bdir)?;
-        backup.note(format!("backed up {} ({n} file(s)) -> {}", dst_dir.display(), bdir.display()));
-    }
-    let mut written = Vec::new();
-    copy_dir_logged(src_dir, dst_dir, &mut written)?;
-    backup.note(format!(
-        "imported {} file(s) from {} -> {}",
-        written.len(),
-        src_dir.display(),
-        dst_dir.display()
-    ));
-    Ok(ImportSummary {
-        files_copied: written.len(),
-        backup_path: backup.finish(),
-    })
+    // No save slots: never copy a folder whole. A folder without the saves layout is not a save
+    // folder (it was the game's own data once, and filled the disk).
+    drop(backup);
+    Err(tr!("native.saves.sourceEmpty", path = src_dir.display()))
 }
 
 /// Data folders other launchers own (VODKA's, Leila's): their runtimes run with their own folder
@@ -1255,10 +1243,13 @@ mod tests {
 
         std::fs::create_dir_all(&victory_data).unwrap(); // active even when empty
         std::fs::create_dir_all(&larp_empty).unwrap(); // non-active empty -> should be ignored
-        write_file(&darner_data.join("slot0.sav"), b"darner-save");
-        write_file(&larp_game.join("sub").join("slot1.sav"), b"larp-save-data");
+        make_slot(&darner_data, "Player~1", 1, OLDER, b"darner-save");
+        make_slot(&larp_game, "Player~2", 1, OLDER, b"larp-save-data");
         write_file(&custom_larp_exe, b"");
-        write_file(&custom_larp_data.join("profile.bin"), b"12345");
+        make_slot(&custom_larp_data, "Player~3", 1, OLDER, b"12345");
+        // A runtime beside the game: its "data" is the game's own (map files, no saves layout).
+        let game_data = local.join("foxhound").join("data");
+        write_file(&game_data.join("ttdb").join("maps").join("ttdb_maps_6_7.ttpf"), b"map");
 
         let saved = vec![RuntimeEntry {
             id: "my-larp".into(),
@@ -1288,6 +1279,7 @@ mod tests {
         assert!(paths.contains(&canonical_key(&larp_game)));
         assert!(paths.contains(&canonical_key(&custom_larp_data)));
         assert!(!paths.contains(&canonical_key(&larp_empty)));
+        assert!(!paths.contains(&canonical_key(&game_data)), "a folder without saves is never offered");
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1299,10 +1291,8 @@ mod tests {
         let dst = root.join("dst");
         let backups = root.join("backups");
 
-        write_file(&src.join("save1.bin"), b"new-save-1");
-        write_file(&src.join("nested").join("save2.bin"), b"new-save-2");
-        write_file(&dst.join("old.bin"), b"old-save");
-        write_file(&dst.join("nested").join("old2.bin"), b"old-nested");
+        make_slot(&src, "Player~a", 2, MORNING, b"new-save");
+        make_slot(&dst, "Player~a", 1, OLDER, b"old-save");
 
         // Same directory should be rejected.
         assert!(import_saves_from_with_backups(&src, &src, &backups).is_err());
@@ -1312,21 +1302,19 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert!(import_saves_from_with_backups(&empty, &dst, &backups).is_err());
 
-        // Real import should back up dst first, then copy src recursively.
+        // A folder without the saves layout (the game's own data) is refused and nothing is copied
+        // (2026-12-12: importing the game's `data` filled the disk).
+        let game_data = root.join("game").join("data");
+        write_file(&game_data.join("ttdb").join("maps").join("ttdb_maps_6_7.ttpf"), b"map");
+        assert!(import_saves_from_with_backups(&game_data, &dst, &backups).is_err());
+        assert!(!dst.join("ttdb").exists());
+
+        // A real import replaces the slot, after backing the old one up.
         let summary = import_saves_from_with_backups(&src, &dst, &backups).unwrap();
-        assert_eq!(summary.files_copied, 2);
-        let backup = summary.backup_path.expect("should create backup when dst is non-empty");
+        assert!(summary.files_copied > 0);
+        let backup = summary.backup_path.expect("the replaced slot is backed up");
         assert!(backup.starts_with(&backups));
-        assert_eq!(std::fs::read(backup.join("old.bin")).unwrap(), b"old-save");
-        assert_eq!(
-            std::fs::read(backup.join("nested").join("old2.bin")).unwrap(),
-            b"old-nested"
-        );
-        assert_eq!(std::fs::read(dst.join("save1.bin")).unwrap(), b"new-save-1");
-        assert_eq!(
-            std::fs::read(dst.join("nested").join("save2.bin")).unwrap(),
-            b"new-save-2"
-        );
+        assert!(slot_dir(&dst, "Player~a").join("v2").join("0").is_file());
 
         let _ = std::fs::remove_dir_all(&root);
     }
