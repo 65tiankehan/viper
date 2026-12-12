@@ -18,6 +18,12 @@
 //! * `weapons`: comma-separated weapon names or 32-bit hashes for `give_weapons`; `ammo` (default 250).
 //!   Default: equips the first pistol.
 //!
+//! **Multiplayer.** While a multiplayer session says its server has cheats off
+//! (`viper::host::cheats_allowed()` is `false`), the cheat pages (Player, Vehicles, Weapons,
+//! Character, Teleport, World) and the quick actions but `inspect` / `look` refuse with a notice,
+//! the saved toggles are not auto-loaded, and the toggles and helpers already running (invincible,
+//! proofs, infinite ammo, flight...) are switched off once. Debug and Settings stay open.
+//!
 //! Every native/API used here is verified in this repository. Unverified natives
 //! (SET_ENTITY_VISIBLE, collision/freeze/undriveable/doors-locked) are NOT invented;
 //! where the SDK has no exact native we use the verified substitutes (alpha reset,
@@ -1349,6 +1355,34 @@ const CHARACTERS: [(&str, Model); 1] = [("Jason", JASON)];
 #[cfg(not(viper_bundle))]
 viper::register!(register);
 
+/// The notice shown when a multiplayer server has cheats off.
+fn cheats_off() -> String {
+    TR.t("cheats.off")
+}
+
+/// `true` (after a notice) when cheats are denied: a multiplayer server without cheats.
+fn cheats_blocked(g: &Game<'_>) -> bool {
+    if viper::host::cheats_allowed() {
+        return false;
+    }
+    let _ = g.notify(&cheats_off());
+    true
+}
+
+/// Whether a menu event is a cheat (refused while cheats are denied): the main page's cheat
+/// categories and anything done on their pages. Debug, Settings and closing stay allowed.
+fn is_cheat_event(event: &Event) -> bool {
+    let free = |page: u32| matches!(page, INSPECTOR | SETTINGS);
+    match *event {
+        Event::Selected { page: MAIN, row } => row <= MAIN_LAST_CHEAT_ROW,
+        Event::Selected { page, .. } | Event::Toggled { page, .. } | Event::Side { page, .. } => page != MAIN && !free(page),
+        _ => false,
+    }
+}
+
+/// The last cheat category on the main page (Player..World); Debug and Settings follow.
+const MAIN_LAST_CHEAT_ROW: usize = 5;
+
 pub fn register(m: &mut Mod) {
     m.author("VIper").description("Pro trainer: vehicles, weapons, character, teleport, world, tools");
 
@@ -1376,6 +1410,9 @@ pub fn register(m: &mut Mod) {
     let configured_prop = m.setting("prop").and_then(parse_hash);
 
     m.action("spawn_vehicle", Key::None, move |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         let model = match &configured_vehicle {
             Some(Choice::Hash(m)) => *m,
             Some(Choice::Name(name)) => match g.find_vehicle_models(name).first() {
@@ -1388,6 +1425,9 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("fix_vehicle", Key::None, |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         with_vehicle(g, |car| {
             car.repair()?;
             let _ = car.set_dirt(0.0);
@@ -1398,6 +1438,9 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("give_weapons", Key::None, move |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         if !configured_weapons.is_empty() {
             let me = g.player()?;
             // The last weapon given is the one drawn, so give the first one last.
@@ -1417,12 +1460,18 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("clear_wanted", Key::None, |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         g.player()?.clear_wanted_level()?;
         let _ = g.notify(&TR.t("player.wanted_cleared"));
         Ok(())
     });
 
     m.action("invincible", Key::None, |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         let me = g.player()?;
         let on = !me.is_invincible()?;
         me.set_invincible(on)?;
@@ -1432,6 +1481,9 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("never_wanted", Key::None, |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         let me = g.player()?;
         let on = !never_wanted_state();
         me.never_wanted(on)?;
@@ -1441,6 +1493,9 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("spawn_companion", Key::None, move |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         let me = g.player()?;
         let at = me.ahead(COMPANION_DISTANCE_M)?;
         let model = match configured_companion {
@@ -1467,6 +1522,9 @@ pub fn register(m: &mut Mod) {
     });
 
     m.action("spawn_prop", Key::None, move |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         let me = g.player()?;
         let model = match configured_prop {
             Some(m) => m,
@@ -1491,6 +1549,9 @@ pub fn register(m: &mut Mod) {
     m.action("inspect", Key::None, inspect);
     m.action("look", Key::None, look);
     m.action("teleport_waypoint", Key::None, |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         if let Err(e) = waypoint_teleport(g) {
             let _ = g.notify(&TR.f("teleport.waypoint_failed", &[("reason", &error_text(&e))]));
         }
@@ -1499,6 +1560,9 @@ pub fn register(m: &mut Mod) {
     let trainer = Rc::new(RefCell::new(Trainer::default()));
     let max_stats_natives = Rc::clone(&trainer.borrow().stats_natives);
     m.action("max_all_stats", Key::None, move |g| {
+        if cheats_blocked(g) {
+            return Ok(());
+        }
         max_all_stats(g, &mut max_stats_natives.borrow_mut())
     });
     let pocket_cap = Rc::clone(&trainer.borrow().pocket_cap);
@@ -1515,10 +1579,22 @@ pub fn register(m: &mut Mod) {
             if g.player().is_err() {
                 return Ok(viper::Flow::Continue);
             }
-            if g.store().get_bool("trainer.autoload").unwrap_or(false) {
+            if g.store().get_bool("trainer.autoload").unwrap_or(false) && viper::host::cheats_allowed() {
                 st.borrow_mut().apply_saved_settings(g);
             }
             Ok(viper::Flow::Stop)
+        });
+        // Joining a multiplayer server without cheats: what is running goes off, once.
+        let st = autoload_trainer.clone();
+        let mut was_allowed = true;
+        g.every(1000, move |g| {
+            let allowed = viper::host::cheats_allowed();
+            if was_allowed && !allowed {
+                st.borrow_mut().stand_down(g);
+                let _ = g.notify(&TR.t("cheats.off_switched"));
+            }
+            was_allowed = allowed;
+            Ok(viper::Flow::Continue)
         });
         Ok(())
     });
@@ -2819,6 +2895,52 @@ impl Trainer {
         }
     }
 
+    /// Switches off every cheat that keeps running (a multiplayer server without cheats): the
+    /// player's toggles and proofs, and the helper tasks. Best effort; what the game refuses stays.
+    fn stand_down(&mut self, g: &Game<'_>) {
+        if let Ok(me) = g.player() {
+            let _ = me.set_invincible(false);
+            let _ = me.set_infinite_ammo(false);
+            let _ = me.set_infinite_stamina(false);
+            let _ = me.set_run_speed(1.0);
+            for d in [DamageType::BULLET, DamageType::FIRE, DamageType::EXPLOSION, DamageType::FALL] {
+                let _ = me.set_proof(d, false);
+            }
+            let _ = me.set_can_ragdoll(true);
+            if never_wanted_state() {
+                let _ = me.never_wanted(false);
+                set_never_wanted_state(false);
+            }
+            if self.everyone_ignores {
+                let _ = me.set_ignored_by_everyone(false);
+                let _ = me.set_ignored_by_police(false);
+            }
+        }
+        for task in [
+            &mut self.auto_money_task,
+            &mut self.max_accuracy_task,
+            &mut self.traffic_ram_task,
+            &mut self.auto_repair_task,
+            &mut self.vehicle_flight_task,
+            &mut self.everyone_ignores_task,
+            &mut self.infinite_focus_task,
+            &mut self.no_hunger_task,
+        ] {
+            if let Some(id) = task.take() {
+                g.cancel(id);
+            }
+        }
+        self.auto_money = false;
+        self.max_accuracy = false;
+        self.traffic_ram = false;
+        self.auto_repair_clean = false;
+        self.vehicle_flight = false;
+        self.everyone_ignores = false;
+        self.infinite_focus = false;
+        self.no_hunger = false;
+        viper::log!("trainer: cheats denied by the multiplayer server; toggles switched off");
+    }
+
     fn apply_saved_settings(&mut self, g: &Game<'_>) {
         let s = g.store();
         let mut applied = 0usize;
@@ -3221,10 +3343,22 @@ impl MenuHandler for SharedTrainer {
 
 impl MenuHandler for Trainer {
     fn open(&mut self, _g: &Game<'_>) -> Result<Page> {
-        Ok(Self::main_page())
+        if viper::host::cheats_allowed() {
+            return Ok(Self::main_page());
+        }
+        // A multiplayer server without cheats: the cheat categories say so.
+        let mut page = Self::main_page();
+        let off = cheats_off();
+        for row in page.rows.iter_mut().take(MAIN_LAST_CHEAT_ROW + 1) {
+            *row = row.clone().description(off.clone());
+        }
+        Ok(page)
     }
 
     fn event(&mut self, g: &Game<'_>, menu: &mut Menu, event: Event) -> Result<()> {
+        if is_cheat_event(&event) && cheats_blocked(g) {
+            return Ok(());
+        }
         match event {
             Event::Selected { page: MAIN, row } => match row {
                 0 => menu.push(self.player_page(g)?),

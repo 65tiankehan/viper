@@ -148,6 +148,22 @@ pub mod host {
     pub fn publish_raw_pad_buttons(buttons: u16) {
         viper_rt::bus::publish_raw_pad_buttons(buttons, viper_rt::sys::now_ms());
     }
+
+    /// Whether gameplay cheats (a trainer's weapons, vehicles, god mode, teleports...) are allowed
+    /// right now. `false` only while a multiplayer session says its server has cheats off (see
+    /// [`publish_cheats_policy`]); single player, or with no session, always `true`. A trainer
+    /// checks it before each cheat action and refuses with a short notice.
+    pub fn cheats_allowed() -> bool {
+        !viper_rt::bus::cheats_denied(viper_rt::sys::now_ms())
+    }
+
+    /// Sets the cheats policy every mod reads through [`cheats_allowed`] (for a multiplayer mod):
+    /// `Some(false)` while connected to a server without cheats, `Some(true)` with them, `None`
+    /// when the session ends. A policy not refreshed for 5 s lapses (the publisher crashed or
+    /// unloaded), so refresh it at least every second or two while connected.
+    pub fn publish_cheats_policy(allowed: Option<bool>) {
+        viper_rt::bus::publish_cheats_policy(allowed, viper_rt::sys::now_ms());
+    }
 }
 
 /// Debug switch for diagnostic logging and tools (off by default). A mod turns it on from its

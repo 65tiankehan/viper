@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.5 - 2026-12-12
+> Beta testers keep the Default Mod built for 0.3: the launcher no longer swaps it for the store's older 0.2 build, so the new mod menu look and the 0.3 mod folder apply to the trainer too. Stable players keep the store's Default Mod as before.
+
+- **Default Mod (built in, 0.3.0-beta.5)**: built on this version's SDK, with everything from the store's current Default Mod (21 languages, the cheats policy of a multiplayer host). Its version is above the store's 0.2 releases, so the launcher keeps it, and a store copy a beta.3 or beta.4 launcher put in the mods folder is replaced by it on the next start. It keeps its settings and log in `%LOCALAPPDATA%\VIper` and shows the new menu.
+
 ## v0.3.0-beta.4 - 2026-12-12
 > Importing saves only ever copies real saves: beta.3 offered a runtime's game folder as a save folder and could copy the game's own data (tens of GB) into the VIper folder until the disk was full. Error messages are no longer hidden behind the side bar.
 

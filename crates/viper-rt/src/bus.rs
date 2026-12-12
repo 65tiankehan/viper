@@ -119,7 +119,11 @@ pub struct Header {
     /// read DualSense/GameInput controllers while game input is suppressed:
     /// low 16 bits = XInput-compatible button bitmask, high 48 bits = timestamp (`now_ms`).
     pub raw_pad_state: u64,
-    pub _reserved: [u64; 1],
+    /// The cheats policy a multiplayer session sets ([`publish_cheats_policy`]): low 8 bits
+    /// [`CHEATS_ALLOWED`] or [`CHEATS_DENIED`], high 48 bits a timestamp (`now_ms`); zero or older
+    /// than [`CHEATS_POLICY_STALE_MS`] = no policy. Was reserved (zero), so older mods read it as
+    /// "no policy". Accessed lock-free as an atomic `u64`.
+    pub cheats_policy: u64,
 }
 
 #[repr(C)]
@@ -325,6 +329,60 @@ pub fn recent_raw_pad_buttons(now_ms: u64) -> Option<u16> {
     // SAFETY: `Header::raw_pad_state` is an aligned `u64` in the committed bus block.
     let packed = unsafe { AtomicU64::from_ptr(addr_of_mut!((*b).header.raw_pad_state)).load(Ordering::Acquire) };
     unpack_raw_pad_state(packed, now_ms)
+}
+
+/// [`Header::cheats_policy`]: cheats (trainer actions) are allowed.
+pub const CHEATS_ALLOWED: u8 = 1;
+/// [`Header::cheats_policy`]: cheats are denied (connected to a server without cheats).
+pub const CHEATS_DENIED: u8 = 2;
+/// A policy not refreshed for this long is gone (its publisher stopped, unloaded or crashed).
+pub const CHEATS_POLICY_STALE_MS: u64 = 5000;
+
+/// Packs a cheats policy word (`policy`: [`CHEATS_ALLOWED`] or [`CHEATS_DENIED`]).
+#[inline]
+pub const fn pack_cheats_policy(policy: u8, now_ms: u64) -> u64 {
+    ((now_ms & 0x0000_FFFF_FFFF_FFFF) << 16) | (policy as u64)
+}
+
+/// The policy in a packed word if it is fresh at `now_ms` (`None`: no policy).
+#[inline]
+pub const fn unpack_cheats_policy(packed: u64, now_ms: u64) -> Option<u8> {
+    let policy = (packed & 0xFF) as u8;
+    if policy != CHEATS_ALLOWED && policy != CHEATS_DENIED {
+        return None;
+    }
+    let ts = packed >> 16;
+    let age = (now_ms & 0x0000_FFFF_FFFF_FFFF).wrapping_sub(ts);
+    if age <= CHEATS_POLICY_STALE_MS {
+        Some(policy)
+    } else {
+        None
+    }
+}
+
+/// Sets the cheats policy for every mod in the game (lock-free): `Some(true)` allowed,
+/// `Some(false)` denied, `None` cleared. A multiplayer mod refreshes it at least every second or
+/// two while connected (a policy older than [`CHEATS_POLICY_STALE_MS`] is ignored) and clears it
+/// when the session ends.
+pub fn publish_cheats_policy(allowed: Option<bool>, now_ms: u64) {
+    if let Some(b) = cached_block() {
+        let packed = match allowed {
+            Some(true) => pack_cheats_policy(CHEATS_ALLOWED, now_ms),
+            Some(false) => pack_cheats_policy(CHEATS_DENIED, now_ms),
+            None => 0,
+        };
+        // SAFETY: `Header::cheats_policy` is an aligned `u64` in the committed bus block.
+        unsafe { AtomicU64::from_ptr(addr_of_mut!((*b).header.cheats_policy)).store(packed, Ordering::Release) };
+    }
+}
+
+/// Whether cheats are denied right now: a fresh [`CHEATS_DENIED`] policy is set. No bus, no
+/// policy or a stale one: not denied (single player).
+pub fn cheats_denied(now_ms: u64) -> bool {
+    let Some(b) = cached_block() else { return false };
+    // SAFETY: `Header::cheats_policy` is an aligned `u64` in the committed bus block.
+    let packed = unsafe { AtomicU64::from_ptr(addr_of_mut!((*b).header.cheats_policy)).load(Ordering::Acquire) };
+    unpack_cheats_policy(packed, now_ms) == Some(CHEATS_DENIED)
 }
 
 /// Publishes whether the local player is currently inside a vehicle into the tail of the shared
@@ -1372,6 +1430,19 @@ mod tests {
             slot.fetch_max(1500, Ordering::AcqRel);
             assert_eq!(slot.load(Ordering::Acquire), 1500);
         }
+    }
+
+    #[test]
+    fn cheats_policy_packing() {
+        assert_eq!(unpack_cheats_policy(0, 1000), None, "zero (the old reserved word): no policy");
+        let deny = pack_cheats_policy(CHEATS_DENIED, 5000);
+        assert_eq!(unpack_cheats_policy(deny, 5000), Some(CHEATS_DENIED));
+        assert_eq!(unpack_cheats_policy(deny, 5000 + CHEATS_POLICY_STALE_MS), Some(CHEATS_DENIED));
+        assert_eq!(unpack_cheats_policy(deny, 5000 + CHEATS_POLICY_STALE_MS + 1), None, "stale: the publisher is gone");
+        assert_eq!(unpack_cheats_policy(pack_cheats_policy(CHEATS_ALLOWED, 7), 8), Some(CHEATS_ALLOWED));
+        assert_eq!(unpack_cheats_policy(pack_cheats_policy(9, 7), 8), None, "an unknown policy is none");
+        // The word sits where the reserved one was: the header keeps its size.
+        assert_eq!(core::mem::size_of::<Header>(), 64);
     }
 
     fn claim<'a>(owner: u16, button: u8, priority: u8, label: &'a str, key: &'a str, until_ms: u64) -> PromptClaim<'a> {
