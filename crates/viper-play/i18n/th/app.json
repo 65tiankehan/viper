@@ -421,5 +421,10 @@
     "other": "เซฟจาก {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper เก็บ “{kept}” ({keptTime}, บันทึก {keptVersions} ครั้งในช่องนั้น) ไว้เพราะเป็นเซฟที่ใหม่กว่า ใน {from} มี “{other}” ({otherTime}, บันทึก {otherVersions} ครั้ง) ซึ่งอาจมีความคืบหน้ามากกว่า",
-  "app.saves.useThat": "ใช้เซฟนั้น"
+  "app.saves.useThat": "ใช้เซฟนั้น",
+  "app.gameFinder.selectFolder": "เลือกโฟลเดอร์เกม",
+  "app.gameFinder.pastePlaceholder": "…หรือวางพาธของโฟลเดอร์เกม / ไฟล์ .exe",
+  "app.gameFinder.use": "ใช้",
+  "app.gameFinder.finding": "กำลังค้นหาเกม…",
+  "app.gameFinder.dropHint": "คุณยังลากโฟลเดอร์เกมหรือไฟล์ .exe มาวางที่หน้าต่างนี้ได้"
 }

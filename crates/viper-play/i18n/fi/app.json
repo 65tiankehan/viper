@@ -429,5 +429,10 @@
     "other": "{count} tallennusta lähteestä {from} ({path})"
   },
   "app.saves.conflict": "VIper säilytti tallennuksen ”{kept}” ({keptTime}, {keptVersions} tallennusta paikassa), koska se on uudempi. Lähteessä {from} on ”{other}” ({otherTime}, {otherVersions} tallennusta), jossa voi olla enemmän edistystä.",
-  "app.saves.useThat": "Käytä tätä tallennusta"
+  "app.saves.useThat": "Käytä tätä tallennusta",
+  "app.gameFinder.selectFolder": "Valitse pelikansio",
+  "app.gameFinder.pastePlaceholder": "…tai liitä pelikansion / .exe-tiedoston polku",
+  "app.gameFinder.use": "Käytä",
+  "app.gameFinder.finding": "Etsitään peliä…",
+  "app.gameFinder.dropHint": "Voit myös vetää pelikansion tai .exe-tiedoston tähän ikkunaan."
 }

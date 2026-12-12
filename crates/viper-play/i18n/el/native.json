@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "Το VIper φορτώθηκε · {count} mod · F4 για το μενού",
     "other": "Το VIper φορτώθηκε · {count} mods · F4 για το μενού"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: επιλογή φακέλου παιχνιδιού",
+  "native.game.notFoundIn": "Δεν βρέθηκε υποστηριζόμενο exe παιχνιδιού στο {path}. Επιλέξτε τον φάκελο με το game_scarlett_master.exe ή το ίδιο το .exe."
 }

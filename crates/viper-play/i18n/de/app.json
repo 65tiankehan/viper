@@ -429,5 +429,10 @@
     "other": "{count} Spielstände aus {from} ({path})"
   },
   "app.saves.conflict": "VIper hat „{kept}“ behalten ({keptTime}, {keptVersions} Speicherungen in diesem Platz), weil es der spätere Spielstand ist. {from} hat „{other}“ ({otherTime}, {otherVersions} Speicherungen), der mehr Fortschritt haben kann.",
-  "app.saves.useThat": "Diesen Spielstand nehmen"
+  "app.saves.useThat": "Diesen Spielstand nehmen",
+  "app.gameFinder.selectFolder": "Spielordner auswählen",
+  "app.gameFinder.pastePlaceholder": "…oder Pfad zum Spielordner / zur .exe einfügen",
+  "app.gameFinder.use": "Übernehmen",
+  "app.gameFinder.finding": "Suche das Spiel…",
+  "app.gameFinder.dropHint": "Du kannst den Spielordner oder die .exe auch auf dieses Fenster ziehen."
 }

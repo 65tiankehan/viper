@@ -421,5 +421,10 @@
     "other": "{from}({path})からのセーブ: {count} 件"
   },
   "app.saves.conflict": "VIper は新しい方の「{kept}」({keptTime}、このスロットのセーブ {keptVersions} 回)を残しました。{from} には「{other}」({otherTime}、セーブ {otherVersions} 回)があり、より進んでいる可能性があります。",
-  "app.saves.useThat": "そのセーブを使う"
+  "app.saves.useThat": "そのセーブを使う",
+  "app.gameFinder.selectFolder": "ゲームフォルダーを選択",
+  "app.gameFinder.pastePlaceholder": "…またはゲームフォルダー / .exe のパスを貼り付け",
+  "app.gameFinder.use": "使用",
+  "app.gameFinder.finding": "ゲームを探しています…",
+  "app.gameFinder.dropHint": "ゲームフォルダーや .exe をこのウィンドウにドロップすることもできます。"
 }

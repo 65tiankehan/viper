@@ -324,5 +324,7 @@
     "few": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
     "many": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
     "other": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: اختر مجلد اللعبة",
+  "native.game.notFoundIn": "لم يُعثر على ملف exe مدعوم للعبة في {path}. اختر المجلد الذي يحتوي على game_scarlett_master.exe، أو ملف ‎.exe نفسه."
 }

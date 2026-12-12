@@ -105,6 +105,157 @@ pub fn validate_game(p: &Path) -> Result<(), String> {
     check(p).map_err(|e| format!("{e} — this patcher supports {} only.", SUPPORTED.name))
 }
 
+/// The game's own file name, tried first when a folder is searched.
+pub const GAME_EXE_NAME: &str = "game_scarlett_master.exe";
+
+/// How [`resolve_game`] got to the game executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolved {
+    /// The path given was the game executable itself.
+    Exe,
+    /// The path was a folder, or another file: the game was found by searching around it.
+    Folder,
+}
+
+/// How deep [`resolve_game`] looks below the folder it was given.
+const RESOLVE_DEPTH: u32 = 3;
+/// At most this many folder entries are looked at, so a drive root can't stall the launcher.
+const RESOLVE_MAX_ENTRIES: usize = 20_000;
+/// Folders never searched: VIper's own (mods, runtimes, caches) and system folders.
+const RESOLVE_SKIP: &[&str] = &[
+    "mods",
+    "runtimes",
+    "runtime",
+    "shaders",
+    "shadercache",
+    "backups",
+    "crashdumps",
+    "node_modules",
+    "$recycle.bin",
+    "system volume information",
+    "windows",
+];
+
+/// A path the player pasted or dropped, as a path: surrounding spaces and quotes removed
+/// (Explorer's "Copy as path" adds quotes), `file:///` URLs turned into paths.
+pub fn clean_input(text: &str) -> PathBuf {
+    let t = text.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+    let t = t.strip_prefix("file:///").map(|r| r.replace("%20", " ")).unwrap_or_else(|| t.to_string());
+    PathBuf::from(t)
+}
+
+/// Finds the supported game executable from what the player picked, pasted or dropped: the
+/// `.exe` itself, the game's folder, or any file or folder inside it. A folder is searched, with
+/// up to three levels of subfolders, then its parent folder (with one level of subfolders), skipping
+/// VIper's own folders (`skip`, and folders named like `mods` or `runtimes`). `Err` says what was
+/// wrong, in English (the launcher shows its own text for "not found").
+pub fn resolve_game(input: &Path, skip: &[PathBuf]) -> Result<(PathBuf, Resolved), String> {
+    resolve_with(input, skip, &|p| timestamp(p) == Some(SUPPORTED.timestamp), &check)
+}
+
+fn resolve_with(
+    input: &Path,
+    skip: &[PathBuf],
+    looks_like: &dyn Fn(&Path) -> bool,
+    is_game: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<(PathBuf, Resolved), String> {
+    if input.as_os_str().is_empty() {
+        return Err("no path given".into());
+    }
+    let mut first_err = None;
+    let dir = if input.is_file() {
+        if is_exe(input) {
+            match is_game(input) {
+                Ok(()) => return Ok((input.to_path_buf(), Resolved::Exe)),
+                Err(e) => first_err = Some(e),
+            }
+        }
+        match input.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+            _ => return Err(first_err.unwrap_or_else(|| format!("{}: not found", input.display()))),
+        }
+    } else if input.is_dir() {
+        input.to_path_buf()
+    } else {
+        return Err(format!("{}: no such file or folder", input.display()));
+    };
+    let skip: Vec<PathBuf> = skip.iter().map(|p| norm(p)).collect();
+    let mut budget = RESOLVE_MAX_ENTRIES;
+    let mut found = Vec::new();
+    search(&dir, RESOLVE_DEPTH, &skip, &[], looks_like, &mut budget, &mut found);
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let done = [norm(&dir)];
+        search(parent, 1, &skip, &done, looks_like, &mut budget, &mut found);
+    }
+    // The game's own name first, then the rest in the order found (nearest first).
+    found.sort_by_key(|p| !file_name_is(p, GAME_EXE_NAME));
+    for p in &found {
+        if norm(p) == norm(input) {
+            continue; // checked above
+        }
+        match is_game(p) {
+            Ok(()) => return Ok((p.clone(), Resolved::Folder)),
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    Err(first_err.unwrap_or_else(|| format!("no {GAME_EXE_NAME} in {}", dir.display())))
+}
+
+fn norm(p: &Path) -> PathBuf {
+    let p = plain(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+    PathBuf::from(p.to_string_lossy().to_lowercase())
+}
+
+fn file_name_is(p: &Path, name: &str) -> bool {
+    p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+}
+
+/// Breadth-first: the folder's own files before its subfolders', so the nearest copy wins.
+fn search(
+    dir: &Path,
+    depth: u32,
+    skip: &[PathBuf],
+    done: &[PathBuf],
+    looks_like: &dyn Fn(&Path) -> bool,
+    budget: &mut usize,
+    out: &mut Vec<PathBuf>,
+) {
+    let mut level = vec![dir.to_path_buf()];
+    for d in 0..=depth {
+        let mut next = Vec::new();
+        for folder in level {
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for p in entries {
+                if *budget == 0 {
+                    return;
+                }
+                *budget -= 1;
+                if p.is_dir() {
+                    let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    if d < depth && !RESOLVE_SKIP.contains(&name.as_str()) {
+                        let n = norm(&p);
+                        if !skip.contains(&n) && !done.contains(&n) {
+                            next.push(p);
+                        }
+                    }
+                } else if is_exe(&p)
+                    // VIper's patched copy (game_scarlett_master.viper.exe) is never the game.
+                    && !p.to_string_lossy().to_lowercase().ends_with(".viper.exe")
+                    && (file_name_is(&p, GAME_EXE_NAME) || looks_like(&p))
+                    && !out.contains(&p)
+                {
+                    out.push(p);
+                }
+            }
+        }
+        level = next;
+    }
+}
+
 /// Finds the game, or asks for it. `Err` when there is none and the user picked nothing usable.
 pub fn game() -> Result<PathBuf, String> {
     if let Some(p) = find_local() {
@@ -254,4 +405,107 @@ fn pick(_start: Option<&Path>) -> Option<PathBuf> {
 #[cfg(not(windows))]
 fn alert(text: &str) {
     eprintln!("{text}");
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    /// `<temp>/viper-resolve-<tag>-<pid>/root`: the parent search only ever sees this test's files.
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+    fn tmp(tag: &str) -> Tmp {
+        let d = std::env::temp_dir().join(format!("viper-resolve-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let root = d.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        Tmp(root)
+    }
+    fn put(p: &Path, body: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    }
+    // A "game" is any .exe whose contents are GAME.
+    fn looks(p: &Path) -> bool {
+        std::fs::read(p).is_ok_and(|b| b.starts_with(b"GAME"))
+    }
+    fn game(p: &Path) -> Result<(), String> {
+        if std::fs::read(p).is_ok_and(|b| b == b"GAME") {
+            Ok(())
+        } else {
+            Err(format!("{}: not the supported build", p.display()))
+        }
+    }
+    fn resolve(p: &Path, skip: &[PathBuf]) -> Result<(PathBuf, Resolved), String> {
+        resolve_with(p, skip, &looks, &game)
+    }
+
+    #[test]
+    fn the_exe_itself() {
+        let t = tmp("exe");
+        let exe = t.0.join("GTA6").join(GAME_EXE_NAME);
+        put(&exe, "GAME");
+        assert_eq!(resolve(&exe, &[]).unwrap(), (exe.clone(), Resolved::Exe));
+    }
+
+    #[test]
+    fn a_folder_and_subfolders_up_to_three_levels() {
+        let t = tmp("folder");
+        let exe = t.0.join("Dump").join("a").join("b").join(GAME_EXE_NAME);
+        put(&exe, "GAME");
+        put(&t.0.join("Dump").join("readme.txt"), "x");
+        assert_eq!(resolve(&t.0.join("Dump"), &[]).unwrap(), (exe.clone(), Resolved::Folder));
+        // Any file inside the game folder works too.
+        assert_eq!(resolve(&t.0.join("Dump").join("readme.txt"), &[]).unwrap().0, exe);
+        // Four levels below is too deep.
+        let deep = tmp("deep");
+        put(&deep.0.join("a").join("b").join("c").join("d").join(GAME_EXE_NAME), "GAME");
+        assert!(resolve(&deep.0, &[]).is_err());
+    }
+
+    #[test]
+    fn the_parent_folder_and_renamed_copies() {
+        let t = tmp("parent");
+        let exe = t.0.join("GTA6").join("renamed.exe");
+        put(&exe, "GAME");
+        let inner = t.0.join("GTA6").join("Content");
+        std::fs::create_dir_all(&inner).unwrap();
+        assert_eq!(resolve(&inner, &[]).unwrap(), (exe, Resolved::Folder));
+    }
+
+    #[test]
+    fn skips_vipers_folders_and_patched_copies() {
+        let t = tmp("skip");
+        put(&t.0.join("mods").join(GAME_EXE_NAME), "GAME");
+        put(&t.0.join("runtimes").join("x").join(GAME_EXE_NAME), "GAME");
+        put(&t.0.join("game_scarlett_master.viper.exe"), "GAME");
+        put(&t.0.join("VIctory").join(GAME_EXE_NAME), "GAME");
+        assert!(resolve(&t.0, &[t.0.join("VIctory")]).is_err());
+        let real = t.0.join("Game").join(GAME_EXE_NAME);
+        put(&real, "GAME");
+        assert_eq!(resolve(&t.0, &[t.0.join("VIctory")]).unwrap().0, real);
+    }
+
+    #[test]
+    fn says_why_when_nothing_fits() {
+        let t = tmp("why");
+        put(&t.0.join(GAME_EXE_NAME), "GAMEX"); // another build
+        let e = resolve(&t.0, &[]).unwrap_err();
+        assert!(e.contains("not the supported build"), "{e}");
+        let empty = tmp("empty");
+        assert!(resolve(&empty.0, &[]).unwrap_err().contains(GAME_EXE_NAME));
+        assert!(resolve(&empty.0.join("missing"), &[]).unwrap_err().contains("no such"));
+        assert!(resolve(Path::new(""), &[]).is_err());
+    }
+
+    #[test]
+    fn cleans_pasted_paths() {
+        assert_eq!(clean_input("  \"D:\\Games\\GTA6\\game_scarlett_master.exe\" \n"), PathBuf::from("D:\\Games\\GTA6\\game_scarlett_master.exe"));
+        assert_eq!(clean_input("'/x/y'"), PathBuf::from("/x/y"));
+        assert_eq!(clean_input("file:///D:/My%20Games"), PathBuf::from("D:/My Games"));
+    }
 }

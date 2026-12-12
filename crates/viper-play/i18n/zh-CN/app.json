@@ -421,5 +421,10 @@
     "other": "来自 {from}({path})的存档:{count} 个"
   },
   "app.saves.conflict": "VIper 保留了较新的“{kept}”({keptTime},该存档位共保存 {keptVersions} 次)。{from} 里有“{other}”({otherTime},共保存 {otherVersions} 次),进度可能更多。",
-  "app.saves.useThat": "使用那个存档"
+  "app.saves.useThat": "使用那个存档",
+  "app.gameFinder.selectFolder": "选择游戏文件夹",
+  "app.gameFinder.pastePlaceholder": "…或粘贴游戏文件夹 / .exe 的路径",
+  "app.gameFinder.use": "使用",
+  "app.gameFinder.finding": "正在查找游戏…",
+  "app.gameFinder.dropHint": "也可以把游戏文件夹或 .exe 拖到此窗口。"
 }

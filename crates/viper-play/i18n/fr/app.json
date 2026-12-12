@@ -429,5 +429,10 @@
     "other": "{count} sauvegardes de {from} ({path})"
   },
   "app.saves.conflict": "VIper a gardé « {kept} » ({keptTime}, {keptVersions} sauvegardes dans cet emplacement) car c'est la plus récente. {from} contient « {other} » ({otherTime}, {otherVersions} sauvegardes), qui a peut-être plus de progression.",
-  "app.saves.useThat": "Utiliser cette sauvegarde"
+  "app.saves.useThat": "Utiliser cette sauvegarde",
+  "app.gameFinder.selectFolder": "Choisir le dossier du jeu",
+  "app.gameFinder.pastePlaceholder": "…ou collez le chemin du dossier du jeu / du .exe",
+  "app.gameFinder.use": "Utiliser",
+  "app.gameFinder.finding": "Recherche du jeu…",
+  "app.gameFinder.dropHint": "Vous pouvez aussi déposer le dossier du jeu ou le .exe sur cette fenêtre."
 }

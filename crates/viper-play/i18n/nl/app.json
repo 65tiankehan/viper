@@ -429,5 +429,10 @@
     "other": "{count} opslagen uit {from} ({path})"
   },
   "app.saves.conflict": "VIper heeft “{kept}” gehouden ({keptTime}, {keptVersions} opslagen in die plek) omdat dat de latere is. {from} heeft “{other}” ({otherTime}, {otherVersions} opslagen), met misschien meer voortgang.",
-  "app.saves.useThat": "Die opslag gebruiken"
+  "app.saves.useThat": "Die opslag gebruiken",
+  "app.gameFinder.selectFolder": "Gamemap selecteren",
+  "app.gameFinder.pastePlaceholder": "…of plak het pad naar de gamemap / .exe",
+  "app.gameFinder.use": "Gebruiken",
+  "app.gameFinder.finding": "Game zoeken…",
+  "app.gameFinder.dropHint": "Je kunt de gamemap of de .exe ook op dit venster slepen."
 }

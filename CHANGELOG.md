@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.6 - 2026-12-12
+> Finding your game is easier: pick the game's folder instead of the .exe, paste its path, or drop the folder onto the launcher, and VIper finds game_scarlett_master.exe inside it. When the launcher can't find the game, it says where it looked.
+
+- **Picking the game**: next to "Choose game exe file" there is "Select game folder" (you can paste a folder path into its Folder box) and a field "…or paste the game folder / .exe path". Any of them takes the .exe, the game's folder, or any file or folder inside it: VIper searches that folder and up to three levels below it, then the folder above it, and skips VIper's own mods and runtime folders. Dropping the folder or the .exe onto the launcher window works the same way while no game is set. If nothing usable is there, the launcher says so under the field. In all 29 languages.
+- **Install statistics** (only for installs from the zip, as before): the launcher also reports how it found the game (by itself, the saved path, the picker, a folder, or the game already running) and, when it is closed before a game was started, the step it was on (for example waiting for the game .exe, or how many MB of a runtime download had arrived). No paths or names are sent.
+
 ## v0.3.0-beta.5 - 2026-12-12
 > Beta testers keep the Default Mod built for 0.3: the launcher no longer swaps it for the store's older 0.2 build, so the new mod menu look and the 0.3 mod folder apply to the trainer too. Stable players keep the store's Default Mod as before.
 

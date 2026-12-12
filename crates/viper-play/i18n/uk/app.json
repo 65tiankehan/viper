@@ -445,5 +445,10 @@
     "other": "Збережень із {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper залишив «{kept}» ({keptTime}, збережень у цьому слоті: {keptVersions}), бо це пізніше збереження. У {from} є «{other}» ({otherTime}, збережень: {otherVersions}) — можливо, з більшим прогресом.",
-  "app.saves.useThat": "Взяти це збереження"
+  "app.saves.useThat": "Взяти це збереження",
+  "app.gameFinder.selectFolder": "Вибрати теку гри",
+  "app.gameFinder.pastePlaceholder": "…або вставте шлях до теки гри / файлу .exe",
+  "app.gameFinder.use": "Застосувати",
+  "app.gameFinder.finding": "Шукаємо гру…",
+  "app.gameFinder.dropHint": "Теку гри або файл .exe можна також перетягнути в це вікно."
 }

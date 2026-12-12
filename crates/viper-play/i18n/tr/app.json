@@ -429,5 +429,10 @@
     "other": "{from} ({path}) kaynağından {count} kayıt"
   },
   "app.saves.conflict": "VIper “{kept}” kaydını tuttu ({keptTime}, o yuvada {keptVersions} kayıt), çünkü daha yeni olan bu. {from} içinde “{other}” var ({otherTime}, {otherVersions} kayıt); daha fazla ilerleme içerebilir.",
-  "app.saves.useThat": "O kaydı kullan"
+  "app.saves.useThat": "O kaydı kullan",
+  "app.gameFinder.selectFolder": "Oyun klasörünü seç",
+  "app.gameFinder.pastePlaceholder": "…veya oyun klasörünün / .exe dosyasının yolunu yapıştır",
+  "app.gameFinder.use": "Kullan",
+  "app.gameFinder.finding": "Oyun aranıyor…",
+  "app.gameFinder.dropHint": "Oyun klasörünü veya .exe dosyasını bu pencereye de sürükleyebilirsin."
 }

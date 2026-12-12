@@ -429,5 +429,10 @@
     "other": "{count} lagrede spill fra {from} ({path})"
   },
   "app.saves.conflict": "VIper beholdt «{kept}» ({keptTime}, {keptVersions} lagringer i den plassen) fordi det er det nyeste. {from} har «{other}» ({otherTime}, {otherVersions} lagringer), som kanskje har mer fremgang.",
-  "app.saves.useThat": "Bruk det lagrede spillet"
+  "app.saves.useThat": "Bruk det lagrede spillet",
+  "app.gameFinder.selectFolder": "Velg spillmappe",
+  "app.gameFinder.pastePlaceholder": "…eller lim inn stien til spillmappen / .exe-filen",
+  "app.gameFinder.use": "Bruk",
+  "app.gameFinder.finding": "Leter etter spillet…",
+  "app.gameFinder.dropHint": "Du kan også dra spillmappen eller .exe-filen inn i dette vinduet."
 }

@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "VIper carregado · {count} mod · F4 para o menu",
     "other": "VIper carregado · {count} mods · F4 para o menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: selecione a pasta do jogo",
+  "native.game.notFoundIn": "Nenhum exe do jogo compatível encontrado em {path}. Escolha a pasta com game_scarlett_master.exe ou o próprio .exe."
 }

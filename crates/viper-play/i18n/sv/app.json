@@ -429,5 +429,10 @@
     "other": "{count} sparningar från {from} ({path})"
   },
   "app.saves.conflict": "VIper behöll ”{kept}” ({keptTime}, {keptVersions} sparningar i den platsen) eftersom den är senare. {from} har ”{other}” ({otherTime}, {otherVersions} sparningar), som kanske har mer framsteg.",
-  "app.saves.useThat": "Använd den sparningen"
+  "app.saves.useThat": "Använd den sparningen",
+  "app.gameFinder.selectFolder": "Välj spelmapp",
+  "app.gameFinder.pastePlaceholder": "…eller klistra in sökvägen till spelmappen / .exe-filen",
+  "app.gameFinder.use": "Använd",
+  "app.gameFinder.finding": "Letar efter spelet…",
+  "app.gameFinder.dropHint": "Du kan också dra spelmappen eller .exe-filen till det här fönstret."
 }

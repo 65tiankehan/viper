@@ -429,5 +429,10 @@
     "other": "{count} saves from {from} ({path})"
   },
   "app.saves.conflict": "VIper kept “{kept}” ({keptTime}, {keptVersions} saves in that slot) because it is the later save. {from} has “{other}” ({otherTime}, {otherVersions} saves), which may have more progress.",
-  "app.saves.useThat": "Use that save"
+  "app.saves.useThat": "Use that save",
+  "app.gameFinder.selectFolder": "Select game folder",
+  "app.gameFinder.pastePlaceholder": "…or paste the game folder / .exe path",
+  "app.gameFinder.use": "Use",
+  "app.gameFinder.finding": "Looking for the game…",
+  "app.gameFinder.dropHint": "You can also drop the game folder or .exe onto this window."
 }

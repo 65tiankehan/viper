@@ -429,5 +429,10 @@
     "other": "{count} gemte spil fra {from} ({path})"
   },
   "app.saves.conflict": "VIper beholdt “{kept}” ({keptTime}, {keptVersions} gemninger i den plads), fordi det er det seneste. {from} har “{other}” ({otherTime}, {otherVersions} gemninger), som måske har mere fremskridt.",
-  "app.saves.useThat": "Brug det gemte spil"
+  "app.saves.useThat": "Brug det gemte spil",
+  "app.gameFinder.selectFolder": "Vælg spilmappe",
+  "app.gameFinder.pastePlaceholder": "…eller indsæt stien til spilmappen / .exe-filen",
+  "app.gameFinder.use": "Brug",
+  "app.gameFinder.finding": "Leder efter spillet…",
+  "app.gameFinder.dropHint": "Du kan også trække spilmappen eller .exe-filen ind i dette vindue."
 }

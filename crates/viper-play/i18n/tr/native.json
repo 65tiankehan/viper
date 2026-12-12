@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "VIper yüklendi · {count} mod · menü için F4",
     "other": "VIper yüklendi · {count} mod · menü için F4"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: oyun klasörünü seç",
+  "native.game.notFoundIn": "{path} içinde desteklenen bir oyun exe'si bulunamadı. game_scarlett_master.exe dosyasının olduğu klasörü veya .exe dosyasının kendisini seç."
 }

@@ -303,5 +303,7 @@
     "one": "VIper încărcat · moduri: {count} · F4 pentru meniu",
     "few": "VIper încărcat · moduri: {count} · F4 pentru meniu",
     "other": "VIper încărcat · moduri: {count} · F4 pentru meniu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: alege folderul jocului",
+  "native.game.notFoundIn": "Nu s-a găsit niciun exe al jocului compatibil în {path}. Alege folderul cu game_scarlett_master.exe sau chiar fișierul .exe."
 }

@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "VIper lastet · {count} mod · F4 for menyen",
     "other": "VIper lastet · {count} mods · F4 for menyen"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: velg spillmappen",
+  "native.game.notFoundIn": "Fant ingen støttet spill-exe i {path}. Velg mappen med game_scarlett_master.exe, eller selve .exe-filen."
 }

@@ -310,5 +310,7 @@
     "few": "VIper wczytany · mody: {count} · F4 – menu",
     "many": "VIper wczytany · mody: {count} · F4 – menu",
     "other": "VIper wczytany · mody: {count} · F4 – menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: wybierz folder gry",
+  "native.game.notFoundIn": "Nie znaleziono obsługiwanego pliku exe gry w {path}. Wybierz folder z game_scarlett_master.exe albo sam plik .exe."
 }

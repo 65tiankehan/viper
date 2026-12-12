@@ -108,6 +108,19 @@ fn build_launcher_webview(
             note_page_load(format!("load {what}: {url}"));
         })
         .with_ipc_handler(move |req| ipc(req.into_body()))
+        // The game's folder or exe dropped onto the window: find the game there. Every drop is
+        // taken (never let the page navigate to a dropped file).
+        .with_drag_drop_handler({
+            let parent = parent as isize;
+            move |event| {
+                if let wry::DragDropEvent::Drop { paths, .. } = event {
+                    if let Some(p) = paths.into_iter().next() {
+                        post_msg(parent as HWND, Msg::Dropped(p));
+                    }
+                }
+                true
+            }
+        })
         .build_as_child(&ParentHwnd(parent))
         .map_err(|e| format!("WebView2 could not start: {e}"))
 }
@@ -257,8 +270,13 @@ enum Msg {
     Choose(String, Sender<Choice>),
     /// Pause at `step` in yellow "waiting" state until the player picks the game .exe.
     NeedGame(usize, String, Sender<PathBuf>),
-    /// Native file picker returned a game .exe path.
-    GameExePicked(PathBuf),
+    /// The game exe, found from what the player picked, pasted or dropped (the exe, its folder,
+    /// or a file in it; see [`spawn_game_resolve`]).
+    GameExePicked(PathBuf, viper_patch::find::Resolved),
+    /// No usable game exe at what the player gave: (what they gave, why).
+    GameNotFound(PathBuf, String),
+    /// A file or folder dropped onto the launcher window.
+    Dropped(PathBuf),
     /// Detected game folder so Marketplace & Installed Mods can inspect `mods/`.
     GameDir(PathBuf),
     /// The other installed version the player can switch to (`None`: there is none).
@@ -727,6 +745,10 @@ struct UiState<'a> {
     /// The token, only while the developer asked to see it (to move it to another PC).
     dev_token_shown: Option<&'a str>,
     toast: Option<&'a str>,
+    /// Why the last path the player gave has no game exe (shown under the path field).
+    game_find_error: Option<&'a str>,
+    /// A path the player gave is being searched for the game.
+    game_finding: bool,
 }
 
 #[derive(Deserialize)]
@@ -765,6 +787,10 @@ enum IpcAction {
     BrowseVictory,
     PickFile { target: String },
     PickGameExe,
+    /// The folder picker, for the game's folder.
+    PickGameFolder,
+    /// A path the player pasted or typed: the game exe, its folder, or a file in it.
+    GamePath { path: String },
     Switch,
     OpenLog,
     Close,
@@ -926,6 +952,8 @@ struct Shared {
     dev_account: Option<serde_json::Value>,
     dev_token_shown: bool,
     toast: Option<String>,
+    game_find_error: Option<String>,
+    game_finding: bool,
     failed: bool,
     ready_since: Option<Instant>,
     /// The game's process, whose window closes this one.
@@ -1003,6 +1031,8 @@ impl Shared {
             dev_account: None,
             dev_token_shown: false,
             toast: None,
+            game_find_error: None,
+            game_finding: false,
             failed: false,
             ready_since: None,
             game_pid: 0,
@@ -2867,6 +2897,8 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         dev_account: s.dev_account.as_ref(),
         dev_token_shown: s.dev_token.as_deref().filter(|_| s.dev_token_shown),
         toast: s.toast.as_deref(),
+        game_find_error: s.game_find_error.as_deref(),
+        game_finding: s.game_finding,
     };
     serde_json::to_string(&ui_state)
         .ok()
@@ -3024,6 +3056,59 @@ fn spawn_file_picker(hwnd: HWND, target: String) {
             );
         }
     });
+}
+
+/// Finds the game exe from what the player picked, pasted or dropped (the exe, the game's folder,
+/// or any file or folder in it), off the window's thread, then tells the window.
+fn spawn_game_resolve(hwnd: HWND, input: PathBuf) {
+    let hwnd_raw = hwnd as isize;
+    {
+        let mut s = state();
+        s.game_finding = true;
+        s.game_find_error = None;
+    }
+    redraw_state();
+    std::thread::spawn(move || {
+        let skip: Vec<PathBuf> = [viper_patch::cli::program_dir().join("runtimes")].into();
+        println!("looking for the game from {}", input.display());
+        let m = match viper_patch::find::resolve_game(&input, &skip) {
+            Ok((exe, how)) => {
+                println!("  found {} ({how:?})", exe.display());
+                Msg::GameExePicked(exe, how)
+            }
+            Err(e) => {
+                println!("  not found: {e}");
+                Msg::GameNotFound(input, e)
+            }
+        };
+        post_msg(hwnd_raw as HWND, m);
+    });
+}
+
+/// The folder picker (the modern one, where a folder path can be pasted into the Folder box).
+fn pick_folder_dialog(title: &str) -> Option<PathBuf> {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    };
+    // SAFETY: COM calls on this (picker) thread, in a single-threaded apartment as the dialog wants.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let options = dialog.GetOptions().ok()?;
+        dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST).ok()?;
+        let _ = dialog.SetTitle(&HSTRING::from(title));
+        // No owner: a cross-thread owner window can deadlock the dialog's modal loop.
+        dialog.Show(None).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const _));
+        path.filter(|p| !p.is_empty()).map(PathBuf::from)
+    }
 }
 
 fn pick_native_file(title: &str, filter_double_null: &str, def_ext: &str) -> Option<PathBuf> {
@@ -3827,9 +3912,23 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                     &format!("{}\0*.exe\0\0", tr!("native.picker.gameExecutable")),
                     "exe",
                 ) {
-                    post_msg(hwnd_raw as HWND, Msg::GameExePicked(path));
+                    spawn_game_resolve(hwnd_raw as HWND, path);
                 }
             });
+        }
+        IpcAction::PickGameFolder => {
+            let hwnd_raw = hwnd as isize;
+            std::thread::spawn(move || {
+                if let Some(path) = pick_folder_dialog(&tr!("native.picker.selectGameFolder")) {
+                    spawn_game_resolve(hwnd_raw as HWND, path);
+                }
+            });
+        }
+        IpcAction::GamePath { path } => {
+            let path = viper_patch::find::clean_input(&path);
+            if !path.as_os_str().is_empty() {
+                spawn_game_resolve(hwnd, path);
+            }
         }
         IpcAction::Switch => switch_clicked(hwnd),
         IpcAction::OpenLog => {
@@ -4511,6 +4610,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 handle_ipc(hwnd, &body);
                 return 0;
             }
+            if let Msg::Dropped(path) = m {
+                // Only while the game is still to be found: a drop never replaces a game.
+                let wanted = {
+                    let s = state();
+                    s.waiting_for_game.is_some() || s.game_dir.is_none()
+                };
+                if wanted {
+                    spawn_game_resolve(hwnd, path);
+                }
+                return 0;
+            }
             if let Msg::FilePicked { target, path } = m {
                 WEBVIEW.with(|slot| {
                     if let Some(wv) = slot.borrow().as_ref() {
@@ -4577,38 +4687,51 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.status_text = text;
                     s.waiting_for_game = Some(reply);
                 }
-                Msg::GameExePicked(path) => {
+                Msg::GameNotFound(input, e) => {
+                    s.game_finding = false;
+                    let text = tr!("native.game.notFoundIn", path = input.display());
+                    s.game_find_error = Some(format!("{text}\n{e}"));
+                    s.toast = Some(text.clone());
+                    if s.waiting_for_game.is_some() {
+                        s.status_text = text;
+                    }
+                }
+                Msg::GameExePicked(path, how) => {
+                    s.game_finding = false;
+                    s.game_find_error = None;
+                    crate::install_funnel::send(
+                        "game_found",
+                        "",
+                        match how {
+                            viper_patch::find::Resolved::Exe => "picker",
+                            viper_patch::find::Resolved::Folder => "folder",
+                        },
+                    );
                     if let Some(tx) = s.waiting_for_game.take() {
                         let _ = tx.send(path);
                     } else {
-                        match viper_patch::find::validate_game(&path) {
-                            Ok(()) => {
-                                let abs = std::path::absolute(&path).unwrap_or(path);
-                                let dir = abs.parent().map(PathBuf::from).unwrap_or_default();
-                                if let Some(ref pdir) = s.program_dir {
-                                    let _ = viper_patch::update::set_saved_game_exe(pdir, &abs);
-                                }
-                                s.selected_game_exe = Some(abs.clone());
-                                s.mods_dir = Some(viper_patch::mods::dir(&mods_base()));
-                                s.game_dir = Some(dir.clone());
-                                s.installed_mods = scan_installed_mods(&mods_base(), &s.store_mods);
-                                refresh_saves_in_state(&mut s);
-                                for (j, (_, st)) in s.steps.iter_mut().enumerate() {
-                                    if j <= 1 && *st != State::Skipped {
-                                        *st = State::Done;
-                                    }
-                                }
-                                let file = abs.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                                s.status_text = tr!("native.game.ready", file = file);
-                                s.toast = Some(tr!("native.game.selected", file = file));
-                                if !s.store_loading {
-                                    s.store_loading = true;
-                                    spawn_store_refresh(hwnd, Some(mods_base()));
-                                }
+                        // Checked by the resolver already.
+                        let abs = std::path::absolute(&path).unwrap_or(path);
+                        let dir = abs.parent().map(PathBuf::from).unwrap_or_default();
+                        if let Some(ref pdir) = s.program_dir {
+                            let _ = viper_patch::update::set_saved_game_exe(pdir, &abs);
+                        }
+                        s.selected_game_exe = Some(abs.clone());
+                        s.mods_dir = Some(viper_patch::mods::dir(&mods_base()));
+                        s.game_dir = Some(dir.clone());
+                        s.installed_mods = scan_installed_mods(&mods_base(), &s.store_mods);
+                        refresh_saves_in_state(&mut s);
+                        for (j, (_, st)) in s.steps.iter_mut().enumerate() {
+                            if j <= 1 && *st != State::Skipped {
+                                *st = State::Done;
                             }
-                            Err(e) => {
-                                s.toast = Some(e);
-                            }
+                        }
+                        let file = abs.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        s.status_text = tr!("native.game.ready", file = file);
+                        s.toast = Some(tr!("native.game.selected", file = file));
+                        if !s.store_loading {
+                            s.store_loading = true;
+                            spawn_store_refresh(hwnd, Some(mods_base()));
                         }
                     }
                 }
@@ -4876,7 +4999,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     redraw_state();
                     return 0;
                 }
-                Msg::FilePicked { .. } | Msg::ModReply { .. } | Msg::Ipc(_) => unreachable!(),
+                Msg::FilePicked { .. } | Msg::ModReply { .. } | Msg::Ipc(_) | Msg::Dropped(_) => unreachable!(),
             }
             drop(s);
             redraw_state();
@@ -5029,6 +5152,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             if PAINT_FAILED.load(Ordering::Relaxed) {
                 unsafe { DestroyWindow(hwnd) };
             } else {
+                // Closed by the player: say where the launcher was (if no game was started), with
+                // the window already gone so closing feels immediate.
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+                crate::install_funnel::exiting();
                 std::process::exit(1);
             }
             0

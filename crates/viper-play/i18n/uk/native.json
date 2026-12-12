@@ -310,5 +310,7 @@
     "few": "VIper завантажено · модів: {count} · F4 — меню",
     "many": "VIper завантажено · модів: {count} · F4 — меню",
     "other": "VIper завантажено · модів: {count} · F4 — меню"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: виберіть теку гри",
+  "native.game.notFoundIn": "У {path} не знайдено підтримуваного exe гри. Виберіть теку з game_scarlett_master.exe або сам файл .exe."
 }

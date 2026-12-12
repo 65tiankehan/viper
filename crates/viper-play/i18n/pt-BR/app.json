@@ -429,5 +429,10 @@
     "other": "{count} saves de {from} ({path})"
   },
   "app.saves.conflict": "O VIper manteve “{kept}” ({keptTime}, {keptVersions} saves nesse slot) por ser o save mais recente. {from} tem “{other}” ({otherTime}, {otherVersions} saves), que pode ter mais progresso.",
-  "app.saves.useThat": "Usar esse save"
+  "app.saves.useThat": "Usar esse save",
+  "app.gameFinder.selectFolder": "Selecionar pasta do jogo",
+  "app.gameFinder.pastePlaceholder": "…ou cole o caminho da pasta do jogo / do .exe",
+  "app.gameFinder.use": "Usar",
+  "app.gameFinder.finding": "Procurando o jogo…",
+  "app.gameFinder.dropHint": "Você também pode arrastar a pasta do jogo ou o .exe para esta janela."
 }

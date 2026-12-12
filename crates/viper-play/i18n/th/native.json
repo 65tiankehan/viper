@@ -289,5 +289,7 @@
   "native.runtimes.added": "เพิ่ม {runtime} แล้ว: VIper จะโหลดเข้าไปตั้งแต่การเริ่มครั้งถัดไป",
   "native.notice.loaded": {
     "other": "โหลด VIper แล้ว · ม็อด {count} รายการ · F4 เปิดเมนู"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: เลือกโฟลเดอร์เกม",
+  "native.game.notFoundIn": "ไม่พบไฟล์ exe ของเกมที่รองรับใน {path} เลือกโฟลเดอร์ที่มี game_scarlett_master.exe หรือเลือกไฟล์ .exe โดยตรง"
 }

@@ -437,5 +437,10 @@
     "other": "Uložené hry z {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper ponechal „{kept}“ ({keptTime}, uložení v tomto slotu: {keptVersions}), protože je to pozdější uložení. {from} má „{other}“ ({otherTime}, uložení: {otherVersions}), které může mít větší postup.",
-  "app.saves.useThat": "Použít toto uložení"
+  "app.saves.useThat": "Použít toto uložení",
+  "app.gameFinder.selectFolder": "Vybrat složku hry",
+  "app.gameFinder.pastePlaceholder": "…nebo vložte cestu ke složce hry / souboru .exe",
+  "app.gameFinder.use": "Použít",
+  "app.gameFinder.finding": "Hledám hru…",
+  "app.gameFinder.dropHint": "Složku hry nebo soubor .exe můžete také přetáhnout do tohoto okna."
 }

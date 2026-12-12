@@ -437,5 +437,10 @@
     "other": "Salvări din {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper a păstrat „{kept}” ({keptTime}, salvări în acel slot: {keptVersions}) pentru că este salvarea mai recentă. {from} are „{other}” ({otherTime}, salvări: {otherVersions}), care poate avea mai mult progres.",
-  "app.saves.useThat": "Folosește acea salvare"
+  "app.saves.useThat": "Folosește acea salvare",
+  "app.gameFinder.selectFolder": "Alege folderul jocului",
+  "app.gameFinder.pastePlaceholder": "…sau lipește calea folderului jocului / a fișierului .exe",
+  "app.gameFinder.use": "Folosește",
+  "app.gameFinder.finding": "Se caută jocul…",
+  "app.gameFinder.dropHint": "Poți și să tragi folderul jocului sau fișierul .exe peste această fereastră."
 }

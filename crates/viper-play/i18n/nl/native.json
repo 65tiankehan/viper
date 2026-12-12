@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "VIper geladen · {count} mod · F4 voor het menu",
     "other": "VIper geladen · {count} mods · F4 voor het menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: selecteer de gamemap",
+  "native.game.notFoundIn": "Geen ondersteunde game-exe gevonden in {path}. Kies de map met game_scarlett_master.exe, of de .exe zelf."
 }

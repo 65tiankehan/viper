@@ -421,5 +421,10 @@
     "other": "{count} bản lưu từ {from} ({path})"
   },
   "app.saves.conflict": "VIper giữ “{kept}” ({keptTime}, {keptVersions} lần lưu trong ô đó) vì đó là bản lưu mới hơn. {from} có “{other}” ({otherTime}, {otherVersions} lần lưu), có thể tiến độ xa hơn.",
-  "app.saves.useThat": "Dùng bản lưu đó"
+  "app.saves.useThat": "Dùng bản lưu đó",
+  "app.gameFinder.selectFolder": "Chọn thư mục game",
+  "app.gameFinder.pastePlaceholder": "…hoặc dán đường dẫn thư mục game / tệp .exe",
+  "app.gameFinder.use": "Dùng",
+  "app.gameFinder.finding": "Đang tìm game…",
+  "app.gameFinder.dropHint": "Bạn cũng có thể kéo thư mục game hoặc tệp .exe vào cửa sổ này."
 }

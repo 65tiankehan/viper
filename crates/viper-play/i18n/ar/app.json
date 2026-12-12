@@ -461,5 +461,10 @@
     "other": "ملفات حفظ من {from} ({path}): {count}"
   },
   "app.saves.conflict": "أبقى VIper على «{kept}» ({keptTime}، {keptVersions} حفظ في تلك الخانة) لأنه الحفظ الأحدث. في {from} يوجد «{other}» ({otherTime}، {otherVersions} حفظ)، وقد يحمل تقدمًا أكبر.",
-  "app.saves.useThat": "استخدم ذلك الحفظ"
+  "app.saves.useThat": "استخدم ذلك الحفظ",
+  "app.gameFinder.selectFolder": "اختر مجلد اللعبة",
+  "app.gameFinder.pastePlaceholder": "…أو الصق مسار مجلد اللعبة / ملف ‎.exe",
+  "app.gameFinder.use": "استخدام",
+  "app.gameFinder.finding": "جارٍ البحث عن اللعبة…",
+  "app.gameFinder.dropHint": "يمكنك أيضًا سحب مجلد اللعبة أو ملف ‎.exe وإفلاته على هذه النافذة."
 }

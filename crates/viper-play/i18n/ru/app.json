@@ -445,5 +445,10 @@
     "other": "Сохранений из {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper оставил «{kept}» ({keptTime}, сохранений в этом слоте: {keptVersions}), потому что это более позднее сохранение. В {from} есть «{other}» ({otherTime}, сохранений: {otherVersions}) — возможно, с большим прогрессом.",
-  "app.saves.useThat": "Взять это сохранение"
+  "app.saves.useThat": "Взять это сохранение",
+  "app.gameFinder.selectFolder": "Выбрать папку игры",
+  "app.gameFinder.pastePlaceholder": "…или вставьте путь к папке игры / файлу .exe",
+  "app.gameFinder.use": "Применить",
+  "app.gameFinder.finding": "Ищем игру…",
+  "app.gameFinder.dropHint": "Папку игры или файл .exe можно также перетащить в это окно."
 }

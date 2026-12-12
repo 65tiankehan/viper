@@ -421,5 +421,10 @@
     "other": "{from}({path})에서 세이브 {count}개"
   },
   "app.saves.conflict": "VIper는 더 나중 세이브인 “{kept}”({keptTime}, 이 슬롯 세이브 {keptVersions}회)를 남겼습니다. {from}에 “{other}”({otherTime}, 세이브 {otherVersions}회)가 있으며 진행이 더 많을 수 있습니다.",
-  "app.saves.useThat": "그 세이브 사용"
+  "app.saves.useThat": "그 세이브 사용",
+  "app.gameFinder.selectFolder": "게임 폴더 선택",
+  "app.gameFinder.pastePlaceholder": "…또는 게임 폴더 / .exe 경로 붙여넣기",
+  "app.gameFinder.use": "사용",
+  "app.gameFinder.finding": "게임을 찾는 중…",
+  "app.gameFinder.dropHint": "게임 폴더나 .exe를 이 창에 끌어다 놓아도 됩니다."
 }

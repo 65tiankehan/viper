@@ -289,5 +289,7 @@
   "native.runtimes.added": "Đã thêm {runtime}: VIper sẽ được nạp vào từ lần khởi động tới.",
   "native.notice.loaded": {
     "other": "Đã tải VIper · {count} mod · F4 để mở menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: chọn thư mục game",
+  "native.game.notFoundIn": "Không tìm thấy exe game được hỗ trợ trong {path}. Hãy chọn thư mục có game_scarlett_master.exe, hoặc chính tệp .exe."
 }

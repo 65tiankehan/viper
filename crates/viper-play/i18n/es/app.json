@@ -429,5 +429,10 @@
     "other": "{count} partidas de {from} ({path})"
   },
   "app.saves.conflict": "VIper conservó «{kept}» ({keptTime}, {keptVersions} guardados en esa ranura) porque es la partida más reciente. {from} tiene «{other}» ({otherTime}, {otherVersions} guardados), que puede tener más progreso.",
-  "app.saves.useThat": "Usar esa partida"
+  "app.saves.useThat": "Usar esa partida",
+  "app.gameFinder.selectFolder": "Seleccionar carpeta del juego",
+  "app.gameFinder.pastePlaceholder": "…o pega la ruta de la carpeta del juego / del .exe",
+  "app.gameFinder.use": "Usar",
+  "app.gameFinder.finding": "Buscando el juego…",
+  "app.gameFinder.dropHint": "También puedes arrastrar la carpeta del juego o el .exe a esta ventana."
 }

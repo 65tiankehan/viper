@@ -303,5 +303,7 @@
     "one": "VIper načten · módy: {count} · F4 pro menu",
     "few": "VIper načten · módy: {count} · F4 pro menu",
     "other": "VIper načten · módy: {count} · F4 pro menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: vyberte složku hry",
+  "native.game.notFoundIn": "V {path} nebyl nalezen podporovaný exe hry. Vyberte složku s game_scarlett_master.exe, nebo přímo soubor .exe."
 }

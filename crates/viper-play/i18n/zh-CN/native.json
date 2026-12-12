@@ -289,5 +289,7 @@
   "native.runtimes.added": "已添加 {runtime}：从下次启动起 VIper 会加载到其中。",
   "native.notice.loaded": {
     "other": "VIper 已加载 · {count} 个模组 · 按 F4 打开菜单"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper：选择游戏文件夹",
+  "native.game.notFoundIn": "在 {path} 中没有找到受支持的游戏 exe。请选择包含 game_scarlett_master.exe 的文件夹，或直接选择该 .exe。"
 }

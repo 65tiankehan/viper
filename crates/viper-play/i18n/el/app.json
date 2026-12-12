@@ -429,5 +429,10 @@
     "other": "{count} αποθηκεύσεις από {from} ({path})"
   },
   "app.saves.conflict": "Το VIper κράτησε το «{kept}» ({keptTime}, {keptVersions} αποθηκεύσεις σε αυτή τη θέση) επειδή είναι το πιο πρόσφατο. Το {from} έχει το «{other}» ({otherTime}, {otherVersions} αποθηκεύσεις), που ίσως έχει περισσότερη πρόοδο.",
-  "app.saves.useThat": "Χρήση αυτής της αποθήκευσης"
+  "app.saves.useThat": "Χρήση αυτής της αποθήκευσης",
+  "app.gameFinder.selectFolder": "Επιλογή φακέλου παιχνιδιού",
+  "app.gameFinder.pastePlaceholder": "…ή επικόλληση διαδρομής φακέλου παιχνιδιού / αρχείου .exe",
+  "app.gameFinder.use": "Χρήση",
+  "app.gameFinder.finding": "Αναζήτηση του παιχνιδιού…",
+  "app.gameFinder.dropHint": "Μπορείτε επίσης να σύρετε τον φάκελο του παιχνιδιού ή το .exe σε αυτό το παράθυρο."
 }

@@ -289,5 +289,7 @@
   "native.runtimes.added": "{runtime} を追加しました：次回の起動から VIper が読み込まれます。",
   "native.notice.loaded": {
     "other": "VIper 読み込み完了 · MOD {count} 個 · F4 でメニュー"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: ゲームフォルダーを選択",
+  "native.game.notFoundIn": "{path} に対応するゲームの exe が見つかりません。game_scarlett_master.exe があるフォルダー、または .exe そのものを選んでください。"
 }

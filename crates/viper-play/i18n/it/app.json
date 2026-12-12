@@ -429,5 +429,10 @@
     "other": "{count} salvataggi da {from} ({path})"
   },
   "app.saves.conflict": "VIper ha tenuto «{kept}» ({keptTime}, {keptVersions} salvataggi in quello slot) perché è il più recente. {from} ha «{other}» ({otherTime}, {otherVersions} salvataggi), che potrebbe avere più progressi.",
-  "app.saves.useThat": "Usa quel salvataggio"
+  "app.saves.useThat": "Usa quel salvataggio",
+  "app.gameFinder.selectFolder": "Seleziona la cartella del gioco",
+  "app.gameFinder.pastePlaceholder": "…oppure incolla il percorso della cartella del gioco / del .exe",
+  "app.gameFinder.use": "Usa",
+  "app.gameFinder.finding": "Ricerca del gioco…",
+  "app.gameFinder.dropHint": "Puoi anche trascinare la cartella del gioco o il .exe su questa finestra."
 }

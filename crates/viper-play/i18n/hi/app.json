@@ -429,5 +429,10 @@
     "other": "{from} ({path}) से सेव: {count}"
   },
   "app.saves.conflict": "VIper ने “{kept}” रखा ({keptTime}, उस स्लॉट में {keptVersions} सेव) क्योंकि वह बाद का सेव है। {from} में “{other}” है ({otherTime}, {otherVersions} सेव), जिसमें शायद ज़्यादा प्रगति हो।",
-  "app.saves.useThat": "वह सेव इस्तेमाल करें"
+  "app.saves.useThat": "वह सेव इस्तेमाल करें",
+  "app.gameFinder.selectFolder": "गेम फ़ोल्डर चुनें",
+  "app.gameFinder.pastePlaceholder": "…या गेम फ़ोल्डर / .exe का पाथ पेस्ट करें",
+  "app.gameFinder.use": "उपयोग करें",
+  "app.gameFinder.finding": "गेम खोजा जा रहा है…",
+  "app.gameFinder.dropHint": "आप गेम फ़ोल्डर या .exe को इस विंडो पर ड्रॉप भी कर सकते हैं।"
 }

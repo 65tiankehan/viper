@@ -4277,3 +4277,41 @@ button {
   color: var(--muted, rgba(255, 255, 255, 0.6));
   font-variant-numeric: tabular-nums;
 }
+
+/* Picking the game: exe picker, folder picker, pasted path */
+.game-finder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 460px;
+}
+
+.game-finder.compact {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.game-finder-path {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.game-finder-path .modal-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-finder-path .btn-secondary {
+  flex: none;
+}
+
+.game-finder-error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--red);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

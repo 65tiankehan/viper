@@ -57,6 +57,15 @@ pub fn set_progress_sink(sink: Option<Arc<ProgressSink>>) {
     *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = sink;
 }
 
+/// The big download in progress, whoever listens: (bytes so far, size or 0 when unknown).
+static CURRENT: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+
+/// How far the big download in progress got (bytes so far, size or 0 when unknown); `None` when
+/// none runs. The install funnel reports it when the launcher is closed during a download.
+pub fn progress() -> Option<(u64, u64)> {
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn progress_sink() -> Option<Arc<ProgressSink>> {
     PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -171,8 +180,11 @@ fn read_reporting(r: &mut impl std::io::Read, out: &mut Vec<u8>, expected: Optio
             Ok(n) => {
                 out.extend_from_slice(&buf[..n]);
                 let got = out.len() as u64;
+                let big = got > PROGRESS_MIN || expected.is_some_and(|e| e > PROGRESS_MIN);
+                if big {
+                    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some((got, expected.unwrap_or(0)));
+                }
                 if let Some(s) = &sink {
-                    let big = got > PROGRESS_MIN || expected.is_some_and(|e| e > PROGRESS_MIN);
                     if big && (!reported || last.elapsed() >= Duration::from_millis(200)) {
                         s(Some((got, expected)));
                         reported = true;
@@ -184,6 +196,7 @@ fn read_reporting(r: &mut impl std::io::Read, out: &mut Vec<u8>, expected: Optio
             Err(e) => break Err(e),
         }
     };
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if reported {
         if let Some(s) = &sink {
             s(None);

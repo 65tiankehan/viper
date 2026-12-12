@@ -437,5 +437,10 @@
     "other": "שמירות מ-{from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper השאיר את „{kept}” ({keptTime}, {keptVersions} שמירות במשבצת) כי זו השמירה המאוחרת. ב-{from} יש „{other}” ({otherTime}, {otherVersions} שמירות), שאולי מתקדמת יותר.",
-  "app.saves.useThat": "השתמש בשמירה הזו"
+  "app.saves.useThat": "השתמש בשמירה הזו",
+  "app.gameFinder.selectFolder": "בחירת תיקיית המשחק",
+  "app.gameFinder.pastePlaceholder": "…או הדבק את נתיב תיקיית המשחק / קובץ ה-‎.exe",
+  "app.gameFinder.use": "שימוש",
+  "app.gameFinder.finding": "מחפש את המשחק…",
+  "app.gameFinder.dropHint": "אפשר גם לגרור את תיקיית המשחק או את קובץ ה-‎.exe אל החלון הזה."
 }

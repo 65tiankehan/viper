@@ -429,5 +429,10 @@
     "other": "{count} mentés innen: {from} ({path})"
   },
   "app.saves.conflict": "A VIper a(z) „{kept}” mentést tartotta meg ({keptTime}, {keptVersions} mentés abban a helyben), mert az a későbbi. A(z) {from} helyen van „{other}” ({otherTime}, {otherVersions} mentés), amely több előrehaladást tartalmazhat.",
-  "app.saves.useThat": "Ezt a mentést kérem"
+  "app.saves.useThat": "Ezt a mentést kérem",
+  "app.gameFinder.selectFolder": "Játékmappa kiválasztása",
+  "app.gameFinder.pastePlaceholder": "…vagy illeszd be a játékmappa / .exe elérési útját",
+  "app.gameFinder.use": "Használat",
+  "app.gameFinder.finding": "A játék keresése…",
+  "app.gameFinder.dropHint": "A játékmappát vagy az .exe fájlt erre az ablakra is ráhúzhatod."
 }

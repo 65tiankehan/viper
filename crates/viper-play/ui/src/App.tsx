@@ -3,6 +3,7 @@ import viperLogo from "./assets/viper-logo.jpg";
 import { DownloadIcon, MyMods, type DevAccount } from "./MyMods";
 import { KeyBindings, isDefaultTrainer, parseKeysSection } from "./KeyBindings";
 import { Changelog } from "./Changelog";
+import { GameFinder } from "./GameFinder";
 import { GAME_LANGUAGES, LANGUAGES, byCode, gameLanguageFor, getLanguage, resolveLanguage, setLanguage, t, tn, tx } from "./i18n";
 
 export type StepState = "todo" | "now" | "waiting" | "done" | "skipped" | "failed";
@@ -302,6 +303,10 @@ export interface LauncherState {
   detectedSaves?: DetectedSaveSource[];
   switchOffer: SwitchOffer | null;
   gameDir: string | null;
+  /** Why the last path the player gave has no game exe. */
+  gameFindError?: string | null;
+  /** A path the player gave is being searched for the game. */
+  gameFinding?: boolean;
   storeMods: StoreModItem[];
   storeLoading: boolean;
   storeError: string | null;
@@ -3682,24 +3687,12 @@ export default function App() {
                     </button>
                   </div>
                 ) : state.waitingForGame && !state.attachedPid ? (
-                  <div className="cta-row">
-                    <button
-                      type="button"
-                      className="btn-choose-exe"
-                      onClick={handlePickGameExe}
-                    >
-                      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
-                        <path
-                          d="M4 2.5H9.5L12.5 5.5V13.5H4V2.5ZM9.2 2.5V5.8H12.5"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span>{t("app.play.chooseExe")}</span>
-                    </button>
-                  </div>
+                  <GameFinder
+                    isNative={isNative}
+                    finding={state.gameFinding}
+                    error={state.gameFindError}
+                    onPickExe={handlePickGameExe}
+                  />
                 ) : state.choosing && state.updateAvailable ? (
                   <div className="cta-stack">
                     <button
@@ -3763,6 +3756,7 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
+                  <div className="cta-stack">
                   <div className="cta-row">
                     <button
                       type="button"
@@ -3810,6 +3804,16 @@ export default function App() {
                         </button>
                       </>
                     )}
+                  </div>
+                  {state.choosing && !state.gameDir && !state.attachedPid && (
+                    <GameFinder
+                      compact
+                      isNative={isNative}
+                      finding={state.gameFinding}
+                      error={state.gameFindError}
+                      onPickExe={handlePickGameExe}
+                    />
+                  )}
                   </div>
                 )}
               </div>

@@ -296,5 +296,7 @@
   "native.notice.loaded": {
     "one": "VIper ladattu · {count} modi · F4 avaa valikon",
     "other": "VIper ladattu · {count} modia · F4 avaa valikon"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: valitse pelikansio",
+  "native.game.notFoundIn": "Kohteesta {path} ei löytynyt tuettua pelin exe-tiedostoa. Valitse kansio, jossa on game_scarlett_master.exe, tai itse .exe-tiedosto."
 }

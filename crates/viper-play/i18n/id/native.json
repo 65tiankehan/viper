@@ -289,5 +289,7 @@
   "native.runtimes.added": "{runtime} ditambahkan: VIper dimuat ke dalamnya mulai saat dijalankan berikutnya.",
   "native.notice.loaded": {
     "other": "VIper dimuat · {count} mod · F4 untuk menu"
-  }
+  },
+  "native.picker.selectGameFolder": "VIper: pilih folder game",
+  "native.game.notFoundIn": "Tidak ada exe game yang didukung di {path}. Pilih folder yang berisi game_scarlett_master.exe, atau file .exe-nya langsung."
 }

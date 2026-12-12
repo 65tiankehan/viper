@@ -34,8 +34,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
 ] }
-# DXGI (COM), to name the graphics adapters before the game starts.
-windows = { version = "0.62", features = ["Win32_Graphics_Dxgi"] }
+# DXGI (COM), to name the graphics adapters before the game starts; the folder picker (IFileOpenDialog).
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 # Embedded React launcher UI hosted in Windows' built-in WebView2 (falls back to native Win32 if absent).
 wry = "0.51"
 raw-window-handle = "0.6"

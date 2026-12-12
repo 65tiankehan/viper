@@ -421,5 +421,10 @@
     "other": "{count} simpanan dari {from} ({path})"
   },
   "app.saves.conflict": "VIper menyimpan “{kept}” ({keptTime}, {keptVersions} simpanan di slot itu) karena itu simpanan yang lebih baru. {from} punya “{other}” ({otherTime}, {otherVersions} simpanan), yang mungkin punya progres lebih jauh.",
-  "app.saves.useThat": "Pakai simpanan itu"
+  "app.saves.useThat": "Pakai simpanan itu",
+  "app.gameFinder.selectFolder": "Pilih folder game",
+  "app.gameFinder.pastePlaceholder": "…atau tempel jalur folder game / .exe",
+  "app.gameFinder.use": "Gunakan",
+  "app.gameFinder.finding": "Mencari game…",
+  "app.gameFinder.dropHint": "Kamu juga bisa menyeret folder game atau .exe ke jendela ini."
 }

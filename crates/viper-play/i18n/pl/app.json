@@ -445,5 +445,10 @@
     "other": "Zapisy z {from} ({path}): {count}"
   },
   "app.saves.conflict": "VIper zachował „{kept}” ({keptTime}, zapisy w tym slocie: {keptVersions}), bo to późniejszy zapis. {from} ma „{other}” ({otherTime}, zapisy: {otherVersions}), który może mieć większy postęp.",
-  "app.saves.useThat": "Użyj tego zapisu"
+  "app.saves.useThat": "Użyj tego zapisu",
+  "app.gameFinder.selectFolder": "Wybierz folder gry",
+  "app.gameFinder.pastePlaceholder": "…lub wklej ścieżkę folderu gry / pliku .exe",
+  "app.gameFinder.use": "Użyj",
+  "app.gameFinder.finding": "Szukam gry…",
+  "app.gameFinder.dropHint": "Możesz też przeciągnąć folder gry lub plik .exe na to okno."
 }
