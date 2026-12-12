@@ -76,13 +76,13 @@
   "native.launch.found": "{path} मिला",
   "native.launch.gameExeNotFound": "इस फ़ोल्डर में गेम की exe फ़ाइल नहीं मिली। आगे बढ़ने के लिए गेम की .exe फ़ाइल चुनें।",
   "native.launch.leilaEngineMissing": "Leila का इंजन अभी अनपैक नहीं हुआ ({path}): Leila का लॉन्चर एक बार खोलें, Play दबाएँ, फिर VIper से गेम दोबारा शुरू करें।",
-  "native.launch.linkingMods": "आपके मॉड फ़ोल्डर के मॉड गेम की एक कॉपी में लिंक किए जा रहे हैं...\nआपकी मूल फ़ाइल नहीं बदलती।",
+  "native.launch.linkingMods": "VIper को आपके रनटाइम में डाला जा रहा है और मॉड जाँचे जा रहे हैं...\nआपकी गेम फ़ाइलें नहीं बदलतीं।",
   "native.launch.lookingForUpdate": "VIper का नया वर्ज़न खोजा जा रहा है...",
   "native.launch.lostGameProcess": "गेम प्रोसेस से संपर्क टूट गया: {error}",
   "native.launch.noGameWindow": "गेम ने अभी तक कोई विंडो नहीं दिखाई है ({seconds} से.)। {runtime} अभी भी चल रहा है, और VIper इंतज़ार कर रहा है। उसकी रिपोर्ट launcher.log में है।",
   "native.launch.moreThanOneGame": "एक से ज़्यादा गेम फ़ाइल दी गई।",
   "native.launch.noGameChosen": "कोई गेम exe नहीं चुना गया",
-  "native.launch.patchingRuntime": "मॉडेड गेम exe की अनुमति के लिए runtime पैच हो रहा है...",
+  "native.launch.patchingRuntime": "एमुलेटर जाँचा जा रहा है...",
   "native.launch.pressPlayChooseExe": "तैयार होने पर खेलें दबाएँ — आपसे गेम की .exe चुनने को कहा जाएगा।",
   "native.launch.ready": "तैयार: {file}",
   "native.launch.runtimeNeedsPath": "--runtime को victory.exe का पाथ चाहिए",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "अपडेट जाँचे जा रहे हैं",
   "native.step.downloadEmulator": "डिफ़ॉल्ट एमुलेटर डाउनलोड हो रहा है",
   "native.step.findGame": "आपका गेम खोजा जा रहा है",
-  "native.step.patchVictory": "मॉडेड गेम exe की अनुमति के लिए VIctory पैच हो रहा है",
+  "native.step.patchVictory": "एमुलेटर जाँचा जा रहा है",
   "native.step.startGame": "गेम शुरू हो रहा है",
   "native.store.allUpToDate": "सभी मॉड अप टू डेट हैं",
   "native.store.badCatalog": "मार्केटप्लेस कैटलॉग: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "इस रनटाइम के लिए VIper चालू है।",
   "native.runtimes.off": "इस रनटाइम के लिए VIper बंद है।",
   "native.runtimes.findTitle": "अपने रनटाइम का प्रोग्राम (.exe) खोजें",
-  "native.runtimes.added": "{runtime} जोड़ा गया: अगली शुरुआत से VIper इसमें लोड होगा।"
+  "native.runtimes.added": "{runtime} जोड़ा गया: अगली शुरुआत से VIper इसमें लोड होगा।",
+  "native.notice.loaded": {
+    "one": "VIper लोड हुआ · मॉड: {count} · मेनू के लिए F4",
+    "other": "VIper लोड हुआ · मॉड: {count} · मेनू के लिए F4"
+  }
 }

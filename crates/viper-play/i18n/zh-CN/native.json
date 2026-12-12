@@ -76,13 +76,13 @@
   "native.launch.found": "已找到 {path}",
   "native.launch.gameExeNotFound": "此文件夹中未找到游戏可执行文件。请选择你的游戏 .exe 文件以继续。",
   "native.launch.leilaEngineMissing": "Leila 的引擎尚未解包（{path}）：请先打开一次 Leila 的启动器并点击“开始”，然后再从 VIper 启动游戏。",
-  "native.launch.linkingMods": "正在将模组文件夹中的模组链接到游戏副本中...\n你的原始文件不会被改动。",
+  "native.launch.linkingMods": "正在把 VIper 放入你的运行时并检查模组...\n游戏文件不会被修改。",
   "native.launch.lookingForUpdate": "正在查找 VIper 新版本...",
   "native.launch.lostGameProcess": "丢失了游戏进程：{error}",
   "native.launch.noGameWindow": "游戏尚未显示窗口（{seconds} 秒）。{runtime} 仍在运行，VIper 会继续等待。它的报告在 launcher.log 中。",
   "native.launch.moreThanOneGame": "提供了不止一个游戏文件。",
   "native.launch.noGameChosen": "未选择游戏可执行文件",
-  "native.launch.patchingRuntime": "正在修补运行时以允许使用已修改的游戏 exe...",
+  "native.launch.patchingRuntime": "正在检查模拟器...",
   "native.launch.pressPlayChooseExe": "准备好后点击“开始游戏” — 届时会要求你选择游戏 .exe。",
   "native.launch.ready": "就绪：{file}",
   "native.launch.runtimeNeedsPath": "--runtime 需要 victory.exe 的路径",
@@ -215,7 +215,7 @@
   "native.step.checkUpdates": "正在检查更新",
   "native.step.downloadEmulator": "正在下载默认模拟器",
   "native.step.findGame": "正在查找你的游戏",
-  "native.step.patchVictory": "正在修补 VIctory 以允许使用已修改的游戏 exe",
+  "native.step.patchVictory": "正在检查模拟器",
   "native.step.startGame": "正在启动游戏",
   "native.store.allUpToDate": "所有模组均为最新版本",
   "native.store.badCatalog": "模组市场目录：{error}",
@@ -286,5 +286,8 @@
   "native.runtimes.on": "此运行环境已开启 VIper。",
   "native.runtimes.off": "此运行环境已关闭 VIper。",
   "native.runtimes.findTitle": "找到你的运行环境程序（.exe）",
-  "native.runtimes.added": "已添加 {runtime}：从下次启动起 VIper 会加载到其中。"
+  "native.runtimes.added": "已添加 {runtime}：从下次启动起 VIper 会加载到其中。",
+  "native.notice.loaded": {
+    "other": "VIper 已加载 · {count} 个模组 · 按 F4 打开菜单"
+  }
 }

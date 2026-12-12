@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktiva moddar: {count}. De laddas in i din egen körmiljö; dina spelfiler lämnas orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer.",
     "other": "Aktiva moddar: {count}. De laddas in i din egen körmiljö; dina spelfiler lämnas orörda. Tryck {keys} eller {altKey} i spelet för VIper Trainer."
-  }
+  },
+  "app.attach.held": "Spelet väntar på dig: tryck på Spela när du är redo.",
+  "app.attach.running": "Spelet körs. Spela tar fram det.",
+  "app.runtimes.saves": "Sparningar: {path} (VIpers mapp för sparningar, delad av alla runtimes)",
+  "app.runtimes.savesYourVar": "Sparningar: {path} (din {variable})",
+  "app.runtimes.savesOwn": "Har egna sparningar: {path}. VIper kopierar dem till sin mapp.",
+  "app.runtimes.savesOwnLauncher": "Har egna sparningar i sin launchers mapp.",
+  "app.runtimes.savesAlso": "Startad via launch.ps1 har den egna sparningar i {path}; VIper kopierar dem.",
+  "app.saves.importedAt": "Senaste import till VIpers mapp för sparningar: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} sparning från {from} ({path})",
+    "other": "{count} sparningar från {from} ({path})"
+  },
+  "app.saves.conflict": "VIper behöll ”{kept}” ({keptTime}, {keptVersions} sparningar i den platsen) eftersom den är senare. {from} har ”{other}” ({otherTime}, {otherVersions} sparningar), som kanske har mer framsteg.",
+  "app.saves.useThat": "Använd den sparningen"
 }

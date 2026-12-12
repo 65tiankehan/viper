@@ -76,13 +76,13 @@
   "native.launch.found": "Hittade {path}",
   "native.launch.gameExeNotFound": "Spelets körbara fil hittades inte i den här mappen. Välj spelets .exe-fil för att fortsätta.",
   "native.launch.leilaEngineMissing": "Leilas motor är inte uppackad än ({path}): öppna Leilas startprogram en gång, tryck Spela och starta sedan spelet från VIper igen.",
-  "native.launch.linkingMods": "Länkar moddarna i din moddmapp till en kopia av spelet...\nDin originalfil ändras inte.",
+  "native.launch.linkingMods": "VIper läggs in i din runtime och dina moddar kontrolleras...\nDina spelfiler ändras inte.",
   "native.launch.lookingForUpdate": "Söker efter en nyare VIper...",
   "native.launch.lostGameProcess": "tappade spelets process: {error}",
   "native.launch.noGameWindow": "Spelet har inte visat något fönster än ({seconds} s). {runtime} körs fortfarande och VIper fortsätter att vänta. Det den rapporterar finns i launcher.log.",
   "native.launch.moreThanOneGame": "Mer än en spelfil angavs.",
   "native.launch.noGameChosen": "ingen spelfil vald",
-  "native.launch.patchingRuntime": "Patchar körmiljön för att tillåta moddad spelfil...",
+  "native.launch.patchingRuntime": "Kontrollerar emulatorn...",
   "native.launch.pressPlayChooseExe": "Tryck Spela när du är redo – du får välja spelets .exe-fil.",
   "native.launch.ready": "Redo: {file}",
   "native.launch.runtimeNeedsPath": "--runtime behöver sökvägen till en victory.exe",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Söker efter uppdateringar",
   "native.step.downloadEmulator": "Laddar ner standardemulatorn",
   "native.step.findGame": "Letar efter ditt spel",
-  "native.step.patchVictory": "Patchar VIctory för att tillåta moddad spelfil",
+  "native.step.patchVictory": "Kontrollerar emulatorn",
   "native.step.startGame": "Startar spelet",
   "native.store.allUpToDate": "Alla moddar är uppdaterade",
   "native.store.badCatalog": "marknadskatalog: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper är på för den här körmiljön.",
   "native.runtimes.off": "VIper är av för den här körmiljön.",
   "native.runtimes.findTitle": "Hitta programmet för din körmiljö (.exe)",
-  "native.runtimes.added": "{runtime} tillagd: VIper laddas in i den från nästa start."
+  "native.runtimes.added": "{runtime} tillagd: VIper laddas in i den från nästa start.",
+  "native.notice.loaded": {
+    "one": "VIper laddat · {count} mod · F4 för menyn",
+    "other": "VIper laddat · {count} moddar · F4 för menyn"
+  }
 }

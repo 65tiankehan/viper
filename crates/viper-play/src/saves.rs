@@ -1,8 +1,11 @@
-//! Unified save folder discovery, auto-seeding, and safe backup-before-import across runtimes.
+//! Unified save folder discovery, import, and safe backup-before-import across runtimes.
 //!
-//! By default VIper unifies saves across Darner, LARP, LARP (AMD), VIctory-NVIDIA, ReVIctory,
-//! FoxHound, and custom runtimes into `%LOCALAPPDATA%\victory\data` (via `VICTORY_DATA_DIR`,
-//! `DARNER_DATA_DIR`, and `LARP_DATA_DIR`), so switching runtimes never hides a player's saves.
+//! Every runtime keeps the game's saves in VIper's folder, `%LOCALAPPDATA%\VIper\data`, however
+//! the game is started: the install pass puts it into `VICTORY_DATA_DIR`, `DARNER_DATA_DIR` and
+//! `LARP_DATA_DIR` in the user's environment (`viper_patch::loader::set_data_vars`), and
+//! `viper.exe` gives it to the runtimes it starts. [`import_all`] brings the saves from every other
+//! place they can be (`viper_patch::loader::save_sources`) into it, slot by slot, the later save
+//! winning, at install, at every launcher start and before a game starts.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -149,10 +152,14 @@ fn active_saves_dir_in(
                 }
                 Some(prog_data)
             }
-            ManagedRuntime::VictoryNvidia
-            | ManagedRuntime::ReVictory
-            | ManagedRuntime::FoxHound
-            | ManagedRuntime::VictoryXmem => local_app.map(|b| b.join("victory").join("data")),
+            // Each runtime's own default (its `config` command, 2026-12-12): ReVIctory keeps
+            // `%LOCALAPPDATA%\revictory\data`, FoxHound `foxhound\data`, the VIctory builds
+            // `victory\data`.
+            ManagedRuntime::ReVictory => local_app.map(|b| b.join("revictory").join("data")),
+            ManagedRuntime::FoxHound => local_app.map(|b| b.join("foxhound").join("data")),
+            ManagedRuntime::VictoryNvidia | ManagedRuntime::VictoryXmem => {
+                local_app.map(|b| b.join("victory").join("data"))
+            }
         },
         RuntimeSelection::Saved(id) => {
             if let Some(entry) = saved_runtimes.iter().find(|r| r.id == id) {
@@ -259,7 +266,17 @@ pub fn scan_save_sources(
         saved_runtimes,
         game_dir,
         program_dir,
+        &loader_sources(program_dir),
     )
+}
+
+/// The places `viper_patch::loader::save_sources` knows (each runtime's own folder, the folders
+/// beside the runtimes VIper knows of, a player's own data variable, LARP packages).
+fn loader_sources(program_dir: &Path) -> Vec<(String, PathBuf)> {
+    match viper_patch::loader::home() {
+        Some(home) => viper_patch::loader::save_sources(program_dir, &home, &viper_patch::loader::Folders::here()),
+        None => Vec::new(),
+    }
 }
 
 fn scan_save_sources_in(
@@ -268,15 +285,19 @@ fn scan_save_sources_in(
     saved_runtimes: &[RuntimeEntry],
     game_dir: Option<&Path>,
     program_dir: &Path,
+    extra: &[(String, PathBuf)],
 ) -> Vec<DetectedSaveSource> {
     let mut candidates: Vec<(String, PathBuf)> = Vec::new();
 
     if let Some(local) = local_app {
         candidates.push(("VIper Shared".into(), local.join("VIper").join("data")));
         candidates.push(("VIctory".into(), local.join("victory").join("data")));
+        candidates.push(("ReVIctory".into(), local.join("revictory").join("data")));
+        candidates.push(("FoxHound".into(), local.join("foxhound").join("data")));
         candidates.push(("Darner".into(), local.join("darner").join("data")));
         candidates.push(("LARP (LocalAppData)".into(), local.join("larp").join("data")));
     }
+    candidates.extend(extra.iter().cloned());
 
     if let Some(gd) = game_dir {
         push_larp_sub_candidates(&mut candidates, gd, "larp", "LARP");
@@ -644,6 +665,27 @@ struct Backup {
     reason: String,
     dir: Option<PathBuf>,
     log: Vec<String>,
+    /// Slots kept because they hold the later save, where the other folder's (older) save of the
+    /// same slot had many more versions: it may hold more progress (a new game's first autosave
+    /// is later than a long-played save). The player decides ("Use that save").
+    conflicts: Vec<Conflict>,
+}
+
+/// A slot VIper kept by the save's own time, while another folder has an older save of it with
+/// more versions behind it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflict {
+    pub slot: String,
+    pub kept_title: String,
+    pub kept_time: u64,
+    pub kept_versions: u64,
+    pub other_title: String,
+    pub other_time: u64,
+    pub other_versions: u64,
+    pub other_label: String,
+    /// The folder holding the other save (to import from, whole).
+    pub other_path: String,
 }
 
 impl Backup {
@@ -653,6 +695,7 @@ impl Backup {
             reason: file_name_safe(reason),
             dir: None,
             log: Vec::new(),
+            conflicts: Vec::new(),
         }
     }
 
@@ -728,17 +771,18 @@ enum SyncMode {
 
 /// Syncs the save slots of `src_root` into `dst_root`, slot by slot. A replaced slot is moved
 /// into `backup` first and then holds exactly the source's versions (no mix of both folders').
-/// Returns the files copied.
+/// Returns the files copied and the slots added or replaced.
 fn sync_slots(
     src_root: &Path,
     src_label: &str,
     dst_root: &Path,
     mode: SyncMode,
     backup: &mut Backup,
-) -> Result<usize, String> {
+) -> Result<(usize, usize), String> {
     let src_slots = scan_slots(src_root);
     let dst_slots = scan_slots(dst_root);
     let mut copied_files = 0usize;
+    let mut slots = 0usize;
     let dst_had_slots = !dst_slots.is_empty();
     for src in &src_slots {
         let mkey = slot_match_key(&src.key);
@@ -750,6 +794,19 @@ fn sync_slots(
         if let Some(dst) = existing {
             if mode == SyncMode::NewerOnly && !src.is_newer_than(dst) {
                 let same = src.version == dst.version && src.header_time == dst.header_time;
+                if !same && src.version > dst.version.saturating_mul(4).max(dst.version + 10) {
+                    backup.conflicts.push(Conflict {
+                        slot: slot_match_key(&src.key),
+                        kept_title: dst.title.clone().unwrap_or_default(),
+                        kept_time: dst.header_time.unwrap_or(dst.mtime),
+                        kept_versions: dst.version,
+                        other_title: src.title.clone().unwrap_or_default(),
+                        other_time: src.header_time.unwrap_or(src.mtime),
+                        other_versions: src.version,
+                        other_label: src_label.split(" (").next().unwrap_or(src_label).to_string(),
+                        other_path: src_root.display().to_string(),
+                    });
+                }
                 if !same {
                     println!(
                     "saves          kept {} (not older than {src_label}'s {})",
@@ -774,6 +831,7 @@ fn sync_slots(
         let mut written = Vec::new();
         copy_dir_logged(&src.dir, &target, &mut written)?;
         copied_files += written.len();
+        slots += 1;
         let verb = if existing.is_some() { "replaced" } else { "added" };
         let older = existing.map(|d| format!(" (was {})", d.describe())).unwrap_or_default();
         backup.note(format!("{verb} {} from {src_label}{older}", src.describe()));
@@ -797,7 +855,7 @@ fn sync_slots(
             }
         }
     }
-    Ok(copied_files)
+    Ok((copied_files, slots))
 }
 
 /// Safely imports saves from `src_dir` into `dst_dir`.
@@ -839,7 +897,7 @@ fn import_saves_from_with_backups(
     let mut backup = Backup::new(backups_root, &format!("import from {src_name}"));
 
     if !scan_slots(src_dir).is_empty() {
-        let files_copied =
+        let (files_copied, _) =
             sync_slots(src_dir, &src_dir.display().to_string(), dst_dir, SyncMode::TakeAll, &mut backup)?;
         return Ok(ImportSummary {
             files_copied,
@@ -922,30 +980,82 @@ fn is_excluded(path: &Path, excluded: &[PathBuf]) -> bool {
     })
 }
 
-/// On launch when `share_saves` is enabled, brings save slots from the other known runtime save
-/// folders into `shared_dir`, slot by slot (see [`sync_slots`]): a slot the shared folder lacks is
-/// added, a slot is replaced only when the other folder holds a later save of it (by the save's own
-/// time), and nothing but save slots is ever compared or copied (a runtime's `settings.ini` or
-/// pipeline cache being newer means nothing). Folders in `excluded` (other launchers' own, see
+/// What the last import brought into VIper's save folder (`<VIper folder>\saves-import.json`),
+/// shown in the launcher's Saves section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    /// Unix seconds.
+    pub at: u64,
+    pub from: Vec<ImportedFrom>,
+    /// The backup of the slots it replaced.
+    pub backup: Option<String>,
+    /// Older saves elsewhere that may hold more progress than the one kept (see [`Conflict`]).
+    #[serde(default)]
+    pub conflicts: Vec<Conflict>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedFrom {
+    pub label: String,
+    pub path: String,
+    /// Save slots added or replaced by a later save.
+    pub slots: usize,
+    pub files: usize,
+}
+
+pub const IMPORT_REPORT_FILE: &str = "saves-import.json";
+
+/// The player took the saves of `folder` ("Use that save"): its conflicts are settled.
+pub fn conflict_settled(folder: &Path) {
+    let Some(path) = viper_patch::loader::home().map(|h| h.join(IMPORT_REPORT_FILE)) else { return };
+    let Some(mut r) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<ImportReport>(&b).ok()) else { return };
+    let key = canonical_key(folder);
+    r.conflicts.retain(|c| canonical_key(Path::new(&c.other_path)) != key);
+    if let Ok(text) = serde_json::to_vec_pretty(&r) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// The last import, if any brought something.
+pub fn last_import(home: &Path) -> Option<ImportReport> {
+    serde_json::from_slice(&std::fs::read(home.join(IMPORT_REPORT_FILE)).ok()?).ok()
+}
+
+/// Brings the saves from every other place they can be into VIper's save folder (with "Share
+/// saves" on; off, each runtime keeps its own): at install, at every launcher start and before
+/// `viper.exe` starts a game. Slot by slot (see [`sync_slots`]): a slot VIper's folder lacks is
+/// added, a slot is replaced only when the other folder holds a later save of it (by the save's
+/// own time), and nothing but save slots is ever compared or copied (a runtime's `settings.ini`
+/// or pipeline cache being newer means nothing). Other launchers' own folders (VODKA's, Leila's,
 /// [`other_launcher_data_dirs`]) are never read. A replaced slot is first copied to
 /// `%LOCALAPPDATA%\VIper\save-backups\<local time> before sync ...\` (the last 10 are kept).
-pub fn maybe_auto_seed_shared_saves(
-    shared_dir: &Path,
-    saved_runtimes: &[RuntimeEntry],
-    game_dir: Option<&Path>,
-    program_dir: &Path,
-    excluded: &[PathBuf],
-) -> Option<usize> {
+/// Running it again changes nothing. Returns the files copied, when any.
+pub fn import_all(program_dir: &Path, also_excluded: &[PathBuf]) -> Option<usize> {
+    if !viper_patch::update::share_saves(program_dir) {
+        return None;
+    }
+    let shared = shared_saves_dir()?;
+    let saved_runtimes = viper_patch::update::saved_runtimes(program_dir);
+    let game_dir = viper_patch::update::saved_game_exe(program_dir).and_then(|g| g.parent().map(Path::to_path_buf));
+    let mut excluded = other_launcher_data_dirs(&saved_runtimes);
+    excluded.extend(also_excluded.iter().cloned());
+    let report = viper_patch::loader::home().map(|h| h.join(IMPORT_REPORT_FILE));
+    let _ = std::fs::create_dir_all(&shared);
     maybe_auto_seed_shared_saves_in(
         local_app_data().as_deref(),
-        shared_dir,
-        saved_runtimes,
-        game_dir,
+        &shared,
+        &saved_runtimes,
+        game_dir.as_deref(),
         program_dir,
-        excluded,
+        &excluded,
+        &loader_sources(program_dir),
+        report.as_deref(),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn maybe_auto_seed_shared_saves_in(
     local_app: Option<&Path>,
     shared_dir: &Path,
@@ -953,6 +1063,8 @@ fn maybe_auto_seed_shared_saves_in(
     game_dir: Option<&Path>,
     program_dir: &Path,
     excluded: &[PathBuf],
+    extra: &[(String, PathBuf)],
+    report: Option<&Path>,
 ) -> Option<usize> {
     let shared_key = canonical_key(shared_dir);
     let sources: Vec<DetectedSaveSource> = scan_save_sources_in(
@@ -961,6 +1073,7 @@ fn maybe_auto_seed_shared_saves_in(
         saved_runtimes,
         game_dir,
         program_dir,
+        extra,
     )
     .into_iter()
     .filter(|s| s.file_count > 0 && canonical_key(Path::new(&s.path)) != shared_key)
@@ -981,15 +1094,55 @@ fn maybe_auto_seed_shared_saves_in(
 
     let mut backup = Backup::new(&backups_root_in(local_app), "sync to VIper Shared");
     let mut total = 0usize;
+    let mut from = Vec::new();
     for src in &sources {
         let label = format!("{} ({})", src.label, src.path);
         match sync_slots(Path::new(&src.path), &label, shared_dir, SyncMode::NewerOnly, &mut backup) {
-            Ok(n) => total += n,
+            Ok((files, slots)) => {
+                total += files;
+                if slots > 0 {
+                    from.push(ImportedFrom {
+                        label: src.label.clone(),
+                        path: src.path.clone(),
+                        slots,
+                        files,
+                    });
+                }
+            }
             Err(e) => eprintln!("VIper: could not sync shared saves from {}: {e}", src.path),
         }
     }
-    if let Some(b) = backup.finish() {
+    let mut conflicts = std::mem::take(&mut backup.conflicts);
+    conflicts.dedup_by(|a, b| a.slot == b.slot && a.other_path == b.other_path);
+    for c in &conflicts {
+        println!(
+            "saves          kept \"{}\" ({} saves) as the later save; {} has an older \"{}\" with {} saves behind it",
+            c.kept_title, c.kept_versions, c.other_label, c.other_title, c.other_versions
+        );
+    }
+    let backup_dir = backup.finish();
+    if let Some(b) = &backup_dir {
         println!("saves          backup of the replaced saves: {}", b.display());
+    }
+    if let Some(path) = report {
+        // What came in now (or, when nothing did, what came in last time) and the conflicts now.
+        let before: Option<ImportReport> = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let r = if from.is_empty() {
+            before.clone().map(|b| ImportReport { conflicts: conflicts.clone(), ..b })
+        } else {
+            Some(ImportReport {
+                at: std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+                from,
+                backup: backup_dir.map(|b| b.display().to_string()),
+                conflicts: conflicts.clone(),
+            })
+        }
+        .or_else(|| (!conflicts.is_empty()).then(|| ImportReport { conflicts: conflicts.clone(), ..Default::default() }));
+        if let Some(r) = r.filter(|r| before.as_ref() != Some(r)) {
+            if let Ok(text) = serde_json::to_vec_pretty(&r) {
+                let _ = std::fs::write(path, text);
+            }
+        }
     }
     (total > 0).then_some(total)
 }
@@ -1082,6 +1235,7 @@ mod tests {
             &saved,
             Some(&game),
             &prog,
+            &[],
         );
 
         // Expect victory (active, empty), darner, larp_game, custom_larp (4 total; larp_empty omitted).
@@ -1227,7 +1381,7 @@ mod tests {
         write_file(&other.join("pipelines").join("cache.bin"), &[7u8; 4096]);
         set_mtime(&other.join("pipelines").join("cache.bin"), now);
 
-        let r = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[]);
+        let r = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &[], None);
         assert_eq!(r, None);
         let slot = slot_dir(&shared, "SARC0015~f3ad35e1a05a7da0");
         assert_eq!(std::fs::read(slot.join("v480").join("0")).unwrap(), b"morning-progress");
@@ -1255,7 +1409,7 @@ mod tests {
         make_slot(&darner, "Player~b", 122, MORNING, b"darner-player-new");
         make_slot(&darner, "SARC0016~c", 3, OLDER, b"darner-second-slot");
 
-        let r = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[]);
+        let r = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &[], None);
         assert_eq!(r, Some(9), "Player (2 versions x 3 files) + SARC0016 (3 files)");
 
         let story = slot_dir(&shared, "SARC0015~a");
@@ -1283,7 +1437,7 @@ mod tests {
         assert!(log.contains("replaced") && log.contains("Player~b") && log.contains("added"), "{log}");
 
         // Running again changes nothing.
-        let again = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[]);
+        let again = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &[], None);
         assert_eq!(again, None);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1299,7 +1453,7 @@ mod tests {
         write_file(&darner.join(TITLE).join("storage").join("settings").join("settings.xml"), b"<x/>");
         write_file(&darner.join(TITLE).join("settings.ini"), b"runtime settings");
 
-        let seeded = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[]);
+        let seeded = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &[], None);
         assert_eq!(seeded, Some(4));
         let v = slot_dir(&shared, "SARC0015~a").join("v471");
         assert_eq!(std::fs::read(v.join("0")).unwrap(), b"darner-progress");
@@ -1329,10 +1483,96 @@ mod tests {
             None,
             &root.join("prog"),
             std::slice::from_ref(&other),
+            &[],
+            None,
         );
         assert_eq!(r, None);
         assert_eq!(std::fs::read(slot_dir(&shared, "SARC0015~a").join("v10").join("0")).unwrap(), b"shared");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Each managed runtime's own save folder when "Share saves" is off: ReVIctory keeps
+    /// `revictory\data` (it was mapped to VIctory's folder, so its saves looked reset), FoxHound
+    /// `foxhound\data`, the VIctory builds `victory\data`; with sharing on, VIper's folder.
+    #[test]
+    fn each_runtime_maps_to_its_own_save_folder() {
+        let local = PathBuf::from("L");
+        let prog = PathBuf::from("P");
+        let at = |share: bool, id: &str| active_saves_dir_in(Some(&local), share, Some(id), &[], None, &prog);
+        assert_eq!(at(false, "managed:revictory"), Some(local.join("revictory").join("data")));
+        assert_eq!(at(false, "managed:foxhound"), Some(local.join("foxhound").join("data")));
+        assert_eq!(at(false, "managed:victory-xmem"), Some(local.join("victory").join("data")));
+        assert_eq!(at(false, "managed:victory-nvidia"), Some(local.join("victory").join("data")));
+        assert_eq!(at(false, "managed:darner"), Some(local.join("darner").join("data")));
+        for id in ["managed:revictory", "managed:darner", "managed:larp", "auto"] {
+            assert_eq!(at(true, id), Some(local.join("VIper").join("data")), "{id}");
+        }
+    }
+
+    /// The Ohad report: ReVIctory's saves in `revictory\data` (12-11) and an older run's `state`
+    /// folder (12-08, more versions) reach VIper's folder; the later save of a slot wins, a slot
+    /// only one place has is added, and the report says what came from where. Again: nothing.
+    #[test]
+    fn revictory_and_other_places_are_imported() {
+        let root = tmp("import-all");
+        let local = root.join("local");
+        let shared = local.join("VIper").join("data");
+        let rev = local.join("revictory").join("data");
+        let old = root.join("revictory-v0.2.0").join("state");
+        make_slot(&rev, "SARC0015~a", 300, MORNING, b"revictory-1211");
+        make_slot(&old, "SARC0015~a", 484, OLDER, b"older-run-1208");
+        make_slot(&old, "Player~b", 12, OLDER, b"player-only-in-old");
+        let report = root.join("saves-import.json");
+        let extra = vec![("ReVIctory 0.2.0".to_string(), old.clone())];
+        let r = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        assert!(r.is_some());
+        let story = slot_dir(&shared, "SARC0015~a");
+        assert_eq!(std::fs::read(story.join("v300").join("0")).unwrap(), b"revictory-1211", "the later save wins");
+        assert!(!story.join("v484").exists());
+        assert_eq!(std::fs::read(slot_dir(&shared, "Player~b").join("v12").join("0")).unwrap(), b"player-only-in-old");
+        let rep: ImportReport = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert!(rep.from.iter().any(|f| f.label == "ReVIctory" && f.slots == 1), "{rep:?}");
+        assert!(rep.from.iter().any(|f| f.label == "ReVIctory 0.2.0" && f.slots == 1), "{rep:?}");
+        assert!(rep.conflicts.is_empty(), "300 versions against 484 is no conflict: {rep:?}");
+        // The sources are untouched.
+        assert_eq!(std::fs::read(slot_dir(&old, "SARC0015~a").join("v484").join("0")).unwrap(), b"older-run-1208");
+        let again = maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        assert_eq!(again, None, "nothing new the second time");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The Ohad case: ReVIctory's own folder holds a new game's first autosave (v1, later), an
+    /// older run's folder the long save (v484, earlier). The later one is kept, by the rule; the
+    /// report names the other as a conflict so the player can take it, and taking it (import from
+    /// that folder) brings it in after a backup of the kept one.
+    #[test]
+    fn a_new_games_autosave_against_a_long_save_is_a_conflict() {
+        let root = tmp("conflict");
+        let local = root.join("local");
+        let shared = local.join("VIper").join("data");
+        let rev = local.join("revictory").join("data");
+        let old = root.join("revictory-v0.2.0").join("state");
+        make_slot(&rev, "SARC0015~a", 1, MORNING, b"prologue");
+        make_slot(&old, "SARC0015~a", 484, OLDER, b"gone-fishing");
+        let report = root.join("saves-import.json");
+        let extra = vec![("ReVIctory 0.2.0".to_string(), old.clone())];
+        maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        let story = slot_dir(&shared, "SARC0015~a");
+        assert_eq!(std::fs::read(story.join("v1").join("0")).unwrap(), b"prologue", "the later save is kept");
+        let rep: ImportReport = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert_eq!(rep.conflicts.len(), 1, "{rep:?}");
+        let c = &rep.conflicts[0];
+        assert_eq!((c.kept_versions, c.other_versions, c.other_label.as_str()), (1, 484, "ReVIctory 0.2.0"));
+        assert_eq!(c.other_path, old.display().to_string());
+        // A start later: the conflict is still reported, what was imported stays shown.
+        maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        let again: ImportReport = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert_eq!((again.conflicts.len(), again.from.len()), (1, rep.from.len()));
+        // "Use that save": import from that folder (whole), the kept one backed up first.
+        let r = import_saves_from_with_backups(&old, &shared, &local.join("VIper").join("save-backups")).unwrap();
+        assert!(r.backup_path.is_some());
+        assert_eq!(std::fs::read(slot_dir(&shared, "SARC0015~a").join("v484").join("0")).unwrap(), b"gone-fishing");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1417,7 +1657,8 @@ mod tests {
         );
         assert_eq!(
             active_saves_dir_in(Some(&local), false, Some("managed:revictory"), &[], None, &prog),
-            Some(local.join("victory").join("data"))
+            Some(local.join("revictory").join("data")),
+            "ReVIctory's own folder, not VIctory's"
         );
 
         let _ = std::fs::remove_dir_all(&root);

@@ -39,6 +39,7 @@ pub static AmdPowerXpressRequestHighPerformance: i32 = 1;
 #[macro_use]
 #[allow(dead_code)]
 mod i18n;
+mod attach;
 mod beta_logs;
 #[cfg(windows)]
 mod d3d12;
@@ -239,13 +240,60 @@ fn main() {
         // `viper mods`, `viper store ...`, `viper update`, `viper install`.
         let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         if let Some(code) = viper_patch::cli::dispatch(&text) {
+            if first == "install" && code == 0 {
+                let prog = viper_patch::cli::program_dir();
+                i18n::init(&prog);
+                after_install(&prog);
+            }
             exit(code);
         }
     }
+    // Started by the core beside a game the player started without viper.exe: an open launcher
+    // takes that game over; else this one shows it.
+    let attach_pid = attach::pid_from_args(&args);
     if std::env::var_os(RELAUNCH_ENV).is_none() && !acquire_single_instance() {
+        #[cfg(windows)]
+        if let Some(pid) = attach_pid {
+            attach::forward(pid);
+        }
         exit(0);
     }
-    exit(launcher(&args))
+    let args = match attach_pid {
+        Some(pid) => {
+            attach::attach(pid);
+            attach::without_attach(&args)
+        }
+        None => args,
+    };
+    let code = launcher(&args);
+    attach::let_go();
+    exit(code)
+}
+
+/// What the install pass leaves to the launcher (it needs the player's language or the save
+/// code): the startup notice in the player's language for the core (`notice.txt`), and the saves
+/// from every other place brought into VIper's folder. `viper.exe install` and every launcher
+/// start run it.
+fn after_install(program_dir: &std::path::Path) {
+    if let Some(home) = viper_patch::loader::home() {
+        write_notice(&home);
+    }
+    if let Some(n) = saves::import_all(program_dir, &[]) {
+        println!("saves          {n} file(s) brought into VIper's save folder");
+    }
+}
+
+/// `<VIper folder>\notice.txt`: the startup notice for 0..=200 mods, one `<n>\t<text>` line each.
+fn write_notice(home: &std::path::Path) {
+    let mut text = String::new();
+    for n in 0..=200u32 {
+        text.push_str(&format!("{n}\t{}\n", trn!("native.notice.loaded", n)));
+    }
+    let path = home.join(viper_patch::loader::NOTICE_FILE);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        let _ = std::fs::create_dir_all(home);
+        let _ = std::fs::write(&path, text);
+    }
 }
 
 /// What the launcher does, step by step, as the console log shows it (English; the window shows
@@ -255,7 +303,7 @@ const STEPS: [&str; 6] = [
     "Finding your game",
     "Adding your mods",
     "Downloading default emulator",
-    "Patching VIctory to allow modded game exe",
+    "Checking the emulator",
     "Starting the game",
 ];
 /// The window's step names, as `native.*` keys, in [`STEPS`]' order.
@@ -636,6 +684,19 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     );
     r.set_share_saves(viper_patch::update::share_saves(&program_dir));
     r.watch_runtimes();
+    // The install pass at every start, not only before a game starts here: a game the player
+    // starts from their own launcher needs VIper in its runtime, the launcher's path, the startup
+    // notice and the saves brought over too.
+    {
+        let prog = program_dir.clone();
+        std::thread::spawn(move || {
+            match viper_patch::loader::install_everything(&prog, true) {
+                Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
+                Err(e) => eprintln!("VIper: install pass: {e}"),
+            }
+            after_install(&prog);
+        });
+    }
     #[cfg(windows)]
     {
         let (ram_gb, vram_gb, rec, rec_jobs) = system::performance_profile();
@@ -672,6 +733,19 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         std::env::remove_var(AUTO_PLAY_ENV);
     }
     let interactive = args.is_empty() && std::env::var_os(RELAUNCH_ENV).is_none() && !auto_play;
+
+    // A game the player started elsewhere: the core found its executable; that is the game here
+    // (no picker, no search).
+    let attached = attach::ATTACHED.load(std::sync::atomic::Ordering::Acquire);
+    if attached != 0 && game.is_none() {
+        match attach::game_exe(attached, std::time::Duration::from_secs(5)) {
+            Some(exe) => {
+                println!("attach         the game: {}", exe.display());
+                game = Some(exe);
+            }
+            None => println!("attach         the core named no game executable for process {attached}"),
+        }
+    }
 
     // Resolve and report the saved/local game executable FIRST (before any network calls)
     // so the launcher never looks like it forgot the user's game .exe while checking for updates.
@@ -761,6 +835,11 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             Choice::QuickPlay => quick_play = true,
             Choice::Switch => return switch_version(args),
             Choice::Play => {}
+        }
+        // A game the player started elsewhere is shown: Play lets it go on (it may be held at
+        // its start) and brings it to the front; nothing more starts here.
+        if attach::play() {
+            return Ok(0);
         }
         // A known-bad check put off at start (a game was running, or the network was slow).
         if BAD_CHECK_DEFERRED.swap(false, std::sync::atomic::Ordering::Relaxed) {
@@ -1322,6 +1401,8 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     // Darner loads its mods folder (VIper's stub) only with DARNER_MODS=1; without mods, the stub
     // and the proxy stay out (VIPER_OFF).
     cmd.env("DARNER_MODS", "1");
+    // The core sees this game was started here: no launcher beside it, no hold until Play.
+    cmd.env("VIPER_FROM_LAUNCHER", "1");
     if no_mods {
         cmd.env("VIPER_OFF", "1");
     }
@@ -1480,18 +1561,15 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     // unless the user disabled sharing or explicitly set an override in env / Custom Runtime Settings.
     if share_saves {
         if let Some(shared) = saves::shared_saves_dir() {
-            // Never pull saves out of another launcher's own folder (VODKA's, Leila's): those
-            // runtimes keep their own saves and settings there.
-            let mut other_launchers = saves::other_launcher_data_dirs(&saved_runtimes);
-            other_launchers.extend(vodka_plan.as_ref().and_then(|vp| vp.data_dir.clone()));
-            other_launchers.extend(leila_plan.as_ref().and_then(|lp| lp.data_dir.clone()));
-            saves::maybe_auto_seed_shared_saves(
-                &shared,
-                &saved_runtimes,
-                Some(&game_dir),
-                &program_dir,
-                &other_launchers,
-            );
+            // Every other place saves can be, into VIper's folder (never VODKA's or Leila's own,
+            // nor the folders the VODKA or Leila run starting now uses).
+            let own: Vec<PathBuf> = vodka_plan
+                .as_ref()
+                .and_then(|vp| vp.data_dir.clone())
+                .into_iter()
+                .chain(leila_plan.as_ref().and_then(|lp| lp.data_dir.clone()))
+                .collect();
+            saves::import_all(&program_dir, &own);
             let _ = std::fs::create_dir_all(&shared);
             println!("saves          shared ({})", shared.display());
             if let Some(ref vp) = vodka_plan {

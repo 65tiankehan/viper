@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Mod attive: {count}. Si caricano nel tuo runtime; i file del gioco restano intatti. Premi {keys} o {altKey} in gioco per il VIper Trainer.",
     "other": "Mod attive: {count}. Si caricano nel tuo runtime; i file del gioco restano intatti. Premi {keys} o {altKey} in gioco per il VIper Trainer."
-  }
+  },
+  "app.attach.held": "Il gioco ti aspetta: premi Gioca quando sei pronto.",
+  "app.attach.running": "Il gioco è in esecuzione. Gioca lo porta in primo piano.",
+  "app.runtimes.saves": "Salvataggi: {path} (la cartella dei salvataggi di VIper, condivisa da tutti i runtime)",
+  "app.runtimes.savesYourVar": "Salvataggi: {path} (la tua {variable})",
+  "app.runtimes.savesOwn": "Tiene i propri salvataggi: {path}. VIper li copia nella sua cartella dei salvataggi.",
+  "app.runtimes.savesOwnLauncher": "Tiene i propri salvataggi nella cartella del suo launcher.",
+  "app.runtimes.savesAlso": "Avviato con launch.ps1, tiene i propri salvataggi in {path}; VIper li copia.",
+  "app.saves.importedAt": "Ultima importazione nella cartella dei salvataggi di VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} salvataggio da {from} ({path})",
+    "other": "{count} salvataggi da {from} ({path})"
+  },
+  "app.saves.conflict": "VIper ha tenuto «{kept}» ({keptTime}, {keptVersions} salvataggi in quello slot) perché è il più recente. {from} ha «{other}» ({otherTime}, {otherVersions} salvataggi), che potrebbe avere più progressi.",
+  "app.saves.useThat": "Usa quel salvataggio"
 }

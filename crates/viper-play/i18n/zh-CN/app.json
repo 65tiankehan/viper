@@ -408,5 +408,18 @@
   "app.running.unsupported": "正在通过 {runtime} 运行 · VIper 不支持此游戏版本；游戏在无模组状态下运行",
   "app.hero.activeModsLoader": {
     "other": "已启用模组：{count}。它们会加载到你自己的运行环境中；游戏文件保持原样。在游戏中按 {keys} 或 {altKey} 打开 VIper 训练器。"
-  }
+  },
+  "app.attach.held": "游戏正在等你:准备好后按“开始游戏”。",
+  "app.attach.running": "游戏正在运行。“开始游戏”会把它切到前台。",
+  "app.runtimes.saves": "存档:{path}(VIper 的存档文件夹,所有运行时共用)",
+  "app.runtimes.savesYourVar": "存档:{path}(你自己设置的 {variable})",
+  "app.runtimes.savesOwn": "使用自己的存档:{path}。VIper 会把它们复制到自己的存档文件夹。",
+  "app.runtimes.savesOwnLauncher": "存档保存在它的启动器文件夹中。",
+  "app.runtimes.savesAlso": "通过 launch.ps1 启动时,存档保存在 {path};VIper 会复制过来。",
+  "app.saves.importedAt": "上次导入到 VIper 存档文件夹:{time}",
+  "app.saves.importedFrom": {
+    "other": "来自 {from}({path})的存档:{count} 个"
+  },
+  "app.saves.conflict": "VIper 保留了较新的“{kept}”({keptTime},该存档位共保存 {keptVersions} 次)。{from} 里有“{other}”({otherTime},共保存 {otherVersions} 次),进度可能更多。",
+  "app.saves.useThat": "使用那个存档"
 }

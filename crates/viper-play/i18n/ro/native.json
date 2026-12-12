@@ -76,13 +76,13 @@
   "native.launch.found": "Găsit {path}",
   "native.launch.gameExeNotFound": "Executabilul jocului nu a fost găsit în acest folder. Alege fișierul .exe al jocului pentru a continua.",
   "native.launch.leilaEngineMissing": "Motorul Leila nu e încă dezarhivat ({path}): deschide o dată launcherul Leila, apasă Play, apoi pornește din nou jocul din VIper.",
-  "native.launch.linkingMods": "Se leagă modurile din folderul de moduri într-o copie a jocului...\nFișierul tău original nu se modifică.",
+  "native.launch.linkingMods": "VIper se instalează în runtime-ul tău și modurile se verifică...\nFișierele jocului nu se schimbă.",
   "native.launch.lookingForUpdate": "Se caută o versiune VIper mai nouă...",
   "native.launch.lostGameProcess": "procesul jocului s-a pierdut: {error}",
   "native.launch.noGameWindow": "Jocul nu a afișat încă o fereastră ({seconds} s). {runtime} încă rulează, iar VIper așteaptă în continuare. Ce raportează se află în launcher.log.",
   "native.launch.moreThanOneGame": "S-a dat mai mult de un fișier de joc.",
   "native.launch.noGameChosen": "niciun executabil de joc ales",
-  "native.launch.patchingRuntime": "Se modifică runtime-ul ca să accepte exe-ul de joc modificat...",
+  "native.launch.patchingRuntime": "Se verifică emulatorul...",
   "native.launch.pressPlayChooseExe": "Apasă Joacă când ești gata — ți se va cere să alegi .exe-ul jocului.",
   "native.launch.ready": "Gata: {file}",
   "native.launch.runtimeNeedsPath": "--runtime necesită calea unui victory.exe",
@@ -219,7 +219,7 @@
   "native.step.checkUpdates": "Se caută actualizări",
   "native.step.downloadEmulator": "Se descarcă emulatorul implicit",
   "native.step.findGame": "Se caută jocul",
-  "native.step.patchVictory": "Se modifică VIctory ca să accepte exe-ul de joc modificat",
+  "native.step.patchVictory": "Se verifică emulatorul",
   "native.step.startGame": "Se pornește jocul",
   "native.store.allUpToDate": "Toate modurile sunt la zi",
   "native.store.badCatalog": "catalogul magazinului: {error}",
@@ -298,5 +298,10 @@
   "native.runtimes.on": "VIper este activat pentru acest mediu.",
   "native.runtimes.off": "VIper este dezactivat pentru acest mediu.",
   "native.runtimes.findTitle": "Găsește programul mediului tău de rulare (.exe)",
-  "native.runtimes.added": "{runtime} adăugat: VIper se va încărca în el de la următoarea pornire."
+  "native.runtimes.added": "{runtime} adăugat: VIper se va încărca în el de la următoarea pornire.",
+  "native.notice.loaded": {
+    "one": "VIper încărcat · moduri: {count} · F4 pentru meniu",
+    "few": "VIper încărcat · moduri: {count} · F4 pentru meniu",
+    "other": "VIper încărcat · moduri: {count} · F4 pentru meniu"
+  }
 }

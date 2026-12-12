@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Mods ativos: {count}. Eles carregam no seu próprio runtime; os arquivos do jogo ficam intactos. Pressione {keys} ou {altKey} no jogo para abrir o VIper Trainer.",
     "other": "Mods ativos: {count}. Eles carregam no seu próprio runtime; os arquivos do jogo ficam intactos. Pressione {keys} ou {altKey} no jogo para abrir o VIper Trainer."
-  }
+  },
+  "app.attach.held": "O jogo espera por você: pressione Jogar quando estiver pronto.",
+  "app.attach.running": "O jogo está rodando. Jogar o traz para a frente.",
+  "app.runtimes.saves": "Saves: {path} (a pasta de saves do VIper, compartilhada por todos os runtimes)",
+  "app.runtimes.savesYourVar": "Saves: {path} (sua {variable})",
+  "app.runtimes.savesOwn": "Mantém seus próprios saves: {path}. O VIper os copia para a pasta de saves dele.",
+  "app.runtimes.savesOwnLauncher": "Mantém seus próprios saves na pasta do launcher dele.",
+  "app.runtimes.savesAlso": "Iniciado pelo launch.ps1, mantém seus próprios saves em {path}; o VIper os copia.",
+  "app.saves.importedAt": "Última importação para a pasta de saves do VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} save de {from} ({path})",
+    "other": "{count} saves de {from} ({path})"
+  },
+  "app.saves.conflict": "O VIper manteve “{kept}” ({keptTime}, {keptVersions} saves nesse slot) por ser o save mais recente. {from} tem “{other}” ({otherTime}, {otherVersions} saves), que pode ter mais progresso.",
+  "app.saves.useThat": "Usar esse save"
 }

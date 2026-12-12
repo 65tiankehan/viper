@@ -76,13 +76,13 @@
   "native.launch.found": "נמצא {path}",
   "native.launch.gameExeNotFound": "קובץ ההפעלה של המשחק לא נמצא בתיקייה הזו. בחרו את קובץ ה-.exe של המשחק כדי להמשיך.",
   "native.launch.leilaEngineMissing": "המנוע של Leila עדיין לא חולץ ({path}): פתחו פעם אחת את המשגר של Leila, לחצו Play, ואז הפעילו שוב את המשחק מ-VIper.",
-  "native.launch.linkingMods": "מקשר את המודים מתיקיית המודים לעותק של המשחק...\nהקובץ המקורי שלכם לא משתנה.",
+  "native.launch.linkingMods": "מכניס את VIper לסביבת ההרצה שלך ובודק את המודים...\nקבצי המשחק לא משתנים.",
   "native.launch.lookingForUpdate": "מחפש גרסה חדשה יותר של VIper...",
   "native.launch.lostGameProcess": "התהליך של המשחק אבד: {error}",
   "native.launch.noGameWindow": "המשחק עדיין לא הציג חלון ({seconds} ש׳). {runtime} עדיין פועל, ו-VIper ממשיך לחכות. מה שהוא מדווח נמצא ב-launcher.log.",
   "native.launch.moreThanOneGame": "צוין יותר מקובץ משחק אחד.",
   "native.launch.noGameChosen": "לא נבחר קובץ הפעלה של המשחק",
-  "native.launch.patchingRuntime": "מתקן את סביבת ההרצה כדי לאפשר exe משחק עם מודים...",
+  "native.launch.patchingRuntime": "בודק את האמולטור...",
   "native.launch.pressPlayChooseExe": "לחצו „שחק” כשאתם מוכנים — תתבקשו לבחור את קובץ ה-.exe של המשחק.",
   "native.launch.ready": "מוכן: {file}",
   "native.launch.runtimeNeedsPath": "‏--runtime צריך נתיב לקובץ victory.exe",
@@ -219,7 +219,7 @@
   "native.step.checkUpdates": "בדיקת עדכונים",
   "native.step.downloadEmulator": "הורדת אמולטור ברירת המחדל",
   "native.step.findGame": "איתור המשחק שלך",
-  "native.step.patchVictory": "תיקון VIctory כדי לאפשר exe משחק עם מודים",
+  "native.step.patchVictory": "בודק את האמולטור",
   "native.step.startGame": "הפעלת המשחק",
   "native.store.allUpToDate": "כל המודים מעודכנים",
   "native.store.badCatalog": "קטלוג החנות: {error}",
@@ -298,5 +298,10 @@
   "native.runtimes.on": "VIper מופעל עבור סביבת ההרצה הזו.",
   "native.runtimes.off": "VIper כבוי עבור סביבת ההרצה הזו.",
   "native.runtimes.findTitle": "מצא את תוכנית סביבת ההרצה שלך (.exe)",
-  "native.runtimes.added": "{runtime} נוספה: VIper ייטען אליה מההפעלה הבאה."
+  "native.runtimes.added": "{runtime} נוספה: VIper ייטען אליה מההפעלה הבאה.",
+  "native.notice.loaded": {
+    "one": "VIper נטען · מודים: {count} · F4 לתפריט",
+    "two": "VIper נטען · מודים: {count} · F4 לתפריט",
+    "other": "VIper נטען · מודים: {count} · F4 לתפריט"
+  }
 }

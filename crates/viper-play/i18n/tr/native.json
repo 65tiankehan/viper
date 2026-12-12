@@ -76,13 +76,13 @@
   "native.launch.found": "Bulundu: {path}",
   "native.launch.gameExeNotFound": "Bu klasörde oyunun çalıştırılabilir dosyası bulunamadı. Devam etmek için oyunun .exe dosyasını seç.",
   "native.launch.leilaEngineMissing": "Leila'nın motoru henüz açılmamış ({path}): Leila'nın başlatıcısını bir kez aç, Oyna'ya bas, sonra oyunu VIper'dan yeniden başlat.",
-  "native.launch.linkingMods": "Mod klasöründeki modlar oyunun bir kopyasına bağlanıyor...\nOrijinal dosyan değiştirilmez.",
+  "native.launch.linkingMods": "VIper runtime'ınıza yerleştiriliyor ve modlarınız denetleniyor...\nOyun dosyalarınız değiştirilmez.",
   "native.launch.lookingForUpdate": "Daha yeni bir VIper aranıyor...",
   "native.launch.lostGameProcess": "oyunun işlemi kaybedildi: {error}",
   "native.launch.noGameWindow": "Oyun henüz bir pencere göstermedi ({seconds} sn). {runtime} hâlâ çalışıyor ve VIper beklemeye devam ediyor. Bildirdikleri launcher.log dosyasında.",
   "native.launch.moreThanOneGame": "Birden fazla oyun dosyası verildi.",
   "native.launch.noGameChosen": "oyun dosyası seçilmedi",
-  "native.launch.patchingRuntime": "Runtime, modlu oyun exe'sine izin verecek şekilde yamanıyor...",
+  "native.launch.patchingRuntime": "Emülatör denetleniyor...",
   "native.launch.pressPlayChooseExe": "Hazır olunca Oyna'ya bas — oyunun .exe dosyasını seçmen istenecek.",
   "native.launch.ready": "Hazır: {file}",
   "native.launch.runtimeNeedsPath": "--runtime bir victory.exe yolu gerektirir",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Güncellemeler denetleniyor",
   "native.step.downloadEmulator": "Varsayılan emülatör indiriliyor",
   "native.step.findGame": "Oyunun bulunuyor",
-  "native.step.patchVictory": "VIctory, modlu oyun exe'sine izin verecek şekilde yamanıyor",
+  "native.step.patchVictory": "Emülatör denetleniyor",
   "native.step.startGame": "Oyun başlatılıyor",
   "native.store.allUpToDate": "Tüm modlar güncel",
   "native.store.badCatalog": "mağaza kataloğu: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper bu ortam için açık.",
   "native.runtimes.off": "VIper bu ortam için kapalı.",
   "native.runtimes.findTitle": "Çalışma ortamınızın programını bulun (.exe)",
-  "native.runtimes.added": "{runtime} eklendi: VIper bir sonraki başlatmadan itibaren ona yüklenecek."
+  "native.runtimes.added": "{runtime} eklendi: VIper bir sonraki başlatmadan itibaren ona yüklenecek.",
+  "native.notice.loaded": {
+    "one": "VIper yüklendi · {count} mod · menü için F4",
+    "other": "VIper yüklendi · {count} mod · menü için F4"
+  }
 }

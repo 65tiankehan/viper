@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktive mods: {count}. De indlæses i din egen runtime; dine spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer.",
     "other": "Aktive mods: {count}. De indlæses i din egen runtime; dine spilfiler forbliver urørte. Tryk {keys} eller {altKey} i spillet for VIper Trainer."
-  }
+  },
+  "app.attach.held": "Spillet venter på dig: tryk på Spil, når du er klar.",
+  "app.attach.running": "Spillet kører. Spil henter det frem.",
+  "app.runtimes.saves": "Gemte spil: {path} (VIpers mappe til gemte spil, delt af alle runtimes)",
+  "app.runtimes.savesYourVar": "Gemte spil: {path} (din {variable})",
+  "app.runtimes.savesOwn": "Har sine egne gemte spil: {path}. VIper kopierer dem over i sin mappe.",
+  "app.runtimes.savesOwnLauncher": "Har sine egne gemte spil i sin launchers mappe.",
+  "app.runtimes.savesAlso": "Startet via launch.ps1 har den sine egne gemte spil i {path}; VIper kopierer dem over.",
+  "app.saves.importedAt": "Seneste import til VIpers mappe til gemte spil: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} gemt spil fra {from} ({path})",
+    "other": "{count} gemte spil fra {from} ({path})"
+  },
+  "app.saves.conflict": "VIper beholdt “{kept}” ({keptTime}, {keptVersions} gemninger i den plads), fordi det er det seneste. {from} har “{other}” ({otherTime}, {otherVersions} gemninger), som måske har mere fremskridt.",
+  "app.saves.useThat": "Brug det gemte spil"
 }

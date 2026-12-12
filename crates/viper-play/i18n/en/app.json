@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Active mods: {count}. They load into your own runtime; your game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer.",
     "other": "Active mods: {count}. They load into your own runtime; your game files stay untouched. Press {keys} or {altKey} in-game for the VIper Trainer."
-  }
+  },
+  "app.attach.held": "The game waits for you: press Play when you're ready.",
+  "app.attach.running": "The game is running. Play brings it to the front.",
+  "app.runtimes.saves": "Saves: {path} (VIper's save folder, shared by every runtime)",
+  "app.runtimes.savesYourVar": "Saves: {path} (your {variable})",
+  "app.runtimes.savesOwn": "Keeps its own saves: {path}. VIper copies them into its save folder.",
+  "app.runtimes.savesOwnLauncher": "Keeps its own saves in its launcher's folder.",
+  "app.runtimes.savesAlso": "Started through launch.ps1, it keeps its own saves in {path}; VIper copies them in.",
+  "app.saves.importedAt": "Last import into VIper's save folder: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} save from {from} ({path})",
+    "other": "{count} saves from {from} ({path})"
+  },
+  "app.saves.conflict": "VIper kept “{kept}” ({keptTime}, {keptVersions} saves in that slot) because it is the later save. {from} has “{other}” ({otherTime}, {otherVersions} saves), which may have more progress.",
+  "app.saves.useThat": "Use that save"
 }

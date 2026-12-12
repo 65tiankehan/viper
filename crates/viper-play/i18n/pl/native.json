@@ -76,13 +76,13 @@
   "native.launch.found": "Znaleziono {path}",
   "native.launch.gameExeNotFound": "W tym folderze nie ma pliku wykonywalnego gry. Wybierz plik .exe gry, aby kontynuować.",
   "native.launch.leilaEngineMissing": "Silnik Leila nie jest jeszcze rozpakowany ({path}): otwórz launcher Leila, naciśnij Graj, a potem ponownie uruchom grę z VIper.",
-  "native.launch.linkingMods": "Podpinanie modów z folderu modów do kopii gry...\nOryginalny plik nie jest zmieniany.",
+  "native.launch.linkingMods": "Wstawianie VIper do Twojego runtime'u i sprawdzanie modów...\nPliki gry nie są zmieniane.",
   "native.launch.lookingForUpdate": "Szukanie nowszej wersji VIper...",
   "native.launch.lostGameProcess": "utracono proces gry: {error}",
   "native.launch.noGameWindow": "Gra nie pokazała jeszcze okna ({seconds} s). {runtime} nadal działa, a VIper czeka dalej. To, co zgłasza, jest w launcher.log.",
   "native.launch.moreThanOneGame": "Podano więcej niż jeden plik gry.",
   "native.launch.noGameChosen": "nie wybrano pliku wykonywalnego gry",
-  "native.launch.patchingRuntime": "Patchowanie runtime’u, by obsługiwał zmodowany exe gry...",
+  "native.launch.patchingRuntime": "Sprawdzanie emulatora...",
   "native.launch.pressPlayChooseExe": "Naciśnij Graj, gdy będziesz gotowy — zostaniesz poproszony o wybór pliku .exe gry.",
   "native.launch.ready": "Gotowe: {file}",
   "native.launch.runtimeNeedsPath": "--runtime wymaga ścieżki do victory.exe",
@@ -221,7 +221,7 @@
   "native.step.checkUpdates": "Sprawdzanie aktualizacji",
   "native.step.downloadEmulator": "Pobieranie domyślnego emulatora",
   "native.step.findGame": "Szukanie gry",
-  "native.step.patchVictory": "Patchowanie VIctory, by obsługiwał zmodowany exe gry",
+  "native.step.patchVictory": "Sprawdzanie emulatora",
   "native.step.startGame": "Uruchamianie gry",
   "native.store.allUpToDate": "Wszystkie mody są aktualne",
   "native.store.badCatalog": "katalog sklepu: {error}",
@@ -304,5 +304,11 @@
   "native.runtimes.on": "VIper jest włączony dla tego środowiska.",
   "native.runtimes.off": "VIper jest wyłączony dla tego środowiska.",
   "native.runtimes.findTitle": "Wskaż program swojego środowiska (.exe)",
-  "native.runtimes.added": "Dodano {runtime}: VIper wczyta się do niego od następnego uruchomienia."
+  "native.runtimes.added": "Dodano {runtime}: VIper wczyta się do niego od następnego uruchomienia.",
+  "native.notice.loaded": {
+    "one": "VIper wczytany · mody: {count} · F4 – menu",
+    "few": "VIper wczytany · mody: {count} · F4 – menu",
+    "many": "VIper wczytany · mody: {count} · F4 – menu",
+    "other": "VIper wczytany · mody: {count} · F4 – menu"
+  }
 }

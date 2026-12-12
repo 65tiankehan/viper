@@ -76,13 +76,13 @@
   "native.launch.found": "تم العثور على {path}",
   "native.launch.gameExeNotFound": "لم يُعثر على الملف التنفيذي للعبة في هذا المجلد. اختر ملف ‎.exe الخاص باللعبة للمتابعة.",
   "native.launch.leilaEngineMissing": "محرك Leila لم يُفك ضغطه بعد ({path}): افتح مشغّل Leila مرة واحدة واضغط Play، ثم شغّل اللعبة من VIper مجددًا.",
-  "native.launch.linkingMods": "جارٍ ربط المودات من مجلد المودات بنسخة من اللعبة...\nملفك الأصلي لا يتغيّر.",
+  "native.launch.linkingMods": "جارٍ وضع VIper في بيئة التشغيل لديك وفحص المودات...\nلا تتغير ملفات اللعبة.",
   "native.launch.lookingForUpdate": "جارٍ البحث عن إصدار أحدث من VIper...",
   "native.launch.lostGameProcess": "فُقدت عملية اللعبة: {error}",
   "native.launch.noGameWindow": "لم تُظهر اللعبة نافذة بعد ({seconds} ث). لا يزال {runtime} قيد التشغيل، ويواصل VIper الانتظار. ما يُبلغ عنه موجود في launcher.log.",
   "native.launch.moreThanOneGame": "تم تحديد أكثر من ملف لعبة واحد.",
   "native.launch.noGameChosen": "لم يتم اختيار ملف تنفيذي للعبة",
-  "native.launch.patchingRuntime": "جارٍ تعديل بيئة التشغيل للسماح بملف exe معدّل للعبة...",
+  "native.launch.patchingRuntime": "جارٍ فحص المحاكي...",
   "native.launch.pressPlayChooseExe": "اضغط «العب» عندما تكون جاهزًا — سيُطلب منك اختيار ملف ‎.exe الخاص باللعبة.",
   "native.launch.ready": "جاهز: {file}",
   "native.launch.runtimeNeedsPath": "الخيار --runtime يحتاج مسار ملف victory.exe",
@@ -225,7 +225,7 @@
   "native.step.checkUpdates": "التحقق من التحديثات",
   "native.step.downloadEmulator": "تنزيل المحاكي الافتراضي",
   "native.step.findGame": "البحث عن لعبتك",
-  "native.step.patchVictory": "تعديل VIctory للسماح بملف exe معدّل للعبة",
+  "native.step.patchVictory": "جارٍ فحص المحاكي",
   "native.step.startGame": "تشغيل اللعبة",
   "native.store.allUpToDate": "كل المودات محدّثة",
   "native.store.badCatalog": "كتالوج المتجر: {error}",
@@ -316,5 +316,13 @@
   "native.runtimes.on": "VIper مفعّل لبيئة التشغيل هذه.",
   "native.runtimes.off": "VIper معطّل لبيئة التشغيل هذه.",
   "native.runtimes.findTitle": "ابحث عن برنامج بيئة التشغيل (.exe)",
-  "native.runtimes.added": "أُضيفت {runtime}: سيُحمَّل VIper فيها من التشغيل التالي."
+  "native.runtimes.added": "أُضيفت {runtime}: سيُحمَّل VIper فيها من التشغيل التالي.",
+  "native.notice.loaded": {
+    "zero": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
+    "one": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
+    "two": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
+    "few": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
+    "many": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة",
+    "other": "تم تحميل VIper · عدد المودات: {count} · F4 للقائمة"
+  }
 }

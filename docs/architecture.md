@@ -228,6 +228,48 @@ later; the first streamed UI movie follows 2.8-18 s after the map.
   `%LOCALAPPDATA%\VIper\runtimes.toml`; `VIPER_OFF=1` keeps the stub and proxy out of one start.
   The stub and the proxy never start the core inside `viper.exe` (which imports `xinput1_4.dll` too).
 
+**A game started without viper.exe** (from the runtime's own exe or launcher). The core sees no
+`VIPER_FROM_LAUNCHER` in the game's environment (`viper.exe` sets it on the games it starts) and,
+once the hooks are in:
+
+* starts the launcher beside the game: `viper.exe --attach <game pid>`, the `viper.exe` whose path the
+  install pass wrote into `<VIper folder>\launcher.txt`. A launcher already open takes the game over
+  instead (`WM_COPYDATA` "attach:<pid>"). The launcher shows that game: "Running from <runtime>",
+  the mods, the store and the settings; no runtime selector, no game picker (the core puts the game's
+  executable into the status file, `game_exe`: the runtime's command-line argument naming it, or the
+  file behind the game's image mapping), no launch steps. Play brings the game to the front and
+  closes the launcher.
+* can hold the title before its first instruction until Play: the entry point (MSVC's
+  `sub rsp,28h; call; add rsp,28h; jmp`) jumps through a stub that waits on `Local\VIperPlay-<pid>`.
+  It never waits for nothing: the launcher rewrites `<VIper folder>\status\<pid>.launcher` every
+  2 s, and the title goes on when that file does not appear within 10 s, goes stale for 10 s, or is
+  removed (the launcher closed). The hold is on only for runtimes where a held title was tested and
+  came through (`attach::hold_proven`); `VIPER_HOLD=1`/`0` forces it for a test.
+* gives the built-in host mod (`viper_hotload.dll`, in every mods folder) the startup notice for
+  its `VIPER_NOTICE` export: "VIper loaded · N mods · F4 for the menu" in the player's language
+  (`<VIper folder>\notice.txt`, written by the launcher), shown once the player is in the game.
+  This happens for every game, `viper.exe`'s too.
+
+**Saves.** Every runtime keeps the game's saves in `<VIper folder>\data`, however the game is
+started: the install pass puts that folder into `VICTORY_DATA_DIR` (VIctory, ReVIctory, FoxHound,
+VIctory-xmem, VIctory-NVIDIA), `DARNER_DATA_DIR` (Darner) and `LARP_DATA_DIR` (LARP, LARP (AMD)) in
+the user's environment (`HKCU\Environment`, announced with `WM_SETTINGCHANGE`), unless the player
+set one to a folder of their own (that folder is used and shown) or switched "Share saves" off
+(VIper takes out what it set). Runtimes whose own launcher sets the folder keep their own: LARP
+started through its package's `launch.ps1` (`<package>\data`), VODKA, Leila. Each runtime's own
+default (checked with its `config` command): VIctory `%LOCALAPPDATA%\victory\data` (or
+`%VICTORY_HOME%\data`), ReVIctory `%LOCALAPPDATA%\revictory\data` (it ignores `VICTORY_HOME`),
+Darner `%DARNER_HOME%\data`, LARP `%LOCALAPPDATA%\larp\data`. At install, at every launcher start
+and before `viper.exe` starts a game, `saves::import_all` brings the saves from every other place
+(`viper_patch::loader::save_sources`: those defaults, a player's own variable, `data` and `state`
+beside every runtime VIper knows of, LARP packages, the game and program folders'
+`runtimes\...\data`) into VIper's folder slot by slot: a slot it lacks is added, a slot is replaced
+only by a later save (the save's own time), replaced slots are backed up first, and nothing but
+saves (and the game's `storage` into an empty folder) is copied. An older save with many more
+versions than the one kept is reported as a conflict (a new game's first autosave is later than a
+long-played save): the Saves section names both, with "Use that save". `saves-import.json` holds
+what came from where; "Your runtimes" shows where each runtime's saves are.
+
 **Where mods keep their files.** Everything lives in the VIper folder, the same for every runtime:
 `viper.toml`, `mods\*.dll` and `mods\<name>.toml` (key bindings), `mods\<package>.log`,
 `mods\<package>\settings.toml` and storage, `mods\models\`, `hotreload\`, `logs\viper-core.log`.

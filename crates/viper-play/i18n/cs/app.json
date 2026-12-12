@@ -422,5 +422,20 @@
     "one": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer.",
     "few": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer.",
     "other": "Aktivní mody: {count}. Načítají se do vašeho vlastního prostředí; soubory hry zůstávají nedotčené. Stiskněte ve hře {keys} nebo {altKey} pro VIper Trainer."
-  }
+  },
+  "app.attach.held": "Hra na vás čeká: až budete připraveni, stiskněte Hrát.",
+  "app.attach.running": "Hra běží. Hrát ji přenese do popředí.",
+  "app.runtimes.saves": "Uložené hry: {path} (složka uložených her VIperu, společná pro všechny runtimy)",
+  "app.runtimes.savesYourVar": "Uložené hry: {path} (vaše {variable})",
+  "app.runtimes.savesOwn": "Má vlastní uložené hry: {path}. VIper je kopíruje do své složky uložených her.",
+  "app.runtimes.savesOwnLauncher": "Má vlastní uložené hry ve složce svého launcheru.",
+  "app.runtimes.savesAlso": "Spuštěný přes launch.ps1 má vlastní uložené hry v {path}; VIper je kopíruje.",
+  "app.saves.importedAt": "Poslední import do složky uložených her VIperu: {time}",
+  "app.saves.importedFrom": {
+    "one": "Uložené hry z {from} ({path}): {count}",
+    "few": "Uložené hry z {from} ({path}): {count}",
+    "other": "Uložené hry z {from} ({path}): {count}"
+  },
+  "app.saves.conflict": "VIper ponechal „{kept}“ ({keptTime}, uložení v tomto slotu: {keptVersions}), protože je to pozdější uložení. {from} má „{other}“ ({otherTime}, uložení: {otherVersions}), které může mít větší postup.",
+  "app.saves.useThat": "Použít toto uložení"
 }

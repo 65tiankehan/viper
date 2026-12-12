@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "सक्रिय मॉड: {count}। ये आपके अपने रनटाइम में लोड होते हैं; आपकी गेम फ़ाइलें अछूती रहती हैं। VIper ट्रेनर के लिए गेम में {keys} या {altKey} दबाएँ।",
     "other": "सक्रिय मॉड: {count}। ये आपके अपने रनटाइम में लोड होते हैं; आपकी गेम फ़ाइलें अछूती रहती हैं। VIper ट्रेनर के लिए गेम में {keys} या {altKey} दबाएँ।"
-  }
+  },
+  "app.attach.held": "गेम आपका इंतज़ार कर रहा है: तैयार होने पर Play दबाएँ।",
+  "app.attach.running": "गेम चल रहा है। Play उसे सामने लाता है।",
+  "app.runtimes.saves": "सेव: {path} (VIper का सेव फ़ोल्डर, सभी रनटाइम के लिए साझा)",
+  "app.runtimes.savesYourVar": "सेव: {path} (आपका {variable})",
+  "app.runtimes.savesOwn": "अपने सेव खुद रखता है: {path}। VIper उन्हें अपने सेव फ़ोल्डर में कॉपी करता है।",
+  "app.runtimes.savesOwnLauncher": "अपने सेव अपने लॉन्चर के फ़ोल्डर में रखता है।",
+  "app.runtimes.savesAlso": "launch.ps1 से चलाने पर यह अपने सेव {path} में रखता है; VIper उन्हें कॉपी करता है।",
+  "app.saves.importedAt": "VIper के सेव फ़ोल्डर में पिछला इंपोर्ट: {time}",
+  "app.saves.importedFrom": {
+    "one": "{from} ({path}) से सेव: {count}",
+    "other": "{from} ({path}) से सेव: {count}"
+  },
+  "app.saves.conflict": "VIper ने “{kept}” रखा ({keptTime}, उस स्लॉट में {keptVersions} सेव) क्योंकि वह बाद का सेव है। {from} में “{other}” है ({otherTime}, {otherVersions} सेव), जिसमें शायद ज़्यादा प्रगति हो।",
+  "app.saves.useThat": "वह सेव इस्तेमाल करें"
 }

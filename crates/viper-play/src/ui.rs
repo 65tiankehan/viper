@@ -297,6 +297,7 @@ enum Msg {
     YourRuntimes {
         list: Option<Vec<viper_patch::loader::RuntimeView>>,
         running: Option<viper_patch::loader::StatusFile>,
+        saves_import: Option<crate::saves::ImportReport>,
     },
     /// Background save-folder scan finished.
     SavesScanned {
@@ -701,6 +702,10 @@ struct UiState<'a> {
     your_runtimes: &'a [viper_patch::loader::RuntimeView],
     running: Option<&'a viper_patch::loader::StatusFile>,
     launched_by_viper: bool,
+    /// The game this launcher shows, which the player started without `viper.exe` (`attach`).
+    attached_pid: Option<u32>,
+    /// What the last import brought into VIper's save folder.
+    saves_import: Option<&'a crate::saves::ImportReport>,
     active_saves_path: Option<&'a str>,
     detected_saves: &'a [crate::saves::DetectedSaveSource],
     beta_visible: bool,
@@ -879,6 +884,7 @@ struct Shared {
     custom_launch_args: String,
     share_saves: bool,
     your_runtimes: Vec<viper_patch::loader::RuntimeView>,
+    saves_import: Option<crate::saves::ImportReport>,
     running: Option<viper_patch::loader::StatusFile>,
     active_saves_path: Option<String>,
     detected_saves: Vec<crate::saves::DetectedSaveSource>,
@@ -961,6 +967,7 @@ impl Shared {
             custom_launch_args: String::new(),
             share_saves: true,
             your_runtimes: Vec::new(),
+            saves_import: None,
             running: None,
             active_saves_path: crate::saves::shared_saves_dir().map(|p| p.display().to_string()),
             detected_saves: Vec::new(),
@@ -2409,7 +2416,8 @@ fn post_runtimes(hwnd: HWND, list: bool) {
     let Some(home) = viper_patch::loader::home() else { return };
     let running = viper_patch::loader::running(&home);
     let list = list.then(|| viper_patch::loader::plan(&viper_patch::cli::program_dir(), &home, &viper_patch::loader::Folders::here()));
-    post_msg(hwnd, Msg::YourRuntimes { list, running });
+    let saves_import = crate::saves::last_import(&home);
+    post_msg(hwnd, Msg::YourRuntimes { list, running, saves_import });
 }
 
 fn post_msg(hwnd: HWND, m: Msg) {
@@ -2836,7 +2844,9 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         share_saves: s.share_saves,
         your_runtimes: &s.your_runtimes,
         running: s.running.as_ref(),
-        launched_by_viper: s.program_dir.is_some(),
+        launched_by_viper: s.program_dir.is_some() && crate::attach::ATTACHED.load(Ordering::Acquire) == 0,
+        attached_pid: Some(crate::attach::ATTACHED.load(Ordering::Acquire)).filter(|&p| p != 0),
+        saves_import: s.saves_import.as_ref(),
         active_saves_path: s.active_saves_path.as_deref(),
         detected_saves: &s.detected_saves,
         beta_visible: beta_visible(&s),
@@ -2951,7 +2961,7 @@ fn note_no_game_window(pid: u32, all: &[crate::system::Proc], tree: &[crate::sys
 }
 
 /// The visible top-level window of process `pid` (the game's), if it shows one.
-fn game_window(pid: u32) -> Option<HWND> {
+pub(crate) fn game_window(pid: u32) -> Option<HWND> {
     struct Find {
         pid: u32,
         found: HWND,
@@ -3593,7 +3603,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 );
                 let toast = match dst {
                     Some(dst_dir) => match crate::saves::import_saves_from(Path::new(&source_path), &dst_dir) {
-                        Ok(summary) => match summary.backup_path {
+                        Ok(summary) => match {
+                            crate::saves::conflict_settled(Path::new(&source_path));
+                            summary.backup_path
+                        } {
                             Some(b) => trn!("native.saves.importedWithBackup", summary.files_copied, backup = b.display()),
                             None => trn!("native.saves.imported", summary.files_copied),
                         },
@@ -4462,6 +4475,36 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             info.ptMinTrackSize.y = px(560);
             0
         }
+        // `viper.exe --attach <pid>` found this launcher open: show that game here.
+        0x004A /* WM_COPYDATA */ => {
+            #[repr(C)]
+            struct CopyData {
+                data: usize,
+                len: u32,
+                ptr: *const u8,
+            }
+            let cd = unsafe { &*(l as *const CopyData) };
+            if cd.ptr.is_null() || cd.len > 64 {
+                return 0;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(cd.ptr, cd.len as usize) };
+            let Some(pid) = crate::attach::pid_from_copydata(bytes) else { return 0 };
+            crate::attach::attach(pid);
+            unsafe {
+                ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
+            }
+            post_runtimes(hwnd, true);
+            // That game's folder is the game folder from now on (mods, saves, beta logs).
+            let h = hwnd as isize;
+            std::thread::spawn(move || {
+                if let Some(dir) = crate::attach::game_exe(pid, std::time::Duration::from_secs(5)).and_then(|e| e.parent().map(PathBuf::from)) {
+                    crate::i18n::set_game_dir(&dir);
+                    post_msg(h as HWND, Msg::GameDir(dir));
+                }
+            });
+            1
+        }
         WM_VIPER => {
             let m = *unsafe { Box::from_raw(l as *mut Msg) };
             if let Msg::Ipc(body) = m {
@@ -4680,11 +4723,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.share_saves = enabled;
                     refresh_saves_in_state(&mut s);
                 }
-                Msg::YourRuntimes { list, running } => {
+                Msg::YourRuntimes { list, running, saves_import } => {
                     if let Some(l) = list {
                         s.your_runtimes = l;
                     }
                     s.running = running;
+                    s.saves_import = saves_import;
                 }
                 Msg::SavesScanned { active_path, sources } => {
                     s.active_saves_path = active_path;

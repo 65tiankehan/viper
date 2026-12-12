@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Ενεργά mods: {count}. Φορτώνονται στο δικό σας περιβάλλον εκτέλεσης· τα αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πατήστε {keys} ή {altKey} στο παιχνίδι για τον VIper Trainer.",
     "other": "Ενεργά mods: {count}. Φορτώνονται στο δικό σας περιβάλλον εκτέλεσης· τα αρχεία του παιχνιδιού μένουν ανέγγιχτα. Πατήστε {keys} ή {altKey} στο παιχνίδι για τον VIper Trainer."
-  }
+  },
+  "app.attach.held": "Το παιχνίδι σάς περιμένει: πατήστε Παίξε όταν είστε έτοιμοι.",
+  "app.attach.running": "Το παιχνίδι τρέχει. Το Παίξε το φέρνει μπροστά.",
+  "app.runtimes.saves": "Αποθηκεύσεις: {path} (ο φάκελος αποθηκεύσεων του VIper, κοινός για όλα τα runtimes)",
+  "app.runtimes.savesYourVar": "Αποθηκεύσεις: {path} (η δική σας {variable})",
+  "app.runtimes.savesOwn": "Κρατά τις δικές του αποθηκεύσεις: {path}. Το VIper τις αντιγράφει στον φάκελό του.",
+  "app.runtimes.savesOwnLauncher": "Κρατά τις δικές του αποθηκεύσεις στον φάκελο του launcher του.",
+  "app.runtimes.savesAlso": "Όταν ξεκινά μέσω launch.ps1 κρατά τις αποθηκεύσεις του στο {path}· το VIper τις αντιγράφει.",
+  "app.saves.importedAt": "Τελευταία εισαγωγή στον φάκελο αποθηκεύσεων του VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} αποθήκευση από {from} ({path})",
+    "other": "{count} αποθηκεύσεις από {from} ({path})"
+  },
+  "app.saves.conflict": "Το VIper κράτησε το «{kept}» ({keptTime}, {keptVersions} αποθηκεύσεις σε αυτή τη θέση) επειδή είναι το πιο πρόσφατο. Το {from} έχει το «{other}» ({otherTime}, {otherVersions} αποθηκεύσεις), που ίσως έχει περισσότερη πρόοδο.",
+  "app.saves.useThat": "Χρήση αυτής της αποθήκευσης"
 }

@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktive moder: {count}. De lastes inn i ditt eget kjøremiljø; spillfilene forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer.",
     "other": "Aktive moder: {count}. De lastes inn i ditt eget kjøremiljø; spillfilene forblir urørt. Trykk {keys} eller {altKey} i spillet for VIper Trainer."
-  }
+  },
+  "app.attach.held": "Spillet venter på deg: trykk Spill når du er klar.",
+  "app.attach.running": "Spillet kjører. Spill henter det fram.",
+  "app.runtimes.saves": "Lagrede spill: {path} (VIpers mappe for lagrede spill, delt av alle runtimer)",
+  "app.runtimes.savesYourVar": "Lagrede spill: {path} (din {variable})",
+  "app.runtimes.savesOwn": "Har egne lagrede spill: {path}. VIper kopierer dem inn i sin mappe.",
+  "app.runtimes.savesOwnLauncher": "Har egne lagrede spill i launcherens mappe.",
+  "app.runtimes.savesAlso": "Startet via launch.ps1 har den egne lagrede spill i {path}; VIper kopierer dem inn.",
+  "app.saves.importedAt": "Siste import til VIpers mappe for lagrede spill: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} lagret spill fra {from} ({path})",
+    "other": "{count} lagrede spill fra {from} ({path})"
+  },
+  "app.saves.conflict": "VIper beholdt «{kept}» ({keptTime}, {keptVersions} lagringer i den plassen) fordi det er det nyeste. {from} har «{other}» ({otherTime}, {otherVersions} lagringer), som kanskje har mer fremgang.",
+  "app.saves.useThat": "Bruk det lagrede spillet"
 }

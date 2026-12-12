@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Etkin mod: {count}. Kendi çalışma ortamınıza yüklenirler; oyun dosyalarınız değişmez. VIper Trainer için oyunda {keys} veya {altKey} tuşuna basın.",
     "other": "Etkin mod: {count}. Kendi çalışma ortamınıza yüklenirler; oyun dosyalarınız değişmez. VIper Trainer için oyunda {keys} veya {altKey} tuşuna basın."
-  }
+  },
+  "app.attach.held": "Oyun sizi bekliyor: hazır olduğunuzda Oyna'ya basın.",
+  "app.attach.running": "Oyun çalışıyor. Oyna onu öne getirir.",
+  "app.runtimes.saves": "Kayıtlar: {path} (VIper'ın kayıt klasörü, tüm runtime'lar için ortak)",
+  "app.runtimes.savesYourVar": "Kayıtlar: {path} (sizin {variable})",
+  "app.runtimes.savesOwn": "Kendi kayıtlarını tutar: {path}. VIper onları kendi kayıt klasörüne kopyalar.",
+  "app.runtimes.savesOwnLauncher": "Kendi kayıtlarını launcher'ının klasöründe tutar.",
+  "app.runtimes.savesAlso": "launch.ps1 ile başlatıldığında kendi kayıtlarını {path} içinde tutar; VIper onları kopyalar.",
+  "app.saves.importedAt": "VIper kayıt klasörüne son aktarım: {time}",
+  "app.saves.importedFrom": {
+    "one": "{from} ({path}) kaynağından {count} kayıt",
+    "other": "{from} ({path}) kaynağından {count} kayıt"
+  },
+  "app.saves.conflict": "VIper “{kept}” kaydını tuttu ({keptTime}, o yuvada {keptVersions} kayıt), çünkü daha yeni olan bu. {from} içinde “{other}” var ({otherTime}, {otherVersions} kayıt); daha fazla ilerleme içerebilir.",
+  "app.saves.useThat": "O kaydı kullan"
 }

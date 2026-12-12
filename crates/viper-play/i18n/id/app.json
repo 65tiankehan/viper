@@ -408,5 +408,18 @@
   "app.running.unsupported": "Berjalan dari {runtime} · versi game ini tidak didukung VIper; game berjalan tanpa mod",
   "app.hero.activeModsLoader": {
     "other": "Mod aktif: {count}. Mod dimuat ke runtime Anda sendiri; file game tetap utuh. Tekan {keys} atau {altKey} di dalam game untuk VIper Trainer."
-  }
+  },
+  "app.attach.held": "Game menunggumu: tekan Main saat kamu siap.",
+  "app.attach.running": "Game sedang berjalan. Main membawanya ke depan.",
+  "app.runtimes.saves": "Simpanan: {path} (folder simpanan VIper, dipakai bersama semua runtime)",
+  "app.runtimes.savesYourVar": "Simpanan: {path} ({variable} milikmu)",
+  "app.runtimes.savesOwn": "Punya simpanan sendiri: {path}. VIper menyalinnya ke folder simpanannya.",
+  "app.runtimes.savesOwnLauncher": "Punya simpanan sendiri di folder launcher-nya.",
+  "app.runtimes.savesAlso": "Jika dijalankan lewat launch.ps1, simpanannya ada di {path}; VIper menyalinnya.",
+  "app.saves.importedAt": "Impor terakhir ke folder simpanan VIper: {time}",
+  "app.saves.importedFrom": {
+    "other": "{count} simpanan dari {from} ({path})"
+  },
+  "app.saves.conflict": "VIper menyimpan “{kept}” ({keptTime}, {keptVersions} simpanan di slot itu) karena itu simpanan yang lebih baru. {from} punya “{other}” ({otherTime}, {otherVersions} simpanan), yang mungkin punya progres lebih jauh.",
+  "app.saves.useThat": "Pakai simpanan itu"
 }

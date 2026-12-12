@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Mods actifs : {count}. Ils se chargent dans votre propre runtime ; les fichiers du jeu restent intacts. Appuyez sur {keys} ou {altKey} en jeu pour ouvrir le VIper Trainer.",
     "other": "Mods actifs : {count}. Ils se chargent dans votre propre runtime ; les fichiers du jeu restent intacts. Appuyez sur {keys} ou {altKey} en jeu pour ouvrir le VIper Trainer."
-  }
+  },
+  "app.attach.held": "Le jeu vous attend : appuyez sur Jouer quand vous êtes prêt.",
+  "app.attach.running": "Le jeu tourne. Jouer le met au premier plan.",
+  "app.runtimes.saves": "Sauvegardes : {path} (le dossier de sauvegardes de VIper, partagé par tous les runtimes)",
+  "app.runtimes.savesYourVar": "Sauvegardes : {path} (votre {variable})",
+  "app.runtimes.savesOwn": "Garde ses propres sauvegardes : {path}. VIper les copie dans son dossier de sauvegardes.",
+  "app.runtimes.savesOwnLauncher": "Garde ses propres sauvegardes dans le dossier de son launcher.",
+  "app.runtimes.savesAlso": "Lancé via launch.ps1, il garde ses propres sauvegardes dans {path} ; VIper les copie.",
+  "app.saves.importedAt": "Dernière importation dans le dossier de sauvegardes de VIper : {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} sauvegarde de {from} ({path})",
+    "other": "{count} sauvegardes de {from} ({path})"
+  },
+  "app.saves.conflict": "VIper a gardé « {kept} » ({keptTime}, {keptVersions} sauvegardes dans cet emplacement) car c'est la plus récente. {from} contient « {other} » ({otherTime}, {otherVersions} sauvegardes), qui a peut-être plus de progression.",
+  "app.saves.useThat": "Utiliser cette sauvegarde"
 }

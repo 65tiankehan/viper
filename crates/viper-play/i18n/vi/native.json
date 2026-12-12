@@ -76,13 +76,13 @@
   "native.launch.found": "Đã tìm thấy {path}",
   "native.launch.gameExeNotFound": "Không tìm thấy file chạy game trong thư mục này. Hãy chọn file .exe của game để tiếp tục.",
   "native.launch.leilaEngineMissing": "Engine của Leila chưa được giải nén ({path}): mở launcher của Leila một lần, nhấn Play, rồi khởi động game lại từ VIper.",
-  "native.launch.linkingMods": "Đang liên kết các mod trong thư mục mod vào một bản sao của game...\nFile gốc của bạn không bị thay đổi.",
+  "native.launch.linkingMods": "Đang đưa VIper vào runtime của bạn và kiểm tra mod...\nTệp game của bạn không bị thay đổi.",
   "native.launch.lookingForUpdate": "Đang tìm phiên bản VIper mới hơn...",
   "native.launch.lostGameProcess": "mất kết nối với tiến trình game: {error}",
   "native.launch.noGameWindow": "Trò chơi chưa hiển thị cửa sổ ({seconds} giây). {runtime} vẫn đang chạy và VIper tiếp tục chờ. Nội dung nó báo cáo nằm trong launcher.log.",
   "native.launch.moreThanOneGame": "Có nhiều hơn một file game được chỉ định.",
   "native.launch.noGameChosen": "chưa chọn file chạy game",
-  "native.launch.patchingRuntime": "Đang vá runtime để cho phép exe game đã mod...",
+  "native.launch.patchingRuntime": "Đang kiểm tra trình giả lập...",
   "native.launch.pressPlayChooseExe": "Nhấn Chơi khi sẵn sàng — bạn sẽ được yêu cầu chọn file .exe của game.",
   "native.launch.ready": "Sẵn sàng: {file}",
   "native.launch.runtimeNeedsPath": "--runtime cần đường dẫn tới một victory.exe",
@@ -215,7 +215,7 @@
   "native.step.checkUpdates": "Đang kiểm tra cập nhật",
   "native.step.downloadEmulator": "Đang tải trình giả lập mặc định",
   "native.step.findGame": "Đang tìm game của bạn",
-  "native.step.patchVictory": "Đang vá VIctory để cho phép exe game đã mod",
+  "native.step.patchVictory": "Đang kiểm tra trình giả lập",
   "native.step.startGame": "Đang khởi động game",
   "native.store.allUpToDate": "Mọi mod đều là bản mới nhất",
   "native.store.badCatalog": "danh mục Chợ mod: {error}",
@@ -286,5 +286,8 @@
   "native.runtimes.on": "VIper đang bật cho runtime này.",
   "native.runtimes.off": "VIper đang tắt cho runtime này.",
   "native.runtimes.findTitle": "Tìm chương trình runtime của bạn (.exe)",
-  "native.runtimes.added": "Đã thêm {runtime}: VIper sẽ được nạp vào từ lần khởi động tới."
+  "native.runtimes.added": "Đã thêm {runtime}: VIper sẽ được nạp vào từ lần khởi động tới.",
+  "native.notice.loaded": {
+    "other": "Đã tải VIper · {count} mod · F4 để mở menu"
+  }
 }

@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Actieve mods: {count}. Ze laden in je eigen runtime; je spelbestanden blijven onaangeroerd. Druk in het spel op {keys} of {altKey} voor de VIper Trainer.",
     "other": "Actieve mods: {count}. Ze laden in je eigen runtime; je spelbestanden blijven onaangeroerd. Druk in het spel op {keys} of {altKey} voor de VIper Trainer."
-  }
+  },
+  "app.attach.held": "De game wacht op je: druk op Spelen als je klaar bent.",
+  "app.attach.running": "De game draait. Spelen haalt hem naar voren.",
+  "app.runtimes.saves": "Opslagen: {path} (de opslagmap van VIper, gedeeld door alle runtimes)",
+  "app.runtimes.savesYourVar": "Opslagen: {path} (je eigen {variable})",
+  "app.runtimes.savesOwn": "Houdt eigen opslagen bij: {path}. VIper kopieert ze naar zijn opslagmap.",
+  "app.runtimes.savesOwnLauncher": "Houdt eigen opslagen bij in de map van zijn launcher.",
+  "app.runtimes.savesAlso": "Gestart via launch.ps1 houdt hij eigen opslagen bij in {path}; VIper kopieert ze.",
+  "app.saves.importedAt": "Laatste import naar de opslagmap van VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} opslag uit {from} ({path})",
+    "other": "{count} opslagen uit {from} ({path})"
+  },
+  "app.saves.conflict": "VIper heeft “{kept}” gehouden ({keptTime}, {keptVersions} opslagen in die plek) omdat dat de latere is. {from} heeft “{other}” ({otherTime}, {otherVersions} opslagen), met misschien meer voortgang.",
+  "app.saves.useThat": "Die opslag gebruiken"
 }

@@ -408,5 +408,18 @@
   "app.running.unsupported": "{runtime}에서 실행 중 · VIper가 이 게임 빌드를 지원하지 않아 모드 없이 실행됩니다",
   "app.hero.activeModsLoader": {
     "other": "활성 모드: {count}. 사용 중인 런타임에 로드되며 게임 파일은 그대로 유지됩니다. 게임에서 {keys} 또는 {altKey}를 눌러 VIper 트레이너를 여세요."
-  }
+  },
+  "app.attach.held": "게임이 기다리고 있습니다. 준비되면 플레이를 누르세요.",
+  "app.attach.running": "게임이 실행 중입니다. 플레이를 누르면 앞으로 가져옵니다.",
+  "app.runtimes.saves": "세이브: {path} (모든 런타임이 함께 쓰는 VIper 세이브 폴더)",
+  "app.runtimes.savesYourVar": "세이브: {path} (직접 설정한 {variable})",
+  "app.runtimes.savesOwn": "자체 세이브를 사용합니다: {path}. VIper가 세이브 폴더로 복사합니다.",
+  "app.runtimes.savesOwnLauncher": "런처 폴더에 자체 세이브를 둡니다.",
+  "app.runtimes.savesAlso": "launch.ps1로 시작하면 {path}에 자체 세이브를 둡니다. VIper가 복사합니다.",
+  "app.saves.importedAt": "VIper 세이브 폴더로 마지막 가져오기: {time}",
+  "app.saves.importedFrom": {
+    "other": "{from}({path})에서 세이브 {count}개"
+  },
+  "app.saves.conflict": "VIper는 더 나중 세이브인 “{kept}”({keptTime}, 이 슬롯 세이브 {keptVersions}회)를 남겼습니다. {from}에 “{other}”({otherTime}, 세이브 {otherVersions}회)가 있으며 진행이 더 많을 수 있습니다.",
+  "app.saves.useThat": "그 세이브 사용"
 }

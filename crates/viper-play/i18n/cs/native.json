@@ -76,13 +76,13 @@
   "native.launch.found": "Nalezeno {path}",
   "native.launch.gameExeNotFound": "Spustitelný soubor hry v této složce nebyl nalezen. Pokračujte výběrem souboru .exe hry.",
   "native.launch.leilaEngineMissing": "Engine Leila ještě není rozbalený ({path}): jednou otevřete launcher Leila, stiskněte Play a pak hru znovu spusťte z VIper.",
-  "native.launch.linkingMods": "Propojování modů ze složky modů do kopie hry...\nVáš původní soubor se nemění.",
+  "native.launch.linkingMods": "Vkládání VIperu do vašeho runtimu a kontrola módů...\nSoubory hry se nemění.",
   "native.launch.lookingForUpdate": "Hledání novější verze VIper...",
   "native.launch.lostGameProcess": "ztracen proces hry: {error}",
   "native.launch.noGameWindow": "Hra zatím nezobrazila okno ({seconds} s). {runtime} stále běží a VIper dál čeká. Co hlásí, najdete v launcher.log.",
   "native.launch.moreThanOneGame": "Bylo zadáno více než jeden soubor hry.",
   "native.launch.noGameChosen": "nebyl vybrán spustitelný soubor hry",
-  "native.launch.patchingRuntime": "Úprava runtimu pro spuštění upraveného .exe hry...",
+  "native.launch.patchingRuntime": "Kontrola emulátoru...",
   "native.launch.pressPlayChooseExe": "Až budete připraveni, stiskněte Hrát — budete vyzváni k výběru .exe hry.",
   "native.launch.ready": "Připraveno: {file}",
   "native.launch.runtimeNeedsPath": "--runtime vyžaduje cestu k victory.exe",
@@ -219,7 +219,7 @@
   "native.step.checkUpdates": "Kontrola aktualizací",
   "native.step.downloadEmulator": "Stahování výchozího emulátoru",
   "native.step.findGame": "Hledání hry",
-  "native.step.patchVictory": "Úprava VIctory pro spuštění upraveného .exe hry",
+  "native.step.patchVictory": "Kontrola emulátoru",
   "native.step.startGame": "Spouštění hry",
   "native.store.allUpToDate": "Všechny mody jsou aktuální",
   "native.store.badCatalog": "katalog obchodu: {error}",
@@ -298,5 +298,10 @@
   "native.runtimes.on": "VIper je pro toto prostředí zapnutý.",
   "native.runtimes.off": "VIper je pro toto prostředí vypnutý.",
   "native.runtimes.findTitle": "Najděte program svého prostředí (.exe)",
-  "native.runtimes.added": "{runtime} přidáno: VIper se do něj načte od příštího spuštění."
+  "native.runtimes.added": "{runtime} přidáno: VIper se do něj načte od příštího spuštění.",
+  "native.notice.loaded": {
+    "one": "VIper načten · módy: {count} · F4 pro menu",
+    "few": "VIper načten · módy: {count} · F4 pro menu",
+    "other": "VIper načten · módy: {count} · F4 pro menu"
+  }
 }

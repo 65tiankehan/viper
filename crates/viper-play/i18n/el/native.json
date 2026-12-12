@@ -76,13 +76,13 @@
   "native.launch.found": "Βρέθηκε: {path}",
   "native.launch.gameExeNotFound": "Δεν βρέθηκε το εκτελέσιμο του παιχνιδιού σε αυτόν τον φάκελο. Διάλεξε το .exe του παιχνιδιού για να συνεχίσεις.",
   "native.launch.leilaEngineMissing": "Η μηχανή του Leila δεν έχει αποσυμπιεστεί ακόμα ({path}): άνοιξε μία φορά τον launcher του Leila, πάτα Play και μετά ξεκίνα ξανά το παιχνίδι από το VIper.",
-  "native.launch.linkingMods": "Σύνδεση των mods του φακέλου mods σε ένα αντίγραφο του παιχνιδιού...\nΤο αρχικό σου αρχείο δεν αλλάζει.",
+  "native.launch.linkingMods": "Το VIper μπαίνει στο runtime σας και ελέγχονται τα mods σας...\nΤα αρχεία του παιχνιδιού δεν αλλάζουν.",
   "native.launch.lookingForUpdate": "Αναζήτηση νεότερου VIper...",
   "native.launch.lostGameProcess": "χάθηκε η διεργασία του παιχνιδιού: {error}",
   "native.launch.noGameWindow": "Το παιχνίδι δεν έχει δείξει ακόμη παράθυρο ({seconds} δ). Το {runtime} εξακολουθεί να τρέχει και το VIper συνεχίζει να περιμένει. Ό,τι αναφέρει βρίσκεται στο launcher.log.",
   "native.launch.moreThanOneGame": "Δόθηκαν περισσότερα από ένα αρχεία παιχνιδιού.",
   "native.launch.noGameChosen": "δεν επιλέχθηκε εκτελέσιμο παιχνιδιού",
-  "native.launch.patchingRuntime": "Patch του runtime ώστε να δέχεται το τροποποιημένο exe του παιχνιδιού...",
+  "native.launch.patchingRuntime": "Έλεγχος του εξομοιωτή...",
   "native.launch.pressPlayChooseExe": "Πάτα Παίξε όταν είσαι έτοιμος — θα σου ζητηθεί να διαλέξεις το .exe του παιχνιδιού.",
   "native.launch.ready": "Έτοιμο: {file}",
   "native.launch.runtimeNeedsPath": "το --runtime χρειάζεται τη διαδρομή ενός victory.exe",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Έλεγχος για ενημερώσεις",
   "native.step.downloadEmulator": "Λήψη του προεπιλεγμένου εξομοιωτή",
   "native.step.findGame": "Εντοπισμός του παιχνιδιού σου",
-  "native.step.patchVictory": "Patch του VIctory ώστε να δέχεται το τροποποιημένο exe",
+  "native.step.patchVictory": "Έλεγχος του εξομοιωτή",
   "native.step.startGame": "Εκκίνηση του παιχνιδιού",
   "native.store.allUpToDate": "Όλα τα mods είναι ενημερωμένα",
   "native.store.badCatalog": "κατάλογος καταστήματος: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "Το VIper είναι ενεργό για αυτό το περιβάλλον.",
   "native.runtimes.off": "Το VIper είναι ανενεργό για αυτό το περιβάλλον.",
   "native.runtimes.findTitle": "Βρείτε το πρόγραμμα του περιβάλλοντός σας (.exe)",
-  "native.runtimes.added": "Προστέθηκε το {runtime}: το VIper θα φορτώνεται σε αυτό από την επόμενη εκκίνηση."
+  "native.runtimes.added": "Προστέθηκε το {runtime}: το VIper θα φορτώνεται σε αυτό από την επόμενη εκκίνηση.",
+  "native.notice.loaded": {
+    "one": "Το VIper φορτώθηκε · {count} mod · F4 για το μενού",
+    "other": "Το VIper φορτώθηκε · {count} mods · F4 για το μενού"
+  }
 }

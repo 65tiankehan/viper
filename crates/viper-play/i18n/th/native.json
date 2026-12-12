@@ -76,13 +76,13 @@
   "native.launch.found": "พบ {path}",
   "native.launch.gameExeNotFound": "ไม่พบไฟล์รันเกมในโฟลเดอร์นี้ เลือกไฟล์ .exe ของเกมเพื่อดำเนินการต่อ",
   "native.launch.leilaEngineMissing": "เอนจินของ Leila ยังไม่ถูกแตกไฟล์ ({path}): เปิดลันเชอร์ของ Leila หนึ่งครั้ง กด Play แล้วเริ่มเกมจาก VIper อีกครั้ง",
-  "native.launch.linkingMods": "กำลังลิงก์ม็อดในโฟลเดอร์ม็อดเข้าสำเนาของเกม...\nไฟล์ต้นฉบับของคุณไม่ถูกเปลี่ยนแปลง",
+  "native.launch.linkingMods": "กำลังใส่ VIper ลงในรันไทม์และตรวจสอบม็อดของคุณ...\nไฟล์เกมของคุณจะไม่ถูกเปลี่ยน",
   "native.launch.lookingForUpdate": "กำลังหา VIper เวอร์ชันใหม่กว่า...",
   "native.launch.lostGameProcess": "ขาดการเชื่อมต่อกับโปรเซสของเกม: {error}",
   "native.launch.noGameWindow": "เกมยังไม่แสดงหน้าต่าง ({seconds} วินาที) {runtime} ยังทำงานอยู่ และ VIper ยังคงรอ สิ่งที่รายงานอยู่ใน launcher.log",
   "native.launch.moreThanOneGame": "ระบุไฟล์เกมมากกว่าหนึ่งไฟล์",
   "native.launch.noGameChosen": "ยังไม่ได้เลือกไฟล์รันเกม",
-  "native.launch.patchingRuntime": "กำลังแพตช์ runtime ให้รองรับ exe เกมที่ม็อดแล้ว...",
+  "native.launch.patchingRuntime": "กำลังตรวจสอบอีมูเลเตอร์...",
   "native.launch.pressPlayChooseExe": "กดเล่นเมื่อพร้อม — ระบบจะให้คุณเลือกไฟล์ .exe ของเกม",
   "native.launch.ready": "พร้อม: {file}",
   "native.launch.runtimeNeedsPath": "--runtime ต้องระบุพาธของ victory.exe",
@@ -215,7 +215,7 @@
   "native.step.checkUpdates": "กำลังตรวจหาอัปเดต",
   "native.step.downloadEmulator": "กำลังดาวน์โหลดอีมูเลเตอร์เริ่มต้น",
   "native.step.findGame": "กำลังหาเกมของคุณ",
-  "native.step.patchVictory": "กำลังแพตช์ VIctory ให้รองรับ exe เกมที่ม็อดแล้ว",
+  "native.step.patchVictory": "กำลังตรวจสอบอีมูเลเตอร์",
   "native.step.startGame": "กำลังเริ่มเกม",
   "native.store.allUpToDate": "ม็อดทั้งหมดเป็นเวอร์ชันล่าสุดแล้ว",
   "native.store.badCatalog": "แคตตาล็อกตลาดม็อด: {error}",
@@ -286,5 +286,8 @@
   "native.runtimes.on": "เปิด VIper สำหรับรันไทม์นี้แล้ว",
   "native.runtimes.off": "ปิด VIper สำหรับรันไทม์นี้แล้ว",
   "native.runtimes.findTitle": "ค้นหาโปรแกรมรันไทม์ของคุณ (.exe)",
-  "native.runtimes.added": "เพิ่ม {runtime} แล้ว: VIper จะโหลดเข้าไปตั้งแต่การเริ่มครั้งถัดไป"
+  "native.runtimes.added": "เพิ่ม {runtime} แล้ว: VIper จะโหลดเข้าไปตั้งแต่การเริ่มครั้งถัดไป",
+  "native.notice.loaded": {
+    "other": "โหลด VIper แล้ว · ม็อด {count} รายการ · F4 เปิดเมนู"
+  }
 }

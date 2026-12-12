@@ -443,5 +443,23 @@
     "few": "المودات النشطة: {count}. تُحمَّل في بيئة التشغيل الخاصة بك؛ تبقى ملفات اللعبة دون مساس. اضغط {keys} أو {altKey} داخل اللعبة لفتح مدرّب VIper.",
     "many": "المودات النشطة: {count}. تُحمَّل في بيئة التشغيل الخاصة بك؛ تبقى ملفات اللعبة دون مساس. اضغط {keys} أو {altKey} داخل اللعبة لفتح مدرّب VIper.",
     "other": "المودات النشطة: {count}. تُحمَّل في بيئة التشغيل الخاصة بك؛ تبقى ملفات اللعبة دون مساس. اضغط {keys} أو {altKey} داخل اللعبة لفتح مدرّب VIper."
-  }
+  },
+  "app.attach.held": "اللعبة في انتظارك: اضغط تشغيل عندما تكون جاهزًا.",
+  "app.attach.running": "اللعبة تعمل. زر تشغيل يأتي بها إلى الواجهة.",
+  "app.runtimes.saves": "الحفظ: {path} (مجلد الحفظ في VIper، مشترك بين كل بيئات التشغيل)",
+  "app.runtimes.savesYourVar": "الحفظ: {path} (متغيرك {variable})",
+  "app.runtimes.savesOwn": "يحتفظ بملفات حفظ خاصة به: {path}. ينسخها VIper إلى مجلد الحفظ الخاص به.",
+  "app.runtimes.savesOwnLauncher": "يحتفظ بملفات حفظ خاصة به في مجلد المشغّل الخاص به.",
+  "app.runtimes.savesAlso": "عند تشغيله عبر launch.ps1 يحتفظ بملفات الحفظ في {path}؛ ينسخها VIper.",
+  "app.saves.importedAt": "آخر استيراد إلى مجلد الحفظ في VIper: {time}",
+  "app.saves.importedFrom": {
+    "zero": "ملفات حفظ من {from} ({path}): {count}",
+    "one": "ملفات حفظ من {from} ({path}): {count}",
+    "two": "ملفات حفظ من {from} ({path}): {count}",
+    "few": "ملفات حفظ من {from} ({path}): {count}",
+    "many": "ملفات حفظ من {from} ({path}): {count}",
+    "other": "ملفات حفظ من {from} ({path}): {count}"
+  },
+  "app.saves.conflict": "أبقى VIper على «{kept}» ({keptTime}، {keptVersions} حفظ في تلك الخانة) لأنه الحفظ الأحدث. في {from} يوجد «{other}» ({otherTime}، {otherVersions} حفظ)، وقد يحمل تقدمًا أكبر.",
+  "app.saves.useThat": "استخدم ذلك الحفظ"
 }

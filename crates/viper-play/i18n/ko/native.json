@@ -76,13 +76,13 @@
   "native.launch.found": "{path} 찾음",
   "native.launch.gameExeNotFound": "이 폴더에서 게임 실행 파일을 찾을 수 없습니다. 게임 .exe 파일을 선택하세요.",
   "native.launch.leilaEngineMissing": "Leila 엔진이 아직 풀리지 않았습니다({path}). Leila 런처를 한 번 열어 플레이를 누른 뒤, VIper에서 다시 게임을 시작하세요.",
-  "native.launch.linkingMods": "모드 폴더의 모드를 게임 사본에 연결하는 중...\n원본 파일은 바뀌지 않습니다.",
+  "native.launch.linkingMods": "VIper를 런타임에 넣고 모드를 확인하는 중...\n게임 파일은 바뀌지 않습니다.",
   "native.launch.lookingForUpdate": "새 VIper 확인 중...",
   "native.launch.lostGameProcess": "게임 프로세스를 놓쳤습니다: {error}",
   "native.launch.noGameWindow": "게임 창이 아직 표시되지 않았습니다({seconds}초). {runtime}이(가) 아직 실행 중이며 VIper가 계속 기다리고 있습니다. 보고 내용은 launcher.log에 있습니다.",
   "native.launch.moreThanOneGame": "게임 파일이 둘 이상 지정되었습니다.",
   "native.launch.noGameChosen": "선택된 게임 실행 파일이 없습니다",
-  "native.launch.patchingRuntime": "모드 적용 게임 exe를 허용하도록 런타임 패치 중...",
+  "native.launch.patchingRuntime": "에뮬레이터 확인 중...",
   "native.launch.pressPlayChooseExe": "준비되면 플레이를 누르세요. 게임 .exe를 선택하라는 창이 나옵니다.",
   "native.launch.ready": "준비됨: {file}",
   "native.launch.runtimeNeedsPath": "--runtime에는 victory.exe 경로가 필요합니다",
@@ -215,7 +215,7 @@
   "native.step.checkUpdates": "업데이트 확인 중",
   "native.step.downloadEmulator": "기본 에뮬레이터 다운로드 중",
   "native.step.findGame": "게임 찾는 중",
-  "native.step.patchVictory": "모드 적용 게임 exe를 허용하도록 VIctory 패치 중",
+  "native.step.patchVictory": "에뮬레이터 확인 중",
   "native.step.startGame": "게임 시작 중",
   "native.store.allUpToDate": "모든 모드가 최신입니다",
   "native.store.badCatalog": "마켓플레이스 카탈로그: {error}",
@@ -286,5 +286,8 @@
   "native.runtimes.on": "이 런타임에서 VIper가 켜져 있습니다.",
   "native.runtimes.off": "이 런타임에서 VIper가 꺼져 있습니다.",
   "native.runtimes.findTitle": "런타임 프로그램(.exe)을 찾으세요",
-  "native.runtimes.added": "{runtime} 추가됨: 다음 시작부터 VIper가 로드됩니다."
+  "native.runtimes.added": "{runtime} 추가됨: 다음 시작부터 VIper가 로드됩니다.",
+  "native.notice.loaded": {
+    "other": "VIper 로드됨 · 모드 {count}개 · F4로 메뉴"
+  }
 }

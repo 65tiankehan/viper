@@ -76,13 +76,13 @@
   "native.launch.found": "Encontrado {path}",
   "native.launch.gameExeNotFound": "No se encontró el ejecutable del juego en esta carpeta. Elige el .exe del juego para continuar.",
   "native.launch.leilaEngineMissing": "El motor de Leila aún no está desempaquetado ({path}): abre el launcher de Leila una vez, pulsa Jugar y luego vuelve a iniciar el juego desde VIper.",
-  "native.launch.linkingMods": "Vinculando los mods de tu carpeta de mods en una copia del juego...\nTu archivo original no se modifica.",
+  "native.launch.linkingMods": "Instalando VIper en tu runtime y comprobando tus mods...\nLos archivos del juego no se modifican.",
   "native.launch.lookingForUpdate": "Buscando una versión más nueva de VIper...",
   "native.launch.lostGameProcess": "se perdió el proceso del juego: {error}",
   "native.launch.noGameWindow": "El juego aún no ha mostrado una ventana ({seconds} s). {runtime} sigue en marcha y VIper sigue esperando. Lo que informa está en launcher.log.",
   "native.launch.moreThanOneGame": "Se indicó más de un archivo de juego.",
   "native.launch.noGameChosen": "no se eligió ningún ejecutable del juego",
-  "native.launch.patchingRuntime": "Parcheando el runtime para permitir el exe modificado del juego...",
+  "native.launch.patchingRuntime": "Comprobando el emulador...",
   "native.launch.pressPlayChooseExe": "Pulsa Jugar cuando quieras: se te pedirá que elijas el .exe del juego.",
   "native.launch.ready": "Listo: {file}",
   "native.launch.runtimeNeedsPath": "--runtime necesita la ruta de un victory.exe",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Buscando actualizaciones",
   "native.step.downloadEmulator": "Descargando el emulador por defecto",
   "native.step.findGame": "Buscando tu juego",
-  "native.step.patchVictory": "Parcheando VIctory para permitir el exe modificado del juego",
+  "native.step.patchVictory": "Comprobando el emulador",
   "native.step.startGame": "Iniciando el juego",
   "native.store.allUpToDate": "Todos los mods están al día",
   "native.store.badCatalog": "catálogo de la tienda: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper está activado para este runtime.",
   "native.runtimes.off": "VIper está desactivado para este runtime.",
   "native.runtimes.findTitle": "Busca el programa de tu runtime (.exe)",
-  "native.runtimes.added": "{runtime} añadido: VIper se cargará en él desde su próximo inicio."
+  "native.runtimes.added": "{runtime} añadido: VIper se cargará en él desde su próximo inicio.",
+  "native.notice.loaded": {
+    "one": "VIper cargado · {count} mod · F4 para el menú",
+    "other": "VIper cargado · {count} mods · F4 para el menú"
+  }
 }

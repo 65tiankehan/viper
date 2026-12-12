@@ -76,13 +76,13 @@
   "native.launch.found": "Ditemukan {path}",
   "native.launch.gameExeNotFound": "File executable game tidak ditemukan di folder ini. Pilih file .exe game untuk melanjutkan.",
   "native.launch.leilaEngineMissing": "Engine Leila belum diekstrak ({path}): buka launcher Leila sekali, tekan Play, lalu jalankan game dari VIper lagi.",
-  "native.launch.linkingMods": "Menautkan mod di folder mod ke salinan game...\nFile aslimu tidak diubah.",
+  "native.launch.linkingMods": "Memasang VIper ke runtime kamu dan memeriksa mod kamu...\nFile game kamu tidak diubah.",
   "native.launch.lookingForUpdate": "Mencari VIper yang lebih baru...",
   "native.launch.lostGameProcess": "proses game hilang: {error}",
   "native.launch.noGameWindow": "Game belum menampilkan jendela ({seconds} dtk). {runtime} masih berjalan, dan VIper terus menunggu. Laporannya ada di launcher.log.",
   "native.launch.moreThanOneGame": "Lebih dari satu file game diberikan.",
   "native.launch.noGameChosen": "belum ada executable game yang dipilih",
-  "native.launch.patchingRuntime": "Mem-patch runtime agar menerima exe game yang dimodifikasi...",
+  "native.launch.patchingRuntime": "Memeriksa emulator...",
   "native.launch.pressPlayChooseExe": "Tekan Main kalau sudah siap — kamu akan diminta memilih file .exe game.",
   "native.launch.ready": "Siap: {file}",
   "native.launch.runtimeNeedsPath": "--runtime memerlukan path victory.exe",
@@ -215,7 +215,7 @@
   "native.step.checkUpdates": "Memeriksa update",
   "native.step.downloadEmulator": "Mengunduh emulator bawaan",
   "native.step.findGame": "Mencari game-mu",
-  "native.step.patchVictory": "Mem-patch VIctory agar menerima exe game yang dimodifikasi",
+  "native.step.patchVictory": "Memeriksa emulator",
   "native.step.startGame": "Memulai game",
   "native.store.allUpToDate": "Semua mod sudah versi terbaru",
   "native.store.badCatalog": "katalog toko: {error}",
@@ -286,5 +286,8 @@
   "native.runtimes.on": "VIper aktif untuk runtime ini.",
   "native.runtimes.off": "VIper nonaktif untuk runtime ini.",
   "native.runtimes.findTitle": "Cari program runtime Anda (.exe)",
-  "native.runtimes.added": "{runtime} ditambahkan: VIper dimuat ke dalamnya mulai saat dijalankan berikutnya."
+  "native.runtimes.added": "{runtime} ditambahkan: VIper dimuat ke dalamnya mulai saat dijalankan berikutnya.",
+  "native.notice.loaded": {
+    "other": "VIper dimuat · {count} mod · F4 untuk menu"
+  }
 }

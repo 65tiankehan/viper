@@ -408,5 +408,18 @@
   "app.running.unsupported": "Đang chạy từ {runtime} · VIper không hỗ trợ phiên bản trò chơi này; trò chơi chạy không có mod",
   "app.hero.activeModsLoader": {
     "other": "Số mod đang bật: {count}. Chúng được nạp vào runtime của bạn; tệp trò chơi vẫn nguyên vẹn. Nhấn {keys} hoặc {altKey} trong trò chơi để mở VIper Trainer."
-  }
+  },
+  "app.attach.held": "Game đang chờ bạn: nhấn Chơi khi bạn sẵn sàng.",
+  "app.attach.running": "Game đang chạy. Chơi sẽ đưa nó lên trước.",
+  "app.runtimes.saves": "Bản lưu: {path} (thư mục bản lưu của VIper, dùng chung cho mọi runtime)",
+  "app.runtimes.savesYourVar": "Bản lưu: {path} ({variable} của bạn)",
+  "app.runtimes.savesOwn": "Giữ bản lưu riêng: {path}. VIper sao chép chúng vào thư mục bản lưu của nó.",
+  "app.runtimes.savesOwnLauncher": "Giữ bản lưu riêng trong thư mục launcher của nó.",
+  "app.runtimes.savesAlso": "Khi chạy qua launch.ps1, nó giữ bản lưu riêng trong {path}; VIper sao chép chúng.",
+  "app.saves.importedAt": "Lần nhập gần nhất vào thư mục bản lưu của VIper: {time}",
+  "app.saves.importedFrom": {
+    "other": "{count} bản lưu từ {from} ({path})"
+  },
+  "app.saves.conflict": "VIper giữ “{kept}” ({keptTime}, {keptVersions} lần lưu trong ô đó) vì đó là bản lưu mới hơn. {from} có “{other}” ({otherTime}, {otherVersions} lần lưu), có thể tiến độ xa hơn.",
+  "app.saves.useThat": "Dùng bản lưu đó"
 }

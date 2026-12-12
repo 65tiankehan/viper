@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Mods activos: {count}. Se cargan en tu propio runtime; los archivos del juego no se modifican. Pulsa {keys} o {altKey} en el juego para abrir el VIper Trainer.",
     "other": "Mods activos: {count}. Se cargan en tu propio runtime; los archivos del juego no se modifican. Pulsa {keys} o {altKey} en el juego para abrir el VIper Trainer."
-  }
+  },
+  "app.attach.held": "El juego te espera: pulsa Jugar cuando estés listo.",
+  "app.attach.running": "El juego está en marcha. Jugar lo trae al frente.",
+  "app.runtimes.saves": "Partidas: {path} (la carpeta de partidas de VIper, compartida por todos los runtimes)",
+  "app.runtimes.savesYourVar": "Partidas: {path} (tu {variable})",
+  "app.runtimes.savesOwn": "Guarda sus propias partidas: {path}. VIper las copia a su carpeta de partidas.",
+  "app.runtimes.savesOwnLauncher": "Guarda sus propias partidas en la carpeta de su launcher.",
+  "app.runtimes.savesAlso": "Iniciado con launch.ps1, guarda sus propias partidas en {path}; VIper las copia.",
+  "app.saves.importedAt": "Última importación a la carpeta de partidas de VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} partida de {from} ({path})",
+    "other": "{count} partidas de {from} ({path})"
+  },
+  "app.saves.conflict": "VIper conservó «{kept}» ({keptTime}, {keptVersions} guardados en esa ranura) porque es la partida más reciente. {from} tiene «{other}» ({otherTime}, {otherVersions} guardados), que puede tener más progreso.",
+  "app.saves.useThat": "Usar esa partida"
 }

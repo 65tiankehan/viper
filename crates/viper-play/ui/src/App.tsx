@@ -184,6 +184,10 @@ type RuntimeStatus = {
   modsRefused: { name: string; why: string }[];
   legacyPaths: string[];
   live: boolean;
+  /** The player started this game without viper.exe; the core started the launcher beside it. */
+  launcherStarted?: boolean;
+  /** The title waits at its start until Play here. */
+  held?: boolean;
 };
 
 /** A row of "Your runtimes" (`viper_patch::loader::RuntimeView`). */
@@ -198,6 +202,31 @@ type YourRuntime = {
   installed: boolean;
   note: string | null;
   last: RuntimeStatus | null;
+  /** Where its saves are when the player starts it. */
+  saves: string | null;
+  savesRoute: "variable" | "your-variable" | "own-folder";
+  savesVar: string | null;
+  /** LARP packages started through launch.ps1 keep their own saves here; VIper copies them in. */
+  savesAlso: string[];
+};
+
+/** What the last import brought into VIper's save folder (`saves::ImportReport`). */
+type SavesImport = {
+  at: number;
+  from: { label: string; path: string; slots: number; files: number }[];
+  backup: string | null;
+  /** Older saves elsewhere with many more versions than the (later) one kept: maybe more progress. */
+  conflicts: {
+    slot: string;
+    keptTitle: string;
+    keptTime: number;
+    keptVersions: number;
+    otherTitle: string;
+    otherTime: number;
+    otherVersions: number;
+    otherLabel: string;
+    otherPath: string;
+  }[];
 };
 
 /** The runtime's name for "Running from ...", from its executable. */
@@ -266,6 +295,9 @@ export interface LauncherState {
   yourRuntimes?: YourRuntime[];
   running?: RuntimeStatus | null;
   launchedByViper?: boolean;
+  /** The game this launcher shows, which the player started without viper.exe. */
+  attachedPid?: number | null;
+  savesImport?: SavesImport | null;
   activeSavesPath?: string | null;
   detectedSaves?: DetectedSaveSource[];
   switchOffer: SwitchOffer | null;
@@ -2745,7 +2777,9 @@ export default function App() {
     search.trim() || creatorFilter !== "all" || statusFilter !== "all" || selectedTag !== null
   );
 
-  const statusLines = state.status
+  // A game started elsewhere: the launcher's own start-up text (find the game, press Play to start
+  // it) doesn't apply; the hero says what Play does for that game.
+  const statusLines = (state.attachedPid ? "" : state.status)
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
@@ -2895,7 +2929,7 @@ export default function App() {
           </button>
         )}
 
-        {!state.gameDir && (
+        {!state.gameDir && !state.attachedPid && (
           <button
             ref={gameDirBtnRef}
             type="button"
@@ -3090,6 +3124,7 @@ export default function App() {
 
         {drawerOpen && (
           <div className="drawer-footer">
+            {!state.attachedPid && (
             <div className="victory-selector">
               <div className="victory-header">
                 <span className="victory-label">{t("app.runtime.label")}</span>
@@ -3133,6 +3168,7 @@ export default function App() {
                 <div className="runtime-detect-hint">{runtimeRec.hint}</div>
               )}
             </div>
+            )}
 
             {state.betaVisible && (
               <label className="beta-toggle">
@@ -3597,6 +3633,13 @@ export default function App() {
                         : t("app.running.unsupported", { runtime: runtimeName(running.runtimeExe) })}
                     </div>
                   )}
+                  {state.attachedPid ? (
+                    <div className="running-from attach-line">
+                      {running && running.live && running.pid === state.attachedPid && running.held
+                        ? t("app.attach.held")
+                        : t("app.attach.running")}
+                    </div>
+                  ) : null}
                   {state.updateAvailable && (
                     <button
                       type="button"
@@ -3637,7 +3680,7 @@ export default function App() {
                       <span>{t("app.update.updating")}</span>
                     </button>
                   </div>
-                ) : state.waitingForGame ? (
+                ) : state.waitingForGame && !state.attachedPid ? (
                   <div className="cta-row">
                     <button
                       type="button"
@@ -3731,7 +3774,7 @@ export default function App() {
                       </svg>
                       <span>{state.choosing ? t("app.play.button") : t("app.play.launching")}</span>
                     </button>
-                    {state.choosing && (
+                    {state.choosing && !state.attachedPid && (
                       <>
                         <button
                           type="button"
@@ -3772,7 +3815,8 @@ export default function App() {
             </section>
 
             <div className="play-grid">
-              {state.steps.length > 0 && (
+              {/* A game started elsewhere: no launch steps here (nothing is found, patched or started). */}
+              {state.steps.length > 0 && !state.attachedPid && (
                 <section className="card steps-card">
                   <div className="card-head">
                     <h3>{t("app.play.pipeline")}</h3>
@@ -3835,7 +3879,7 @@ export default function App() {
                         {line}
                       </p>
                     ))
-                  ) : (
+                  ) : state.attachedPid ? null : (
                     <p className="status-secondary">{t("app.play.preparing")}</p>
                   )}
                   {state.download && <DownloadBar done={state.download.done} total={state.download.total} />}
@@ -3985,6 +4029,18 @@ export default function App() {
                         {t("app.runtimes.findFolderFor", { runtime: r.name })}
                       </button>
                     )}
+                    <div className="runtime-saves" style={{ flexBasis: "100%", fontSize: 11.5, opacity: 0.75, wordBreak: "break-all" }}>
+                      {r.savesRoute === "variable" && r.saves
+                        ? t("app.runtimes.saves", { path: r.saves })
+                        : r.savesRoute === "your-variable" && r.saves
+                          ? t("app.runtimes.savesYourVar", { path: r.saves, variable: r.savesVar ?? "" })
+                          : r.saves
+                            ? t("app.runtimes.savesOwn", { path: r.saves })
+                            : t("app.runtimes.savesOwnLauncher")}
+                      {r.savesAlso.map((p) => (
+                        <div key={p}>{t("app.runtimes.savesAlso", { path: p })}</div>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -4069,6 +4125,40 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              {state.savesImport && (state.savesImport.conflicts ?? []).length > 0 && (
+                <div className="saves-conflicts" style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10, fontSize: 12 }}>
+                  {state.savesImport.conflicts.map((c) => (
+                    <div key={c.slot + c.otherPath} className="needs-game-notice" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ flex: "1 1 320px", wordBreak: "break-word" }} title={c.otherPath}>
+                        {t("app.saves.conflict", {
+                          kept: c.keptTitle,
+                          keptTime: new Date(c.keptTime * 1000).toLocaleString(),
+                          keptVersions: c.keptVersions,
+                          from: c.otherLabel,
+                          other: c.otherTitle,
+                          otherTime: new Date(c.otherTime * 1000).toLocaleString(),
+                          otherVersions: c.otherVersions,
+                        })}
+                      </span>
+                      <button type="button" className="btn-secondary" onClick={() => handleImportSaves(c.otherPath)}>
+                        {t("app.saves.useThat")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {state.savesImport && state.savesImport.from.length > 0 && (
+                <div className="saves-imported" style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 10, fontSize: 11.5 }}>
+                  <div style={{ opacity: 0.7 }}>
+                    {t("app.saves.importedAt", { time: new Date(state.savesImport.at * 1000).toLocaleString() })}
+                  </div>
+                  {state.savesImport.from.map((f) => (
+                    <div key={f.path} style={{ wordBreak: "break-all" }} title={f.path}>
+                      {tn("app.saves.importedFrom", f.slots, { from: f.label, path: f.path })}
+                    </div>
+                  ))}
+                </div>
+              )}
               {detectedSaves.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
                   <div style={{ fontSize: 11.5, opacity: 0.7 }}>

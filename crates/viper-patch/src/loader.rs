@@ -16,6 +16,17 @@
 //!
 //! The player's choices (a runtime switched off, an exe picked with "Find my folder", the Darner
 //! route) are kept in `<VIper folder>\runtimes.toml` ([`Settings`]).
+//!
+//! Saves: every runtime keeps the game's saves in one VIper folder, `<VIper folder>\data`
+//! ([`saves_dir`]), however the game is started. The runtimes read their data folder from
+//! `VICTORY_DATA_DIR` (VIctory, ReVIctory, FoxHound, VIctory-xmem, VIctory-NVIDIA),
+//! `DARNER_DATA_DIR` (Darner) and `LARP_DATA_DIR` (LARP, LARP (AMD)); the install pass puts those
+//! into the user's environment ([`DATA_VARS`]), unless the player set one to a folder of their own
+//! (then that folder is used and shown) or switched "Share saves" off. Runtimes whose own launcher
+//! sets the folder itself keep their own: LARP started through its package's `launch.ps1`
+//! (`<package>\data`), VODKA (its launcher's folder) and Leila (`LEILA_DATA_DIR`). Saves from
+//! every place they can be ([`save_sources`]) are brought into VIper's folder slot by slot, the
+//! later save winning (`viper-play`'s `saves`).
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -33,6 +44,12 @@ pub const PROXY_FILE: &str = "xinput1_4.dll";
 pub const SETTINGS_FILE: &str = "runtimes.toml";
 /// Status files of the games VIper ran in, in the VIper folder.
 pub const STATUS_DIR: &str = "status";
+/// The path of `viper.exe`, in the VIper folder: the core starts it beside a game the player
+/// started without it (`viper.exe --attach <pid>`).
+pub const LAUNCHER_FILE: &str = "launcher.txt";
+/// The startup notice in the player's language (`<n>\t<text>` lines), in the VIper folder; the
+/// core gives it to the built-in host mod.
+pub const NOTICE_FILE: &str = "notice.txt";
 
 /// `viper_asi.dll`, when it was built before this launcher (`build.sh`).
 #[cfg(viper_asi_stub)]
@@ -137,6 +154,26 @@ pub struct RuntimeView {
     pub note: Option<String>,
     /// The last game it ran, from its status file.
     pub last: Option<StatusFile>,
+    /// Where its saves are when the player starts it.
+    pub saves: Option<String>,
+    pub saves_route: SavesRoute,
+    /// The variable it reads its data folder from.
+    pub saves_var: Option<String>,
+    /// Folders it keeps its own saves in besides (LARP's package folders started through
+    /// `launch.ps1`); VIper copies their saves in.
+    pub saves_also: Vec<String>,
+}
+
+/// How a runtime finds VIper's save folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SavesRoute {
+    /// VIper's folder, through the variable the install pass set.
+    Variable,
+    /// The folder the player put into the variable themselves.
+    YourVariable,
+    /// Its own folder (its own launcher sets it, or "Share saves" is off); VIper copies its saves in.
+    OwnFolder,
 }
 
 /// The player's choices, `<VIper folder>\runtimes.toml`.
@@ -151,6 +188,9 @@ pub struct Settings {
     /// `DARNER_MODS=1` was put into the user's environment by VIper.
     #[serde(default)]
     pub darner_env_set: bool,
+    /// The data-folder variables ([`DATA_VARS`]) VIper put into the user's environment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_env_set: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -206,11 +246,22 @@ pub struct Folders {
     pub victory: Option<PathBuf>,
     pub darner: Option<PathBuf>,
     pub larp: Option<PathBuf>,
+    /// `%LOCALAPPDATA%`, where the runtimes keep their own folders.
+    pub local: Option<PathBuf>,
+    /// The data-folder variables ([`DATA_VARS`]) in the user's environment now.
+    pub data_vars: BTreeMap<String, String>,
 }
 
 impl Folders {
     pub fn here() -> Self {
-        Self::from_env(&|k| std::env::var_os(k))
+        let mut f = Self::from_env(&|k| std::env::var_os(k));
+        // The user's own (persistent) values, not this process's: those are what a runtime the
+        // player starts gets.
+        f.data_vars = DATA_VARS
+            .iter()
+            .filter_map(|(v, _)| SystemUserEnv.get(v).map(|x| (v.to_string(), x)))
+            .collect();
+        f
     }
 
     fn from_env(env: &dyn Fn(&str) -> Option<OsString>) -> Self {
@@ -225,6 +276,11 @@ impl Folders {
             victory: own("VICTORY_HOME", "victory"),
             darner: own("DARNER_HOME", "darner"),
             larp: local.as_ref().map(|l| l.join("larp")),
+            data_vars: DATA_VARS
+                .iter()
+                .filter_map(|(v, _)| env(v).filter(|x| !x.is_empty()).map(|x| (v.to_string(), x.to_string_lossy().into_owned())))
+                .collect(),
+            local,
         }
     }
 }
@@ -336,6 +392,9 @@ pub struct StatusFile {
     pub heartbeat: u64,
     pub core_version: String,
     pub runtime_exe: String,
+    /// The game executable the player started (the core finds it on the runtime's command line or
+    /// behind the game's image mapping); its folder is the game folder.
+    pub game_exe: String,
     pub via: String,
     /// `waiting`, `running`, `unsupported`, `no-mods`, `failed`, `child`.
     pub state: String,
@@ -343,6 +402,10 @@ pub struct StatusFile {
     pub game_build_ok: bool,
     pub early_registration: bool,
     pub hooked_after_imports: bool,
+    /// The player started this game without `viper.exe`; the core started the launcher beside it.
+    pub launcher_started: bool,
+    /// The title waited at its entry point for Play in the launcher.
+    pub held: bool,
     pub mods_loaded: Vec<String>,
     pub mods_refused: Vec<RefusedMod>,
     pub legacy_paths: Vec<String>,
@@ -388,6 +451,11 @@ fn statuses_at(home: &Path, now: u64) -> Vec<StatusFile> {
         .collect();
     out.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.heartbeat.cmp(&a.heartbeat)));
     out
+}
+
+/// The status file of game process `pid`.
+pub fn status_of(home: &Path, pid: u32) -> Option<StatusFile> {
+    statuses(home).into_iter().find(|s| s.pid == pid)
 }
 
 /// The game running now with VIper in it, if any.
@@ -484,6 +552,257 @@ pub fn set_darner_mods_env() -> Result<(), String> {
     Ok(())
 }
 
+// ---- the save folder -----------------------------------------------------------------------------
+
+/// VIper's save folder, which every runtime uses: `<VIper folder>\data`.
+pub fn saves_dir(home: &Path) -> PathBuf {
+    home.join("data")
+}
+
+/// The variables the runtimes read their data folder (saves) from, and which runtimes read each
+/// (checked with each runtime's `config` command and in its executable, 2026-12-12).
+pub const DATA_VARS: [(&str, &str); 3] = [
+    ("VICTORY_DATA_DIR", "VIctory, ReVIctory, FoxHound, VIctory-xmem, VIctory-NVIDIA"),
+    ("DARNER_DATA_DIR", "Darner"),
+    ("LARP_DATA_DIR", "LARP, LARP (AMD)"),
+];
+
+fn same_path(a: &str, b: &Path) -> bool {
+    let norm = |s: &str| s.trim_end_matches(['\\', '/']).replace('/', "\\").to_ascii_lowercase();
+    norm(a) == norm(&b.to_string_lossy())
+}
+
+/// Where a runtime that reads `var` keeps its saves when the player starts it.
+fn saves_of(var: &str, own: Option<PathBuf>, folders: &Folders, home: &Path, share: bool) -> (Option<String>, SavesRoute) {
+    if !share {
+        return (own.map(|p| p.display().to_string()), SavesRoute::OwnFolder);
+    }
+    match folders.data_vars.get(var) {
+        Some(v) if !v.is_empty() && !same_path(v, &saves_dir(home)) => (Some(v.clone()), SavesRoute::YourVariable),
+        _ => (Some(saves_dir(home).display().to_string()), SavesRoute::Variable),
+    }
+}
+
+/// LARP package folders among `classified` (a `bin\launch.ps1` beside `larp.exe`): started that
+/// way, LARP keeps its saves in `<package>\data`.
+fn larp_packages(classified: &[(PathBuf, Option<Kind>)]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = classified
+        .iter()
+        .filter(|(_, k)| *k == Some(Kind::Larp))
+        .filter_map(|(exe, _)| {
+            let bin = exe.parent()?;
+            bin.join("launch.ps1").is_file().then(|| bin.parent().unwrap_or(bin).join("data"))
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The user's persistent environment (`HKCU\Environment`).
+pub trait UserEnv {
+    fn get(&self, name: &str) -> Option<String>;
+    /// Sets `name` (`None`: removes it) and tells running programs (`WM_SETTINGCHANGE`), so the
+    /// next runtime the player starts from Explorer or a launcher has it.
+    fn set(&self, name: &str, value: Option<&str>) -> Result<(), String>;
+}
+
+/// The real one.
+pub struct SystemUserEnv;
+
+#[cfg(windows)]
+mod user_env_sys {
+    use std::ffi::c_void;
+    pub const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    #[link(name = "advapi32")]
+    extern "system" {
+        pub fn RegGetValueW(k: isize, sub: *const u16, v: *const u16, flags: u32, ty: *mut u32, d: *mut c_void, n: *mut u32) -> i32;
+        pub fn RegOpenKeyExW(k: isize, sub: *const u16, opt: u32, sam: u32, out: *mut isize) -> i32;
+        pub fn RegSetValueExW(k: isize, v: *const u16, r: u32, ty: u32, d: *const u8, n: u32) -> i32;
+        pub fn RegDeleteValueW(k: isize, v: *const u16) -> i32;
+        pub fn RegCloseKey(k: isize) -> i32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn SendMessageTimeoutW(h: isize, m: u32, w: usize, l: isize, f: u32, t: u32, r: *mut usize) -> isize;
+    }
+    pub fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+}
+
+#[cfg(windows)]
+impl UserEnv for SystemUserEnv {
+    fn get(&self, name: &str) -> Option<String> {
+        use user_env_sys::*;
+        let (sub, v) = (w("Environment"), w(name));
+        let mut buf = vec![0u16; 2048];
+        let mut n = (buf.len() * 2) as u32;
+        // RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, sub.as_ptr(), v.as_ptr(), 0x2 | 0x4 | 0x1000_0000, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut n) };
+        if r != 0 {
+            return None;
+        }
+        buf.truncate((n as usize / 2).saturating_sub(1));
+        Some(String::from_utf16_lossy(&buf)).filter(|s| !s.is_empty())
+    }
+
+    fn set(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        use user_env_sys::*;
+        let mut key = 0isize;
+        // KEY_SET_VALUE
+        let r = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w("Environment").as_ptr(), 0, 0x2, &mut key) };
+        if r != 0 {
+            return Err(format!("HKCU\\Environment: error {r}"));
+        }
+        let n = w(name);
+        let r = match value {
+            Some(v) => {
+                let data = w(v);
+                // REG_SZ
+                unsafe { RegSetValueExW(key, n.as_ptr(), 0, 1, data.as_ptr().cast(), (data.len() * 2) as u32) }
+            }
+            None => match unsafe { RegDeleteValueW(key, n.as_ptr()) } {
+                2 => 0, // not there
+                r => r,
+            },
+        };
+        unsafe { RegCloseKey(key) };
+        if r != 0 {
+            return Err(format!("{name}: error {r}"));
+        }
+        let env = w("Environment");
+        let mut res = 0usize;
+        // HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG
+        unsafe { SendMessageTimeoutW(0xFFFF, 0x001A, 0, env.as_ptr() as isize, 0x2, 2000, &mut res) };
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+impl UserEnv for SystemUserEnv {
+    fn get(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    }
+    fn set(&self, _: &str, _: Option<&str>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Puts VIper's save folder into the data-folder variables ([`DATA_VARS`]) of the user's
+/// environment, so every runtime uses it however the game is started. A variable the player set
+/// to a folder of their own is left alone. With "Share saves" off, the variables VIper set are
+/// taken out again. Returns one line per change.
+pub fn set_data_vars(home: &Path, share: bool, env: &dyn UserEnv, settings: &mut Settings) -> Vec<String> {
+    let want = saves_dir(home);
+    let want_s = want.display().to_string();
+    let mut lines = Vec::new();
+    for (var, who) in DATA_VARS {
+        let now = env.get(var);
+        let ours = settings.data_env_set.iter().any(|v| v == var);
+        if !share {
+            if ours && now.as_deref().is_some_and(|v| same_path(v, &want)) {
+                match env.set(var, None) {
+                    Ok(()) => lines.push(format!("saves          {var} taken out (Share saves is off)")),
+                    Err(e) => lines.push(format!("saves          could not take out {var}: {e}")),
+                }
+            }
+            settings.data_env_set.retain(|v| v != var);
+            continue;
+        }
+        match now {
+            Some(v) if same_path(&v, &want) => {
+                if !ours {
+                    settings.data_env_set.push(var.into());
+                }
+            }
+            Some(v) if !ours => {
+                if !lines.iter().any(|l: &String| l.contains(var)) {
+                    lines.push(format!("saves          {var} is yours ({v}): {who} keep their saves there"));
+                }
+            }
+            _ => match env.set(var, Some(&want_s)) {
+                Ok(()) => {
+                    if !ours {
+                        settings.data_env_set.push(var.into());
+                    }
+                    lines.push(format!("saves          {var}={want_s} set for {who}"));
+                }
+                Err(e) => lines.push(format!("saves          could not set {var}: {e}")),
+            },
+        }
+    }
+    lines
+}
+
+/// Every other place a player's saves can be, for the import into VIper's folder: each runtime's
+/// own default data folder (`%LOCALAPPDATA%\victory`, `revictory`, `foxhound`, `darner`, `larp`,
+/// and `%VICTORY_HOME%`, `%DARNER_HOME%`), a folder the player put into a data-folder variable,
+/// the data (`data`, `state`) folders beside every runtime VIper knows of and LARP's package
+/// folders, the `runtimes\...\data` folders of the game and program folders. Labelled; only
+/// existing folders; VIper's own folder left out.
+pub fn save_sources(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<(String, PathBuf)> {
+    let mut c: Vec<(String, PathBuf)> = Vec::new();
+    if let Some(l) = &folders.local {
+        for (sub, label) in [
+            ("victory", "VIctory"),
+            ("revictory", "ReVIctory"),
+            ("foxhound", "FoxHound"),
+            ("darner", "Darner"),
+            ("larp", "LARP"),
+        ] {
+            c.push((label.into(), l.join(sub).join("data")));
+        }
+    }
+    if let Some(v) = &folders.victory {
+        c.push(("VIctory".into(), v.join("data")));
+    }
+    if let Some(d) = &folders.darner {
+        c.push(("Darner".into(), d.join("data")));
+    }
+    for (var, _) in DATA_VARS {
+        if let Some(v) = folders.data_vars.get(var) {
+            c.push((format!("%{var}%"), PathBuf::from(v)));
+        }
+    }
+    let settings = Settings::load(home);
+    for exe in known_exes(program_dir, home, &settings) {
+        let name = display_name(&exe.to_string_lossy());
+        let Some(dir) = exe.parent() else { continue };
+        for sub in ["data", "state"] {
+            c.push((name.clone(), dir.join(sub)));
+        }
+        if dir.join("launch.ps1").is_file() {
+            c.push((name.clone(), dir.parent().unwrap_or(dir).join("data")));
+        }
+    }
+    let game_dir = crate::update::saved_game_exe(program_dir).and_then(|g| g.parent().map(Path::to_path_buf));
+    for base in game_dir.iter().chain(std::iter::once(&program_dir.to_path_buf())) {
+        let Ok(rd) = std::fs::read_dir(base.join("runtimes")) else { continue };
+        for e in rd.flatten() {
+            let rt = e.path();
+            let label = display_name(&rt.to_string_lossy());
+            c.push((label.clone(), rt.join("data")));
+            if let Ok(rd2) = std::fs::read_dir(&rt) {
+                for e2 in rd2.flatten() {
+                    if e2.path().is_dir() {
+                        c.push((label.clone(), e2.path().join("data")));
+                    }
+                }
+            }
+        }
+    }
+    let ours = saves_dir(home);
+    let mut seen: Vec<String> = vec![ours.to_string_lossy().to_ascii_lowercase()];
+    c.retain(|(_, p)| {
+        let key = p.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_ascii_lowercase();
+        let keep = p.is_dir() && !seen.contains(&key);
+        seen.push(key);
+        keep
+    });
+    c
+}
+
 // ---- the install pass ----------------------------------------------------------------------------
 
 /// Executables of runtimes on this PC VIper knows about: the ones `viper.exe` manages in its own
@@ -537,6 +856,7 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
             .cloned()
     };
     let exes = known_exes(program_dir, home, &settings);
+    let share = crate::update::share_saves(program_dir);
     let classified: Vec<(PathBuf, Option<Kind>)> = exes
         .iter()
         .map(|p| (p.clone(), std::fs::read(p).ok().and_then(|b| classify(&b))))
@@ -571,6 +891,13 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
                 .is_some_and(|d| std::fs::read(d.join(PROXY_FILE)).is_ok_and(|b| is_our_proxy(&b))),
             _ => mods.join(STUB_FILE).is_file(),
         };
+        let (var, own) = match kind {
+            Kind::Darner => ("DARNER_DATA_DIR", folder.join("data")),
+            Kind::Larp => ("LARP_DATA_DIR", folder.join("data")),
+            _ => ("VICTORY_DATA_DIR", folder.join("data")),
+        };
+        let (saves, saves_route) = saves_of(var, Some(own), folders, home, share);
+        let saves_also = if kind == Kind::Larp { larp_packages(&classified) } else { Vec::new() };
         out.push(RuntimeView {
             id: id.into(),
             kind,
@@ -582,6 +909,10 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
             installed,
             note,
             last: last(kind, None),
+            saves,
+            saves_route,
+            saves_var: Some(var.into()),
+            saves_also: saves_also.iter().map(|p| p.display().to_string()).collect(),
         });
     }
     for (exe, k) in &classified {
@@ -591,17 +922,34 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
         let id = format!("proxy:{}", exe.display());
         let have = std::fs::read(exe.with_file_name(PROXY_FILE)).ok();
         let note = have.as_ref().filter(|b| !is_our_proxy(b)).map(|_| "other-xinput".to_string());
+        let name = display_name(&exe.to_string_lossy());
+        let (saves, saves_route, saves_var) = match name.as_str() {
+            // VODKA's launcher gives it its own folder (`LARP_DATA_DIR` from its config).
+            "VODKA" => (None, SavesRoute::OwnFolder, Some("LARP_DATA_DIR".to_string())),
+            n => {
+                // ReVIctory's own default is `%LOCALAPPDATA%\revictory\data` (it ignores
+                // `VICTORY_HOME`); the others named here are VIctory builds.
+                let sub = if n == "ReVIctory" { "revictory" } else { "victory" };
+                let own = folders.local.as_ref().map(|l| l.join(sub).join("data"));
+                let (s, r) = saves_of("VICTORY_DATA_DIR", own, folders, home, share);
+                (s, r, Some("VICTORY_DATA_DIR".to_string()))
+            }
+        };
         out.push(RuntimeView {
             enabled: settings.enabled(&id),
             id,
             kind: Kind::Proxy,
-            name: display_name(&exe.to_string_lossy()),
+            name,
             route: Route::Proxy,
             place: exe.display().to_string(),
             found: true,
             installed: have.as_ref().is_some_and(|b| is_our_proxy(b)),
             note,
             last: last(Kind::Proxy, Some(exe)),
+            saves,
+            saves_route,
+            saves_var,
+            saves_also: Vec::new(),
         });
     }
     out
@@ -619,12 +967,26 @@ pub fn install_everything(program_dir: &Path, quiet: bool) -> Result<Vec<String>
 
 /// [`install_everything`] with every folder given (tests).
 pub fn install_into(program_dir: &Path, home: &Path, folders: &Folders, quiet: bool) -> Result<Vec<String>, String> {
+    // One pass at a time (the launcher runs one at start and one before a game starts).
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (Some(core), Some(stub), Some(proxy)) = (core(), stub(), proxy()) else {
         return Err("this VIper was built without its loader (viper_asi.dll, viper_core.dll, xinput1_4.dll)".into());
     };
-    install_files(program_dir, home, folders, core, stub, proxy, quiet)
+    let mut lines = install_files(program_dir, home, folders, core, stub, proxy, quiet, &SystemUserEnv)?;
+    // The launcher the core starts beside a game the player started without it.
+    if let Ok(exe) = std::env::current_exe() {
+        let is_viper = exe
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("viper"));
+        if is_viper && put(&home.join(LAUNCHER_FILE), exe.display().to_string().as_bytes())? {
+            lines.push(format!("loader         launcher for games started elsewhere: {}", exe.display()));
+        }
+    }
+    Ok(lines)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_files(
     program_dir: &Path,
     home: &Path,
@@ -633,6 +995,7 @@ fn install_files(
     stub: &[u8],
     proxy: &[u8],
     quiet: bool,
+    user_env: &dyn UserEnv,
 ) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     std::fs::create_dir_all(home.join(crate::mods::MODS_DIR)).map_err(|e| crate::fetch::format_io_error("cannot create", home, &e))?;
@@ -666,6 +1029,9 @@ fn install_files(
             }
         }
     }
+    // One save folder for every runtime, however the game is started.
+    lines.extend(set_data_vars(home, crate::update::share_saves(program_dir), user_env, &mut settings));
+    settings.save(home)?;
     let views = plan(program_dir, home, folders);
     for v in &views {
         let r: Result<Option<String>, String> = match (v.route, v.enabled) {
@@ -911,14 +1277,21 @@ mod tests {
             victory: Some(local.join("victory")),
             darner: Some(local.join("darner")),
             larp: Some(local.join("larp")),
+            local: Some(local.clone()),
+            data_vars: BTreeMap::new(),
         };
-        let lines = install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true).unwrap();
+        let env = FakeEnv::default();
+        let lines = install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true, &env).unwrap();
+        let data = saves_dir(&home).display().to_string();
+        for (var, _) in DATA_VARS {
+            assert_eq!(env.get(var).as_deref(), Some(data.as_str()), "{var} points at VIper's save folder");
+        }
         assert!(lines.iter().any(|l| l.contains("core updated")), "{lines:?}");
         assert_eq!(std::fs::read(home.join("core").join(CORE_FILE)).unwrap(), b"core");
         assert_eq!(std::fs::read(local.join("victory").join("mods").join(STUB_FILE)).unwrap(), b"stub");
         assert_eq!(std::fs::read(local.join("larp").join("mods").join(STUB_FILE)).unwrap(), b"stub");
         assert!(!local.join("darner").exists(), "no Darner on this PC: nothing created for it");
-        let again = install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true).unwrap();
+        let again = install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true, &env).unwrap();
         assert!(
             !again.iter().any(|l| l.contains("->") || l.contains("core updated")),
             "nothing to do: {again:?}"
@@ -927,7 +1300,7 @@ mod tests {
         let mut s = Settings::load(&home);
         s.runtime.entry("larp".into()).or_default().enabled = false;
         s.save(&home).unwrap();
-        install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true).unwrap();
+        install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true, &env).unwrap();
         assert!(!local.join("larp").join("mods").join(STUB_FILE).exists());
         let views = plan(&prog, &home, &folders);
         let larp = views.iter().find(|v| v.id == "larp").unwrap();
@@ -935,6 +1308,142 @@ mod tests {
         let victory = views.iter().find(|v| v.id == "victory").unwrap();
         assert!(victory.enabled && victory.installed && victory.found);
         assert!(!views.iter().find(|v| v.id == "darner").unwrap().found);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[derive(Default)]
+    struct FakeEnv(std::cell::RefCell<BTreeMap<String, String>>);
+
+    impl UserEnv for FakeEnv {
+        fn get(&self, name: &str) -> Option<String> {
+            self.0.borrow().get(name).cloned()
+        }
+        fn set(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+            match value {
+                Some(v) => self.0.borrow_mut().insert(name.into(), v.into()),
+                None => self.0.borrow_mut().remove(name),
+            };
+            Ok(())
+        }
+    }
+
+    fn folders_at(local: &Path, env: &FakeEnv) -> Folders {
+        Folders {
+            victory: Some(local.join("victory")),
+            darner: Some(local.join("darner")),
+            larp: Some(local.join("larp")),
+            local: Some(local.to_path_buf()),
+            data_vars: env.0.borrow().clone(),
+        }
+    }
+
+    /// The data-folder variables: set to VIper's save folder, a player's own value left alone,
+    /// nothing changed the second time, and only VIper's taken out with "Share saves" off.
+    #[test]
+    fn data_vars_set_kept_and_taken_out() {
+        let d = tmp("datavars");
+        let home = d.join("VIper");
+        let env = FakeEnv::default();
+        env.set("DARNER_DATA_DIR", Some("D:\\MyDarnerSaves")).unwrap();
+        let mut s = Settings::default();
+        let lines = set_data_vars(&home, true, &env, &mut s);
+        let data = saves_dir(&home).display().to_string();
+        assert_eq!(env.get("VICTORY_DATA_DIR").as_deref(), Some(data.as_str()));
+        assert_eq!(env.get("LARP_DATA_DIR").as_deref(), Some(data.as_str()));
+        assert_eq!(env.get("DARNER_DATA_DIR").as_deref(), Some("D:\\MyDarnerSaves"), "the player's own stays");
+        assert!(lines.iter().any(|l| l.contains("DARNER_DATA_DIR is yours")), "{lines:?}");
+        assert_eq!(s.data_env_set, ["VICTORY_DATA_DIR", "LARP_DATA_DIR"]);
+        let again = set_data_vars(&home, true, &env, &mut s);
+        assert!(!again.iter().any(|l| l.contains(" set for ")), "nothing to set again: {again:?}");
+        // Share saves off: VIper's go, the player's stays.
+        set_data_vars(&home, false, &env, &mut s);
+        assert_eq!(env.get("VICTORY_DATA_DIR"), None);
+        assert_eq!(env.get("LARP_DATA_DIR"), None);
+        assert_eq!(env.get("DARNER_DATA_DIR").as_deref(), Some("D:\\MyDarnerSaves"));
+        assert!(s.data_env_set.is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Where each runtime's saves are: VIper's folder through the variable, the player's own
+    /// folder when they set one, each runtime's own default with "Share saves" off (ReVIctory's is
+    /// `revictory\data`), and LARP's package folders listed beside.
+    #[test]
+    fn saves_folder_per_runtime() {
+        let d = tmp("savesview");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        for p in [local.join("victory"), local.join("larp"), local.join("darner"), prog.join("runtimes/larp/Larp/bin")] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        // ReVIctory managed by viper.exe (no mods folder: the proxy) and a LARP package.
+        let mut rev = b"MZ".to_vec();
+        rev.resize(64, 0);
+        std::fs::write(prog.join("viper-revictory.exe"), &rev).unwrap();
+        std::fs::write(prog.join("runtimes/larp/Larp/bin/larp.exe"), b"MZ.. larp::mods ..").unwrap();
+        std::fs::write(prog.join("runtimes/larp/Larp/bin/launch.ps1"), b"$env:LARP_DATA_DIR = ...").unwrap();
+        let env = FakeEnv::default();
+        env.set("DARNER_DATA_DIR", Some("D:\\Mine")).unwrap();
+        let views = plan(&prog, &home, &folders_at(&local, &env));
+        let by = |id: &str| views.iter().find(|v| v.id == id).unwrap().clone();
+        let data = saves_dir(&home).display().to_string();
+        let v = by("victory");
+        assert_eq!((v.saves.as_deref(), v.saves_route, v.saves_var.as_deref()), (Some(data.as_str()), SavesRoute::Variable, Some("VICTORY_DATA_DIR")));
+        let dn = by("darner");
+        assert_eq!((dn.saves.as_deref(), dn.saves_route), (Some("D:\\Mine"), SavesRoute::YourVariable));
+        let l = by("larp");
+        assert_eq!(l.saves_var.as_deref(), Some("LARP_DATA_DIR"));
+        assert_eq!(l.saves_also, [prog.join("runtimes/larp/Larp/data").display().to_string()]);
+        // ReVIctory is classified by its XInput import, which this fake exe lacks: check the
+        // proxy rows through saves_of directly.
+        let f = folders_at(&local, &env);
+        let own = Some(local.join("revictory").join("data"));
+        assert_eq!(saves_of("VICTORY_DATA_DIR", own.clone(), &f, &home, true), (Some(data.clone()), SavesRoute::Variable));
+        assert_eq!(
+            saves_of("VICTORY_DATA_DIR", own, &f, &home, false),
+            (Some(local.join("revictory").join("data").display().to_string()), SavesRoute::OwnFolder)
+        );
+        // Share saves off: each runtime's own folder.
+        crate::update::set_share_saves(&prog, false).unwrap();
+        let views = plan(&prog, &home, &folders_at(&local, &env));
+        let v = views.iter().find(|v| v.id == "victory").unwrap();
+        assert_eq!((v.saves.clone(), v.saves_route), (Some(local.join("victory").join("data").display().to_string()), SavesRoute::OwnFolder));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Every place a player's saves can be is found, ReVIctory's own folder and the `state`
+    /// folder beside a runtime included; VIper's own folder and missing folders are not.
+    #[test]
+    fn save_sources_find_every_place() {
+        let d = tmp("sources");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        let old = d.join("revictory-v0.2.0");
+        for p in [
+            local.join("revictory/data/7952987A/saves"),
+            local.join("victory/data"),
+            local.join("darner/data"),
+            saves_dir(&home),
+            prog.join("runtimes/larp/Larp/data"),
+            prog.join("runtimes/larp-amd/data"),
+            old.join("state/7952987A/saves"),
+        ] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(old.join("victory.exe"), b"MZ").unwrap();
+        let mut s = Settings::default();
+        s.exes.push(old.join("victory.exe").display().to_string());
+        s.save(&home).unwrap();
+        let env = FakeEnv::default();
+        env.set("VICTORY_DATA_DIR", Some(&d.join("custom").display().to_string())).unwrap();
+        std::fs::create_dir_all(d.join("custom")).unwrap();
+        let found = save_sources(&prog, &home, &folders_at(&local, &env));
+        let has = |p: PathBuf| found.iter().any(|(_, f)| *f == p);
+        assert!(has(local.join("revictory/data")), "{found:?}");
+        assert!(found.iter().any(|(l, f)| l == "ReVIctory" && *f == local.join("revictory/data")));
+        assert!(has(local.join("victory/data")) && has(local.join("darner/data")));
+        assert!(has(prog.join("runtimes/larp/Larp/data")) && has(prog.join("runtimes/larp-amd/data")));
+        assert!(has(old.join("state")), "the state folder beside a runtime: {found:?}");
+        assert!(has(d.join("custom")), "a folder in a data variable");
+        assert!(!has(saves_dir(&home)), "never VIper's own");
+        assert!(!has(local.join("larp/data")), "missing folders are left out");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

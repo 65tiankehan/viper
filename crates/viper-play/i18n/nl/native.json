@@ -76,13 +76,13 @@
   "native.launch.found": "{path} gevonden",
   "native.launch.gameExeNotFound": "Game-exe niet gevonden in deze map. Kies het .exe-bestand van je game om verder te gaan.",
   "native.launch.leilaEngineMissing": "De engine van Leila is nog niet uitgepakt ({path}): open één keer de launcher van Leila, druk op Spelen en start de game daarna opnieuw vanuit VIper.",
-  "native.launch.linkingMods": "De mods uit je modsmap worden gekoppeld in een kopie van de game...\nJe originele bestand wordt niet gewijzigd.",
+  "native.launch.linkingMods": "VIper wordt in je runtime gezet en je mods worden gecontroleerd...\nJe gamebestanden blijven ongewijzigd.",
   "native.launch.lookingForUpdate": "Zoeken naar een nieuwere VIper...",
   "native.launch.lostGameProcess": "gameproces kwijt: {error}",
   "native.launch.noGameWindow": "Het spel heeft nog geen venster getoond ({seconds} s). {runtime} draait nog en VIper blijft wachten. Wat het meldt, staat in launcher.log.",
   "native.launch.moreThanOneGame": "Er is meer dan één gamebestand opgegeven.",
   "native.launch.noGameChosen": "geen game-exe gekozen",
-  "native.launch.patchingRuntime": "Runtime patchen om de gemodde game-exe toe te staan...",
+  "native.launch.patchingRuntime": "Emulator controleren...",
   "native.launch.pressPlayChooseExe": "Druk op Spelen als je klaar bent — dan kies je de .exe van je game.",
   "native.launch.ready": "Klaar: {file}",
   "native.launch.runtimeNeedsPath": "--runtime heeft het pad naar een victory.exe nodig",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Zoeken naar updates",
   "native.step.downloadEmulator": "Standaardemulator downloaden",
   "native.step.findGame": "Je game zoeken",
-  "native.step.patchVictory": "VIctory patchen om de gemodde game-exe toe te staan",
+  "native.step.patchVictory": "Emulator controleren",
   "native.step.startGame": "Game starten",
   "native.store.allUpToDate": "Alle mods zijn up-to-date",
   "native.store.badCatalog": "Marketplace-catalogus: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper staat aan voor deze runtime.",
   "native.runtimes.off": "VIper staat uit voor deze runtime.",
   "native.runtimes.findTitle": "Zoek het programma van je runtime (.exe)",
-  "native.runtimes.added": "{runtime} toegevoegd: VIper laadt erin vanaf de volgende start."
+  "native.runtimes.added": "{runtime} toegevoegd: VIper laadt erin vanaf de volgende start.",
+  "native.notice.loaded": {
+    "one": "VIper geladen · {count} mod · F4 voor het menu",
+    "other": "VIper geladen · {count} mods · F4 voor het menu"
+  }
 }

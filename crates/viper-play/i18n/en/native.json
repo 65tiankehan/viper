@@ -76,13 +76,13 @@
   "native.launch.found": "Found {path}",
   "native.launch.gameExeNotFound": "Game executable not found in this folder. Choose your game .exe file to continue.",
   "native.launch.leilaEngineMissing": "Leila's engine is not unpacked yet ({path}): open Leila's launcher once, press Play, then start the game from VIper again.",
-  "native.launch.linkingMods": "Linking the mods in your mods folder into a copy of the game...\nYour original file is not changed.",
+  "native.launch.linkingMods": "Putting VIper into your runtime and checking your mods...\nYour game files are not changed.",
   "native.launch.lookingForUpdate": "Looking for a newer VIper...",
   "native.launch.lostGameProcess": "lost the game's process: {error}",
   "native.launch.noGameWindow": "The game hasn't shown a window yet ({seconds} s). {runtime} is still running, and VIper keeps waiting. What it reports is in launcher.log.",
   "native.launch.moreThanOneGame": "More than one game file was given.",
   "native.launch.noGameChosen": "no game executable chosen",
-  "native.launch.patchingRuntime": "Patching runtime to allow modded game exe...",
+  "native.launch.patchingRuntime": "Checking the emulator...",
   "native.launch.pressPlayChooseExe": "Press Play when ready — you'll be asked to choose your game .exe.",
   "native.launch.ready": "Ready: {file}",
   "native.launch.runtimeNeedsPath": "--runtime needs the path of a victory.exe",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Checking for updates",
   "native.step.downloadEmulator": "Downloading default emulator",
   "native.step.findGame": "Finding your game",
-  "native.step.patchVictory": "Patching VIctory to allow modded game exe",
+  "native.step.patchVictory": "Checking the emulator",
   "native.step.startGame": "Starting the game",
   "native.store.allUpToDate": "All mods are up to date",
   "native.store.badCatalog": "marketplace catalog: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper is on for this runtime.",
   "native.runtimes.off": "VIper is off for this runtime.",
   "native.runtimes.findTitle": "Find your runtime's program (.exe)",
-  "native.runtimes.added": "{runtime} added: VIper loads into it from its next start."
+  "native.runtimes.added": "{runtime} added: VIper loads into it from its next start.",
+  "native.notice.loaded": {
+    "one": "VIper loaded · {count} mod · F4 for the menu",
+    "other": "VIper loaded · {count} mods · F4 for the menu"
+  }
 }

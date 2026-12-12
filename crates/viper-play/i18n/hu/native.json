@@ -76,13 +76,13 @@
   "native.launch.found": "Megtalálva: {path}",
   "native.launch.gameExeNotFound": "A játék futtatható fájlja nincs ebben a mappában. A folytatáshoz válaszd ki a játék .exe fájlját.",
   "native.launch.leilaEngineMissing": "A Leila motorja még nincs kicsomagolva ({path}): nyisd meg egyszer a Leila launcherét, nyomd meg a Play gombot, majd indítsd újra a játékot a VIperből.",
-  "native.launch.linkingMods": "A modmappád modjainak linkelése a játék egy másolatába...\nAz eredeti fájl nem változik.",
+  "native.launch.linkingMods": "A VIper bekerül a runtime-odba, a modjaid ellenőrzése folyik...\nA játék fájljai nem változnak.",
   "native.launch.lookingForUpdate": "Újabb VIper keresése...",
   "native.launch.lostGameProcess": "elveszett a játék folyamata: {error}",
   "native.launch.noGameWindow": "A játék még nem jelenített meg ablakot ({seconds} mp). A(z) {runtime} még fut, a VIper tovább vár. Amit jelez, az a launcher.log fájlban van.",
   "native.launch.moreThanOneGame": "Több játékfájl lett megadva.",
   "native.launch.noGameChosen": "nincs kiválasztva játék futtatható fájl",
-  "native.launch.patchingRuntime": "A futtatókörnyezet módosítása a modolt játék .exe engedélyezéséhez...",
+  "native.launch.patchingRuntime": "Az emulátor ellenőrzése...",
   "native.launch.pressPlayChooseExe": "Ha készen állsz, nyomd meg a Játék gombot — ki kell majd választanod a játék .exe fájlját.",
   "native.launch.ready": "Kész: {file}",
   "native.launch.runtimeNeedsPath": "a --runtime kapcsolóhoz egy victory.exe útvonala kell",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Frissítések keresése",
   "native.step.downloadEmulator": "Alapértelmezett emulátor letöltése",
   "native.step.findGame": "A játék megkeresése",
-  "native.step.patchVictory": "A VIctory módosítása a modolt játék .exe engedélyezéséhez",
+  "native.step.patchVictory": "Az emulátor ellenőrzése",
   "native.step.startGame": "A játék indítása",
   "native.store.allUpToDate": "Minden mod naprakész",
   "native.store.badCatalog": "Modpiac katalógus: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "A VIper be van kapcsolva ehhez a környezethez.",
   "native.runtimes.off": "A VIper ki van kapcsolva ehhez a környezethez.",
   "native.runtimes.findTitle": "Keresd meg a futtatókörnyezeted programját (.exe)",
-  "native.runtimes.added": "{runtime} hozzáadva: a VIper a következő indítástól betöltődik bele."
+  "native.runtimes.added": "{runtime} hozzáadva: a VIper a következő indítástól betöltődik bele.",
+  "native.notice.loaded": {
+    "one": "VIper betöltve · {count} mod · F4: menü",
+    "other": "VIper betöltve · {count} mod · F4: menü"
+  }
 }

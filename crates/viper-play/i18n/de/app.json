@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktive Mods: {count}. Sie laden sich in deine eigene Laufzeit; deine Spieldateien bleiben unverändert. Drücke im Spiel {keys} oder {altKey} für den VIper Trainer.",
     "other": "Aktive Mods: {count}. Sie laden sich in deine eigene Laufzeit; deine Spieldateien bleiben unverändert. Drücke im Spiel {keys} oder {altKey} für den VIper Trainer."
-  }
+  },
+  "app.attach.held": "Das Spiel wartet auf dich: drücke Spielen, wenn du bereit bist.",
+  "app.attach.running": "Das Spiel läuft. Spielen holt es in den Vordergrund.",
+  "app.runtimes.saves": "Spielstände: {path} (der Spielstand-Ordner von VIper, für alle Runtimes)",
+  "app.runtimes.savesYourVar": "Spielstände: {path} (deine {variable})",
+  "app.runtimes.savesOwn": "Hat eigene Spielstände: {path}. VIper kopiert sie in seinen Spielstand-Ordner.",
+  "app.runtimes.savesOwnLauncher": "Hat eigene Spielstände im Ordner seines Launchers.",
+  "app.runtimes.savesAlso": "Über launch.ps1 gestartet hat es eigene Spielstände in {path}; VIper kopiert sie herüber.",
+  "app.saves.importedAt": "Letzter Import in den Spielstand-Ordner von VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} Spielstand aus {from} ({path})",
+    "other": "{count} Spielstände aus {from} ({path})"
+  },
+  "app.saves.conflict": "VIper hat „{kept}“ behalten ({keptTime}, {keptVersions} Speicherungen in diesem Platz), weil es der spätere Spielstand ist. {from} hat „{other}“ ({otherTime}, {otherVersions} Speicherungen), der mehr Fortschritt haben kann.",
+  "app.saves.useThat": "Diesen Spielstand nehmen"
 }

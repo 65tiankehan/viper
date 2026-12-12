@@ -422,5 +422,20 @@
     "one": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer.",
     "two": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer.",
     "other": "מודים פעילים: {count}. הם נטענים לסביבת ההרצה שלך; קובצי המשחק נשארים ללא שינוי. לחץ {keys} או {altKey} במשחק כדי לפתוח את VIper Trainer."
-  }
+  },
+  "app.attach.held": "המשחק מחכה לך: לחץ על שחק כשתהיה מוכן.",
+  "app.attach.running": "המשחק רץ. שחק מביא אותו לחזית.",
+  "app.runtimes.saves": "שמירות: {path} (תיקיית השמירות של VIper, משותפת לכל סביבות ההרצה)",
+  "app.runtimes.savesYourVar": "שמירות: {path} (ה-{variable} שלך)",
+  "app.runtimes.savesOwn": "שומר שמירות משלו: {path}. VIper מעתיק אותן לתיקיית השמירות שלו.",
+  "app.runtimes.savesOwnLauncher": "שומר שמירות משלו בתיקיית המשגר שלו.",
+  "app.runtimes.savesAlso": "כשמופעל דרך launch.ps1 הוא שומר שמירות משלו ב-{path}; VIper מעתיק אותן.",
+  "app.saves.importedAt": "הייבוא האחרון לתיקיית השמירות של VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "שמירות מ-{from} ({path}): {count}",
+    "two": "שמירות מ-{from} ({path}): {count}",
+    "other": "שמירות מ-{from} ({path}): {count}"
+  },
+  "app.saves.conflict": "VIper השאיר את „{kept}” ({keptTime}, {keptVersions} שמירות במשבצת) כי זו השמירה המאוחרת. ב-{from} יש „{other}” ({otherTime}, {otherVersions} שמירות), שאולי מתקדמת יותר.",
+  "app.saves.useThat": "השתמש בשמירה הזו"
 }

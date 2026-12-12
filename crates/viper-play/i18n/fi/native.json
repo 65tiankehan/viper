@@ -76,13 +76,13 @@
   "native.launch.found": "Löytyi {path}",
   "native.launch.gameExeNotFound": "Pelin suoritettavaa tiedostoa ei löytynyt tästä kansiosta. Jatka valitsemalla pelin .exe-tiedosto.",
   "native.launch.leilaEngineMissing": "Leilan moottoria ei ole vielä purettu ({path}): avaa Leilan käynnistin kerran, paina Pelaa ja käynnistä sitten peli uudelleen VIperistä.",
-  "native.launch.linkingMods": "Linkitetään modikansiosi modeja pelin kopioon...\nAlkuperäistä tiedostoasi ei muuteta.",
+  "native.launch.linkingMods": "VIper asennetaan runtimeesi ja modisi tarkistetaan...\nPelin tiedostoja ei muuteta.",
   "native.launch.lookingForUpdate": "Etsitään uudempaa VIperiä...",
   "native.launch.lostGameProcess": "yhteys pelin prosessiin katkesi: {error}",
   "native.launch.noGameWindow": "Peli ei ole vielä näyttänyt ikkunaa ({seconds} s). {runtime} on yhä käynnissä, ja VIper odottaa edelleen. Sen ilmoitukset ovat tiedostossa launcher.log.",
   "native.launch.moreThanOneGame": "Annettiin useampi kuin yksi pelitiedosto.",
   "native.launch.noGameChosen": "pelitiedostoa ei valittu",
-  "native.launch.patchingRuntime": "Paikataan ajoympäristöä sallimaan modattu pelitiedosto...",
+  "native.launch.patchingRuntime": "Tarkistetaan emulaattoria...",
   "native.launch.pressPlayChooseExe": "Paina Pelaa, kun olet valmis – sinua pyydetään valitsemaan pelin .exe-tiedosto.",
   "native.launch.ready": "Valmis: {file}",
   "native.launch.runtimeNeedsPath": "--runtime tarvitsee victory.exe-tiedoston polun",
@@ -217,7 +217,7 @@
   "native.step.checkUpdates": "Tarkistetaan päivityksiä",
   "native.step.downloadEmulator": "Ladataan oletusemulaattoria",
   "native.step.findGame": "Etsitään peliäsi",
-  "native.step.patchVictory": "Paikataan VIctory sallimaan modattu pelitiedosto",
+  "native.step.patchVictory": "Tarkistetaan emulaattoria",
   "native.step.startGame": "Käynnistetään peliä",
   "native.store.allUpToDate": "Kaikki modit ovat ajan tasalla",
   "native.store.badCatalog": "kaupan luettelo: {error}",
@@ -292,5 +292,9 @@
   "native.runtimes.on": "VIper on päällä tälle ajoympäristölle.",
   "native.runtimes.off": "VIper on pois päältä tälle ajoympäristölle.",
   "native.runtimes.findTitle": "Etsi ajoympäristösi ohjelma (.exe)",
-  "native.runtimes.added": "{runtime} lisätty: VIper latautuu siihen seuraavasta käynnistyksestä alkaen."
+  "native.runtimes.added": "{runtime} lisätty: VIper latautuu siihen seuraavasta käynnistyksestä alkaen.",
+  "native.notice.loaded": {
+    "one": "VIper ladattu · {count} modi · F4 avaa valikon",
+    "other": "VIper ladattu · {count} modia · F4 avaa valikon"
+  }
 }

@@ -438,13 +438,14 @@ pub fn hot_dir(game_dir: &Path) -> PathBuf {
     game_dir.join(viper_layout::HOT_DIR)
 }
 
-/// Hot reload on (the `hotreload` folder exists): puts the hot-reload host built into this
-/// launcher into the mods folder unless one is there. The loader leaves out a mod the hot-reload
-/// folder also has, so none runs twice. Returns whether it wrote the host.
+/// Puts the host mod built into this launcher into the mods folder (it shows the startup notice
+/// in the game, and is the hot-reload host while the `hotreload` folder exists), or brings an
+/// older copy up to date. One the player switched off (`.disabled`) stays off. The loader leaves
+/// out a mod the hot-reload folder also has, so none runs twice. Returns whether it wrote the host.
 pub fn seed_hot_loader(game_dir: &Path) -> Result<bool, String> {
     let host = dir(game_dir).join(HOT_LOADER_FILE);
-    let (true, Some(dll)) = (hot_dir(game_dir).is_dir(), easy::hot_loader()) else { return Ok(false) };
-    if host.is_file() || host.with_extension("dll.disabled").is_file() {
+    let Some(dll) = easy::hot_loader() else { return Ok(false) };
+    if host.with_extension("dll.disabled").is_file() || std::fs::read(&host).is_ok_and(|b| b == dll) {
         return Ok(false);
     }
     std::fs::create_dir_all(dir(game_dir)).map_err(|e| format!("cannot create {}: {e}", dir(game_dir).display()))?;
@@ -515,13 +516,21 @@ mod tests {
     }
 
     #[test]
-    fn hot_loader_seeded_only_with_a_hotreload_folder() {
+    fn host_mod_seeded_and_kept_current() {
         let d = tmp("hot");
-        assert!(!seed_hot_loader(&d).unwrap(), "no hotreload folder");
-        std::fs::create_dir_all(hot_dir(&d)).unwrap();
-        let wrote = seed_hot_loader(&d).unwrap();
-        assert_eq!(wrote, easy::hot_loader().is_some());
-        assert!(!seed_hot_loader(&d).unwrap(), "already there");
+        let Some(dll) = easy::hot_loader() else {
+            assert!(!seed_hot_loader(&d).unwrap(), "no host built in");
+            return;
+        };
+        assert!(seed_hot_loader(&d).unwrap(), "seeded without a hotreload folder");
+        assert!(!seed_hot_loader(&d).unwrap(), "already current");
+        let host = dir(&d).join(HOT_LOADER_FILE);
+        std::fs::write(&host, b"older host").unwrap();
+        assert!(seed_hot_loader(&d).unwrap(), "an older copy is replaced");
+        assert_eq!(std::fs::read(&host).unwrap(), dll);
+        std::fs::rename(&host, host.with_extension("dll.disabled")).unwrap();
+        assert!(!seed_hot_loader(&d).unwrap(), "switched off stays off");
+        assert!(!host.exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

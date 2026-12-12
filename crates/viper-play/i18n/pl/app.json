@@ -429,5 +429,21 @@
     "few": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer.",
     "many": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer.",
     "other": "Aktywne mody: {count}. Wczytują się do Twojego własnego środowiska; pliki gry pozostają nietknięte. Naciśnij w grze {keys} lub {altKey}, aby otworzyć VIper Trainer."
-  }
+  },
+  "app.attach.held": "Gra na Ciebie czeka: naciśnij Graj, gdy będziesz gotowy.",
+  "app.attach.running": "Gra działa. Graj przenosi ją na pierwszy plan.",
+  "app.runtimes.saves": "Zapisy: {path} (folder zapisów VIper, wspólny dla wszystkich runtime'ów)",
+  "app.runtimes.savesYourVar": "Zapisy: {path} (Twoja {variable})",
+  "app.runtimes.savesOwn": "Ma własne zapisy: {path}. VIper kopiuje je do swojego folderu zapisów.",
+  "app.runtimes.savesOwnLauncher": "Ma własne zapisy w folderze swojego launchera.",
+  "app.runtimes.savesAlso": "Uruchomiony przez launch.ps1 ma własne zapisy w {path}; VIper je kopiuje.",
+  "app.saves.importedAt": "Ostatni import do folderu zapisów VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "Zapisy z {from} ({path}): {count}",
+    "few": "Zapisy z {from} ({path}): {count}",
+    "many": "Zapisy z {from} ({path}): {count}",
+    "other": "Zapisy z {from} ({path}): {count}"
+  },
+  "app.saves.conflict": "VIper zachował „{kept}” ({keptTime}, zapisy w tym slocie: {keptVersions}), bo to późniejszy zapis. {from} ma „{other}” ({otherTime}, zapisy: {otherVersions}), który może mieć większy postęp.",
+  "app.saves.useThat": "Użyj tego zapisu"
 }

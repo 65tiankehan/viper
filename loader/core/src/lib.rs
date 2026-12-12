@@ -37,7 +37,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use viper_layout::{
-    game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOME_DIR_EXPORT, HOME_DIR_LEN, HOOK_EXPORT, LINK_EXPORT,
+    game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOME_DIR_EXPORT, HOME_DIR_LEN, NOTICE_EXPORT, NOTICE_LEN, HOOK_EXPORT, LINK_EXPORT,
 };
 use viper_loader as vl;
 use viper_rt::hot::{self as hot, LinkValues};
@@ -563,6 +563,8 @@ struct Loaded {
     /// `VIPER_HOME_DIR`, when the mod has it (SDK 0.3 and later): the VIper folder, where the mod
     /// keeps `viper.toml`, its settings, storage and log. Older mods use the game folder.
     home_slot: Option<usize>,
+    /// `VIPER_NOTICE` (`[u16; NOTICE_LEN]`), the built-in host mod's: the startup notice it shows.
+    notice_slot: Option<usize>,
     config: Vec<u8>,
 }
 
@@ -663,6 +665,7 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
                 hot::find_export(base, HOME_DIR_EXPORT),
             )
         };
+        let notice_slot = unsafe { hot::find_export(base, NOTICE_EXPORT) };
         let (Some(link), Some(entry)) = (link, entry) else {
             log!("mod {name}: not a VIper mod (no {LINK_EXPORT} and {HOOK_EXPORT} exports); left mapped, never called");
             refused.push((name.clone(), "not a VIper mod".into()));
@@ -686,6 +689,7 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
             early,
             table_slot,
             home_slot,
+            notice_slot,
             config,
         });
     }
@@ -763,6 +767,14 @@ struct Status {
     legacy_paths: Vec<String>,
     early_registration: bool,
     hooked_after_imports: bool,
+    /// The game executable the player started (its folder is the game folder; [`attach::game_exe`]).
+    game_exe: String,
+    /// `viper.exe` started this game (`VIPER_FROM_LAUNCHER`).
+    from_viper: bool,
+    /// The core started the launcher for this game ([`attach`]).
+    launcher_started: bool,
+    /// The title was held at its entry point until Play ([`attach`]).
+    held: bool,
     heartbeat: u64,
 }
 
@@ -794,15 +806,15 @@ impl Status {
         ));
         o.push_str("\"core_version\":");
         json_str(&mut o, env!("CARGO_PKG_VERSION"));
-        for (k, v) in [("runtime_exe", &self.runtime_exe), ("via", &self.via), ("detail", &self.detail)] {
+        for (k, v) in [("runtime_exe", &self.runtime_exe), ("game_exe", &self.game_exe), ("via", &self.via), ("detail", &self.detail)] {
             o.push_str(&format!(",\"{k}\":"));
             json_str(&mut o, v);
         }
         o.push_str(",\"state\":");
         json_str(&mut o, self.state);
         o.push_str(&format!(
-            ",\"game_build_ok\":{},\"early_registration\":{},\"hooked_after_imports\":{}",
-            self.game_build_ok, self.early_registration, self.hooked_after_imports
+            ",\"game_build_ok\":{},\"early_registration\":{},\"hooked_after_imports\":{},\"from_viper\":{},\"launcher_started\":{},\"held\":{}",
+            self.game_build_ok, self.early_registration, self.hooked_after_imports, self.from_viper, self.launcher_started, self.held
         ));
         for (k, list) in [("mods_loaded", &self.mods_loaded), ("legacy_paths", &self.legacy_paths)] {
             o.push_str(&format!(",\"{k}\":["));
@@ -1252,6 +1264,29 @@ fn run() -> u32 {
     st.mods_loaded = mods.iter().map(|m| m.file.clone()).collect();
     st.early_registration = layout.early_stub.is_some() && patches.1.is_some();
     st.hooked_after_imports = bound;
+    // A game the player started without viper.exe: the launcher beside it, the title held until
+    // Play where that is proven safe (see `attach`).
+    let notice = attach::notice(&s.home, &st.mods_loaded);
+    for m in &mods {
+        if let Some(slot) = m.notice_slot {
+            let w: Vec<u16> = notice.encode_utf16().take(NOTICE_LEN - 1).chain([0]).collect();
+            // SAFETY: the host mod's exported `[u16; NOTICE_LEN]`; it reads it once in the game.
+            unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), slot as *mut u16, w.len()) };
+        }
+    }
+    st.game_exe = attach::game_exe(base, &st.runtime_exe);
+    if !st.game_exe.is_empty() {
+        log!("the game: {}", st.game_exe);
+    }
+    st.from_viper = attach::started_by_viper();
+    if !st.from_viper {
+        st.held = !bound && attach::hold_wanted(&st.runtime_exe, &st.via) && attach::arm_hold(base, &s.home);
+        st.launcher_started = attach::start_launcher(&s.home);
+        if st.held && !st.launcher_started {
+            attach::release();
+            st.held = false;
+        }
+    }
     st.write(&status_dir);
 
     // 6. Watch the sites for a while: a runtime that writes over them gets them written again.
@@ -1297,6 +1332,8 @@ fn run() -> u32 {
         st.write(&status_dir);
     }
 }
+
+mod attach;
 
 /// The entry point: nothing happens before `viper_core_start`.
 #[no_mangle]

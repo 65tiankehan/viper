@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktiivisia modeja: {count}. Ne latautuvat omaan ajoympäristöösi; pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin.",
     "other": "Aktiivisia modeja: {count}. Ne latautuvat omaan ajoympäristöösi; pelitiedostosi pysyvät koskemattomina. Paina pelissä {keys} tai {altKey} avataksesi VIper Trainerin."
-  }
+  },
+  "app.attach.held": "Peli odottaa sinua: paina Pelaa, kun olet valmis.",
+  "app.attach.running": "Peli on käynnissä. Pelaa tuo sen etualalle.",
+  "app.runtimes.saves": "Tallennukset: {path} (VIperin tallennuskansio, yhteinen kaikille runtimeille)",
+  "app.runtimes.savesYourVar": "Tallennukset: {path} (oma {variable})",
+  "app.runtimes.savesOwn": "Pitää omat tallennuksensa: {path}. VIper kopioi ne tallennuskansioonsa.",
+  "app.runtimes.savesOwnLauncher": "Pitää omat tallennuksensa launcherinsa kansiossa.",
+  "app.runtimes.savesAlso": "launch.ps1:n kautta käynnistettynä se pitää omat tallennuksensa kansiossa {path}; VIper kopioi ne.",
+  "app.saves.importedAt": "Viimeisin tuonti VIperin tallennuskansioon: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} tallennus lähteestä {from} ({path})",
+    "other": "{count} tallennusta lähteestä {from} ({path})"
+  },
+  "app.saves.conflict": "VIper säilytti tallennuksen ”{kept}” ({keptTime}, {keptVersions} tallennusta paikassa), koska se on uudempi. Lähteessä {from} on ”{other}” ({otherTime}, {otherVersions} tallennusta), jossa voi olla enemmän edistystä.",
+  "app.saves.useThat": "Käytä tätä tallennusta"
 }

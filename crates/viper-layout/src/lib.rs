@@ -54,6 +54,12 @@ pub const UNLOAD_EXPORT: &str = "viper_unload";
 pub const HOME_DIR_EXPORT: &str = "VIPER_HOME_DIR";
 /// Room in [`HOME_DIR_EXPORT`], in UTF-16 units.
 pub const HOME_DIR_LEN: usize = 520;
+
+/// Export name of an optional `[u16; NOTICE_LEN]` in a mod DLL (the built-in host mod has it):
+/// `viper_core` writes the startup notice there ("VIper loaded · 3 mods · F4 for the menu", in the
+/// player's language), NUL-terminated, before the mod runs.
+pub const NOTICE_EXPORT: &str = "VIPER_NOTICE";
+pub const NOTICE_LEN: usize = 256;
 /// The folder next to the game whose mod DLLs are loaded, and reloaded when they change, while the
 /// game runs (hot reload, `viper::hot`). Its existence turns hot reload on in the launcher.
 pub const HOT_DIR: &str = "hotreload";

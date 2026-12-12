@@ -408,5 +408,18 @@
   "app.running.unsupported": "กำลังทำงานจาก {runtime} · VIper ไม่รองรับเวอร์ชันเกมนี้ เกมจึงทำงานโดยไม่มีม็อด",
   "app.hero.activeModsLoader": {
     "other": "ม็อดที่เปิดใช้: {count} ม็อดจะโหลดเข้าไปในรันไทม์ของคุณเอง ไฟล์เกมจะไม่ถูกแก้ไข กด {keys} หรือ {altKey} ในเกมเพื่อเปิด VIper Trainer"
-  }
+  },
+  "app.attach.held": "เกมรอคุณอยู่: กด เล่น เมื่อพร้อม",
+  "app.attach.running": "เกมกำลังทำงาน กด เล่น เพื่อนำขึ้นมาด้านหน้า",
+  "app.runtimes.saves": "เซฟ: {path} (โฟลเดอร์เซฟของ VIper ใช้ร่วมกันทุกรันไทม์)",
+  "app.runtimes.savesYourVar": "เซฟ: {path} ({variable} ของคุณ)",
+  "app.runtimes.savesOwn": "เก็บเซฟของตัวเอง: {path} VIper จะคัดลอกเข้าโฟลเดอร์เซฟของตน",
+  "app.runtimes.savesOwnLauncher": "เก็บเซฟของตัวเองในโฟลเดอร์ของลอนเชอร์",
+  "app.runtimes.savesAlso": "เมื่อเริ่มผ่าน launch.ps1 จะเก็บเซฟไว้ที่ {path} และ VIper จะคัดลอกเข้ามา",
+  "app.saves.importedAt": "นำเข้าโฟลเดอร์เซฟของ VIper ครั้งล่าสุด: {time}",
+  "app.saves.importedFrom": {
+    "other": "เซฟจาก {from} ({path}): {count}"
+  },
+  "app.saves.conflict": "VIper เก็บ “{kept}” ({keptTime}, บันทึก {keptVersions} ครั้งในช่องนั้น) ไว้เพราะเป็นเซฟที่ใหม่กว่า ใน {from} มี “{other}” ({otherTime}, บันทึก {otherVersions} ครั้ง) ซึ่งอาจมีความคืบหน้ามากกว่า",
+  "app.saves.useThat": "ใช้เซฟนั้น"
 }

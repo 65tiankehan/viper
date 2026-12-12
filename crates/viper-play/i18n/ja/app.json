@@ -408,5 +408,18 @@
   "app.running.unsupported": "{runtime} から実行中 · このゲームのビルドは VIper 未対応のため、MOD なしで動作しています",
   "app.hero.activeModsLoader": {
     "other": "有効な MOD: {count}。お使いのランタイムに読み込まれ、ゲームファイルには手を加えません。ゲーム内で {keys} または {altKey} を押すと VIper トレーナーが開きます。"
-  }
+  },
+  "app.attach.held": "ゲームは待機中です。準備ができたら「プレイ」を押してください。",
+  "app.attach.running": "ゲームは実行中です。「プレイ」で前面に出ます。",
+  "app.runtimes.saves": "セーブ: {path}(VIper のセーブフォルダー、すべてのランタイムで共有)",
+  "app.runtimes.savesYourVar": "セーブ: {path}(あなたの {variable})",
+  "app.runtimes.savesOwn": "独自のセーブを使います: {path}。VIper がセーブフォルダーにコピーします。",
+  "app.runtimes.savesOwnLauncher": "ランチャーのフォルダーに独自のセーブを持ちます。",
+  "app.runtimes.savesAlso": "launch.ps1 から起動すると {path} に独自のセーブを持ちます。VIper がコピーします。",
+  "app.saves.importedAt": "VIper のセーブフォルダーへの最後の取り込み: {time}",
+  "app.saves.importedFrom": {
+    "other": "{from}({path})からのセーブ: {count} 件"
+  },
+  "app.saves.conflict": "VIper は新しい方の「{kept}」({keptTime}、このスロットのセーブ {keptVersions} 回)を残しました。{from} には「{other}」({otherTime}、セーブ {otherVersions} 回)があり、より進んでいる可能性があります。",
+  "app.saves.useThat": "そのセーブを使う"
 }

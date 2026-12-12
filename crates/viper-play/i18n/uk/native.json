@@ -76,13 +76,13 @@
   "native.launch.found": "Знайдено: {path}",
   "native.launch.gameExeNotFound": "У цій теці немає виконуваного файлу гри. Виберіть .exe гри, щоб продовжити.",
   "native.launch.leilaEngineMissing": "Рушій Leila ще не розпаковано ({path}): відкрийте лаунчер Leila, натисніть «Грати», потім знову запустіть гру з VIper.",
-  "native.launch.linkingMods": "Підключення модів з теки модів до копії гри...\nОригінальний файл не змінюється.",
+  "native.launch.linkingMods": "VIper встановлюється у ваш рантайм, моди перевіряються...\nФайли гри не змінюються.",
   "native.launch.lookingForUpdate": "Пошук нової версії VIper...",
   "native.launch.lostGameProcess": "втрачено процес гри: {error}",
   "native.launch.noGameWindow": "Гра ще не показала вікно ({seconds} с). {runtime} досі працює, VIper продовжує чекати. Його повідомлення — у launcher.log.",
   "native.launch.moreThanOneGame": "Вказано більше одного файлу гри.",
   "native.launch.noGameChosen": "виконуваний файл гри не вибрано",
-  "native.launch.patchingRuntime": "Патч рантайму для запуску модифікованого exe гри...",
+  "native.launch.patchingRuntime": "Перевірка емулятора...",
   "native.launch.pressPlayChooseExe": "Натисніть «Грати», коли будете готові — потрібно буде вибрати .exe гри.",
   "native.launch.ready": "Готово: {file}",
   "native.launch.runtimeNeedsPath": "--runtime потребує шлях до victory.exe",
@@ -221,7 +221,7 @@
   "native.step.checkUpdates": "Перевірка оновлень",
   "native.step.downloadEmulator": "Завантаження стандартного емулятора",
   "native.step.findGame": "Пошук гри",
-  "native.step.patchVictory": "Патч VIctory для запуску модифікованого exe гри",
+  "native.step.patchVictory": "Перевірка емулятора",
   "native.step.startGame": "Запуск гри",
   "native.store.allUpToDate": "Усі моди оновлено",
   "native.store.badCatalog": "каталог маркетплейсу: {error}",
@@ -304,5 +304,11 @@
   "native.runtimes.on": "VIper увімкнено для цього середовища.",
   "native.runtimes.off": "VIper вимкнено для цього середовища.",
   "native.runtimes.findTitle": "Вкажіть програму свого середовища запуску (.exe)",
-  "native.runtimes.added": "{runtime} додано: VIper завантажиться в нього з наступного запуску."
+  "native.runtimes.added": "{runtime} додано: VIper завантажиться в нього з наступного запуску.",
+  "native.notice.loaded": {
+    "one": "VIper завантажено · модів: {count} · F4 — меню",
+    "few": "VIper завантажено · модів: {count} · F4 — меню",
+    "many": "VIper завантажено · модів: {count} · F4 — меню",
+    "other": "VIper завантажено · модів: {count} · F4 — меню"
+  }
 }

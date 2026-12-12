@@ -415,5 +415,19 @@
   "app.hero.activeModsLoader": {
     "one": "Aktív modok: {count}. A saját futtatókörnyezetedbe töltődnek; a játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg a játékban a(z) {keys} vagy {altKey} billentyűt.",
     "other": "Aktív modok: {count}. A saját futtatókörnyezetedbe töltődnek; a játékfájlok érintetlenek maradnak. A VIper Trainerhez nyomd meg a játékban a(z) {keys} vagy {altKey} billentyűt."
-  }
+  },
+  "app.attach.held": "A játék rád vár: nyomd meg a Játék gombot, ha készen állsz.",
+  "app.attach.running": "A játék fut. A Játék gomb előtérbe hozza.",
+  "app.runtimes.saves": "Mentések: {path} (a VIper mentésmappája, minden runtime közös mappája)",
+  "app.runtimes.savesYourVar": "Mentések: {path} (a saját {variable})",
+  "app.runtimes.savesOwn": "Saját mentései vannak: {path}. A VIper átmásolja őket a mentésmappájába.",
+  "app.runtimes.savesOwnLauncher": "Saját mentései a launchere mappájában vannak.",
+  "app.runtimes.savesAlso": "A launch.ps1-gyel indítva saját mentései a(z) {path} mappában vannak; a VIper átmásolja őket.",
+  "app.saves.importedAt": "Utolsó importálás a VIper mentésmappájába: {time}",
+  "app.saves.importedFrom": {
+    "one": "{count} mentés innen: {from} ({path})",
+    "other": "{count} mentés innen: {from} ({path})"
+  },
+  "app.saves.conflict": "A VIper a(z) „{kept}” mentést tartotta meg ({keptTime}, {keptVersions} mentés abban a helyben), mert az a későbbi. A(z) {from} helyen van „{other}” ({otherTime}, {otherVersions} mentés), amely több előrehaladást tartalmazhat.",
+  "app.saves.useThat": "Ezt a mentést kérem"
 }

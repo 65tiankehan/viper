@@ -422,5 +422,20 @@
     "one": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
     "few": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer.",
     "other": "Moduri active: {count}. Se încarcă în propriul tău mediu de rulare; fișierele jocului rămân neatinse. Apasă {keys} sau {altKey} în joc pentru VIper Trainer."
-  }
+  },
+  "app.attach.held": "Jocul te așteaptă: apasă Joacă când ești gata.",
+  "app.attach.running": "Jocul rulează. Joacă îl aduce în față.",
+  "app.runtimes.saves": "Salvări: {path} (folderul de salvări VIper, comun pentru toate runtime-urile)",
+  "app.runtimes.savesYourVar": "Salvări: {path} ({variable} a ta)",
+  "app.runtimes.savesOwn": "Își păstrează propriile salvări: {path}. VIper le copiază în folderul său de salvări.",
+  "app.runtimes.savesOwnLauncher": "Își păstrează propriile salvări în folderul launcher-ului său.",
+  "app.runtimes.savesAlso": "Pornit prin launch.ps1, își păstrează salvările în {path}; VIper le copiază.",
+  "app.saves.importedAt": "Ultimul import în folderul de salvări VIper: {time}",
+  "app.saves.importedFrom": {
+    "one": "Salvări din {from} ({path}): {count}",
+    "few": "Salvări din {from} ({path}): {count}",
+    "other": "Salvări din {from} ({path}): {count}"
+  },
+  "app.saves.conflict": "VIper a păstrat „{kept}” ({keptTime}, salvări în acel slot: {keptVersions}) pentru că este salvarea mai recentă. {from} are „{other}” ({otherTime}, salvări: {otherVersions}), care poate avea mai mult progres.",
+  "app.saves.useThat": "Folosește acea salvare"
 }
