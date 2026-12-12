@@ -205,7 +205,7 @@ DLLs with the same link ABI.
 | VIctory (test builds), FoxHound | `%LOCALAPPDATA%\victory\mods` (`%VICTORY_HOME%\mods`) | FoxHound loads only `*.dll` |
 | Darner | `%LOCALAPPDATA%\darner\mods` (`%DARNER_HOME%\mods`) | only with `DARNER_MODS=1` (the launcher sets it) |
 | LARP, LARP (AMD) | `%LOCALAPPDATA%\larp\mods`, also `<package>\mods` and `<package>\bin\mods` | |
-| ReVIctory 0.2.0, VIctory-xmem | none | the launcher patches the game for these |
+| ReVIctory 0.2.0, VIctory-xmem, VODKA | none: `xinput1_4.dll` (`loader/proxy`) beside the runtime | the runtime imports XInput, and Windows looks beside it first; the proxy forwards XInput to the system DLL and starts the core as the stub does. Without it (somebody else's `xinput1_4.dll` there) the launcher patches the game |
 
 Measured on all of them (2026-12-12): the runtime loads its mods on its main thread 0.06-1.3 s
 **before** it maps the game; it maps the game as an image mapping away from the preferred base,

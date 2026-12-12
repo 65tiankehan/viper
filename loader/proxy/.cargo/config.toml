@@ -1,0 +1,18 @@
+# An ordinary Windows DLL named xinput1_4.dll: an entry point, imports from kernel32/ntdll declared
+# with `raw-dylib`, and XInput's ordinal-only exports.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = [
+  "-C", "link-arg=/ENTRY:DllMain",
+  "-C", "link-arg=/NODEFAULTLIB",
+  "-C", "link-arg=/DYNAMICBASE",
+  "-C", "link-arg=/EXPORT:viper_xinput_100,@100,NONAME",
+  "-C", "link-arg=/EXPORT:viper_xinput_101,@101,NONAME",
+  "-C", "link-arg=/EXPORT:viper_xinput_102,@102,NONAME",
+  "-C", "link-arg=/EXPORT:viper_xinput_103,@103,NONAME",
+  "-C", "link-arg=/EXPORT:viper_xinput_104,@104,NONAME",
+  "-C", "link-arg=/EXPORT:viper_xinput_108,@108,NONAME",
+]

@@ -22,6 +22,9 @@ use crate::mods::{self, ModFile};
 pub const STUB_FILE: &str = "viper_asi.dll";
 /// The core, in `<VIper folder>\core`.
 pub const CORE_FILE: &str = "viper_core.dll";
+/// For a runtime without a mods folder that imports XInput (ReVIctory, VIctory-xmem, VODKA): this
+/// DLL beside its executable forwards XInput to the system's and starts VIper (`loader/proxy`).
+pub const PROXY_FILE: &str = "xinput1_4.dll";
 /// `<VIper folder>\loader.txt` holding `asi` turns the mode on (as `VIPER_LOADER=asi` does).
 pub const MODE_FILE: &str = "loader.txt";
 
@@ -42,6 +45,16 @@ pub fn core() -> Option<&'static [u8]> {
 }
 #[cfg(not(viper_asi_core))]
 pub fn core() -> Option<&'static [u8]> {
+    None
+}
+
+/// The `xinput1_4.dll` proxy, when it was built before this patcher (`build.sh`).
+#[cfg(viper_asi_proxy)]
+pub fn proxy() -> Option<&'static [u8]> {
+    Some(include_bytes!(env!("VIPER_ASI_PROXY_PATH")))
+}
+#[cfg(not(viper_asi_proxy))]
+pub fn proxy() -> Option<&'static [u8]> {
     None
 }
 
@@ -107,6 +120,34 @@ const MODS_FOLDER_MARKERS: [&[u8]; 3] = [b"(victory\\mods)", b"(darner\\mods)", 
 /// VIper in it). ReVIctory 0.2.0 and VIctory-xmem 0.1.0 don't.
 pub fn runtime_loads_mods(bytes: &[u8]) -> bool {
     MODS_FOLDER_MARKERS.iter().any(|m| bytes.windows(m.len()).any(|w| w == *m))
+}
+
+/// Whether the runtime executable `bytes` imports `xinput1_4.dll` (so [`PROXY_FILE`] beside it is
+/// loaded with it).
+pub fn runtime_imports_xinput(bytes: &[u8]) -> bool {
+    crate::pe::Pe::parse(bytes)
+        .and_then(|pe| pe.imports(bytes))
+        .is_ok_and(|imps| imps.iter().any(|(dll, _, _)| dll.eq_ignore_ascii_case(PROXY_FILE)))
+}
+
+/// Whether `bytes` is VIper's proxy (any version): it names `viper_core_start`.
+pub fn is_our_proxy(bytes: &[u8]) -> bool {
+    const MARK: &[u8] = b"viper_core_start\0";
+    bytes.windows(MARK.len()).any(|w| w == MARK)
+}
+
+/// Puts the proxy beside `runtime_exe`. Refuses to replace an `xinput1_4.dll` that is not VIper's
+/// (a player's own, a controller fix): the caller patches the game instead.
+pub fn install_proxy(runtime_exe: &Path, proxy: &[u8]) -> Result<PathBuf, String> {
+    let dir = runtime_exe.parent().ok_or("the runtime has no folder")?;
+    let dest = dir.join(PROXY_FILE);
+    if let Ok(have) = std::fs::read(&dest) {
+        if !is_our_proxy(&have) {
+            return Err(format!("{} is somebody else's; VIper leaves it alone", dest.display()));
+        }
+    }
+    put(&dest, proxy)?;
+    Ok(dest)
 }
 
 /// What the runtime is started with in this mode, on top of what it gets anyway: Darner loads
@@ -281,6 +322,21 @@ mod tests {
         assert!(runtime_loads_mods(b"INFO mod (darner\\mods): loaded"));
         assert!(runtime_loads_mods(b"apps\\larp\\src\\mods.rs larp::mods message"));
         assert!(!runtime_loads_mods(b"VICTORY_DATA_DIR mods"), "a bare word is not enough");
+    }
+
+    #[test]
+    fn proxy_beside_the_runtime_but_never_over_somebody_elses() {
+        let d = tmp("proxy");
+        let rt = d.join("viper-revictory.exe");
+        let ours = b"MZ..viper_core_start\0..v1".to_vec();
+        assert_eq!(install_proxy(&rt, &ours).unwrap(), d.join(PROXY_FILE));
+        let newer = b"MZ..viper_core_start\0..v2".to_vec();
+        install_proxy(&rt, &newer).unwrap();
+        assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), newer, "ours is updated");
+        std::fs::write(d.join(PROXY_FILE), b"MZ someone's controller fix").unwrap();
+        assert!(install_proxy(&rt, &ours).unwrap_err().contains("somebody else's"));
+        assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), b"MZ someone's controller fix");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

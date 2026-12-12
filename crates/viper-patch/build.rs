@@ -67,6 +67,7 @@ fn main() {
     for (env, file, cfg) in [
         ("VIPER_ASI_STUB", "../../loader/asi/target/x86_64-pc-windows-msvc/release/viper_asi.dll", "viper_asi_stub"),
         ("VIPER_ASI_CORE", "../../loader/core/target/x86_64-pc-windows-msvc/release/viper_core.dll", "viper_asi_core"),
+        ("VIPER_ASI_PROXY", "../../loader/proxy/target/x86_64-pc-windows-msvc/release/xinput1_4.dll", "viper_asi_proxy"),
     ] {
         let p = std::env::var(env).map(PathBuf::from).unwrap_or_else(|_| manifest.join(file));
         println!("cargo::rerun-if-env-changed={env}");

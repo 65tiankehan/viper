@@ -9,8 +9,9 @@
 //! 2. checks the mapped image against the build (`viper_loader::verify_mapped`: every signature,
 //!    allowing the runtime's own rewrite of TLS reads), and does nothing more if it differs;
 //! 3. loads every mod in the mods folder (`%VIPER_HOME%\mods`, default `%LOCALAPPDATA%\VIper\mods`,
-//!    or `VIPER_MODS_DIR`) with the system loader, from copies of their own (the originals stay
-//!    free to be replaced), after checking each has no entry point and no imports; fills each
+//!    or `VIPER_MODS_DIR`) with the system loader, from copies named by their content in
+//!    `core\mods-cache` (the originals stay free to be replaced), after checking each has no
+//!    entry point and no imports (this step runs first, before the game is mapped); fills each
 //!    link block as `viper-patch` would (the game's base and import slots, the mod's slot, its
 //!    `<name>.toml`, the next mod's hook entry as `hook_resume`) and its `VIPER_GAME_TABLE`;
 //! 4. writes a code page within 2 GB of the game (the trampoline of the input hook, a jump to the
@@ -525,8 +526,8 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
         }
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
         let config = read_file(&format!("{dir}\\{stem}.toml"), CONFIG_SIZE + 1).unwrap_or_default();
-        if config.len() > CONFIG_SIZE {
-            log!("mod {name}: not loaded: {stem}.toml is over {CONFIG_SIZE} bytes");
+        if config.len() >= CONFIG_SIZE {
+            log!("mod {name}: not loaded: {stem}.toml is {} bytes; at most {} fit", config.len(), CONFIG_SIZE - 1);
             continue;
         }
         // The copy is named by its content, so an unchanged mod is not written (and scanned)
@@ -737,11 +738,14 @@ fn run() -> u32 {
         if let Some(b) = find_game() {
             break b;
         }
-        if now_ms() - t0 > WAIT_FOR_GAME_MS {
+        let waited = now_ms() - t0;
+        if waited > WAIT_FOR_GAME_MS {
             log!("the game was not mapped within {} minutes: nothing to do", WAIT_FOR_GAME_MS / 60_000);
             return 0;
         }
-        unsafe { Sleep(2) };
+        // Every runtime measured maps the game within 1.3 s of loading its mods; past 10 s
+        // (a runtime that builds shaders first) a slower look is enough.
+        unsafe { Sleep(if waited < 10_000 { 2 } else { 25 }) };
     };
     let kind = query(base).map_or(0, |m| m.typ);
     log!(

@@ -1,0 +1,27 @@
+[package]
+name = "viper-xinput-proxy"
+description = "xinput1_4.dll for runtimes without a mods folder (ReVIctory, VIctory-xmem, VODKA): forwards XInput to the system DLL and starts VIper as viper_asi.dll does."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Built for x86_64-pc-windows-msvc only, with its own link settings (see .cargo/config.toml).
+[workspace]
+
+[lib]
+name = "xinput1_4"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = true

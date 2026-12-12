@@ -1008,7 +1008,25 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 .is_some_and(|b| viper_patch::asi::runtime_loads_mods(&b)),
             ChosenRuntime::Custom { .. } => false,
         };
-        if loads_mods {
+        // No mods folder: the XInput proxy beside a runtime that imports XInput does the stub's job.
+        let proxied = !loads_mods
+            && victory_source.map(victory_patch::resolve_runtime_exe).is_some_and(|rt| {
+                let imports = std::fs::read(&rt).is_ok_and(|b| viper_patch::asi::runtime_imports_xinput(&b));
+                match viper_patch::asi::proxy().filter(|_| imports) {
+                    Some(p) => match viper_patch::asi::install_proxy(&rt, p) {
+                        Ok(dest) => {
+                            println!("loader         asi through {}", dest.display());
+                            true
+                        }
+                        Err(e) => {
+                            println!("loader         {e}");
+                            false
+                        }
+                    },
+                    None => false,
+                }
+            });
+        if loads_mods || proxied {
             exe
         } else {
             println!("loader         this runtime has no mods folder for VIper's loader: the game is patched instead");
