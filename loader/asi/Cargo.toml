@@ -1,0 +1,27 @@
+[package]
+name = "viper-asi"
+description = "viper_asi.dll: the small DLL a runtime loads from its mods folder. It loads a private copy of viper_core.dll from the VIper folder and starts it; nothing else."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Built for x86_64-pc-windows-msvc only, with its own link settings (see .cargo/config.toml).
+[workspace]
+
+[lib]
+name = "viper_asi"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = true

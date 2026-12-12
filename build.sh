@@ -14,6 +14,7 @@
 #   viper_billboard.dll  the runtime textures example
 #   viper_hud_widgets.dll  the Scaleform movie example (instructional buttons, timer bar, countdown)
 #   viper_hotload.dll  the hot-reload host (docs/hot-reload.md), also built into viper-patch
+#   viper_asi.dll, viper_core.dll  the runtime loader (docs/architecture.md, "Without patching")
 #   viper-patch        the patcher for this machine, with the example mod built in as its default
 #   viper-patch.exe    the same patcher for Windows (needs x86_64-w64-mingw32-gcc; skipped without it)
 #   viper-<version>-windows.zip  viper-patch.exe with README.txt, viper.toml and licenses (the
@@ -60,6 +61,9 @@ mkdir -p dist
 build_mod mods/examples/trainer
 # The hot-reload host, which viper-patch links when the game folder has a `hotreload` folder.
 build_mod mods/hotload
+# The runtime loader: the stub a runtime loads from its mods folder, and the core it starts.
+build_mod loader/asi
+build_mod loader/core
 # The example store mod (listed in store/mods.toml).
 build_mod mods/examples/waypoint
 # The timers-and-commands example.

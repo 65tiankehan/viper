@@ -1,0 +1,13 @@
+[package]
+name = "viper-loader"
+description = "Linking VIper mods into the running game instead of the executable: finding and checking the mapped game image, the code written at the hook sites, and the link blocks (the pure part of viper_core.dll, tested on the host)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+viper-layout = { path = "../viper-layout" }
+
+[dev-dependencies]
+viper-patch = { path = "../viper-patch" }

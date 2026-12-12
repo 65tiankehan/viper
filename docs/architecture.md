@@ -185,6 +185,71 @@ the engine only there. A press seen on another thread is queued and runs on the 
 home thread (or is dropped after 2 s); each new thread id is logged once. Only one thread is inside
 the dispatcher at a time, and it refuses re-entry.
 
+## Without patching: the runtime loader
+
+The runtimes VIper starts load the DLLs in a mods folder of their own, so VIper can also run
+without a patched copy of the game (loader mode `asi`, off unless `VIPER_LOADER=asi` or
+`%LOCALAPPDATA%\VIper\loader.txt` says `asi`). The game executable stays untouched, so a
+runtime that checks its hash (VIctory's `RETAIL_BUILD`) runs it as it is. The mods are the same
+DLLs with the same link ABI.
+
+```
+ runtime ─► its mods folder ─► viper_asi.dll ─► %LOCALAPPDATA%\VIper\core\viper_core.dll
+                                                   │ finds the mapped game, checks it,
+                                                   │ loads %LOCALAPPDATA%\VIper\mods\*.dll,
+                                                   └ links them and hooks the game in memory
+```
+
+| Runtime | Mods folder (the stub goes in) | Notes |
+|---|---|---|
+| VIctory (test builds), FoxHound | `%LOCALAPPDATA%\victory\mods` (`%VICTORY_HOME%\mods`) | FoxHound loads only `*.dll` |
+| Darner | `%LOCALAPPDATA%\darner\mods` (`%DARNER_HOME%\mods`) | only with `DARNER_MODS=1` (the launcher sets it) |
+| LARP, LARP (AMD) | `%LOCALAPPDATA%\larp\mods`, also `<package>\mods` and `<package>\bin\mods` | |
+| ReVIctory 0.2.0, VIctory-xmem | none | the launcher patches the game for these |
+
+Measured on all of them (2026-12-12): the runtime loads its mods on its main thread 0.06-1.3 s
+**before** it maps the game; it maps the game as an image mapping away from the preferred base,
+not in the module list; its import slots hold the file's name RVAs until it binds them, 20-300 ms
+later; the first streamed UI movie follows 2.8-18 s after the map.
+
+* **`viper_asi.dll`** (`loader/asi`, 5 KB, kernel32 imports only): on process attach it copies
+  `viper_core.dll` to `core\run\viper_core-<pid>.dll` (so the launcher can replace the original
+  while a game runs), loads the copy, calls `viper_core_start` and returns. Failures go to
+  `logs\viper-asi.log`; the stub never fails its own load.
+* **`viper_core.dll`** (`loader/core`; the Windows-free part is `crates/viper-loader`, tested on
+  the host) does everything on one thread of its own:
+  1. loads every mod in the mods folder (`VIPER_MODS_DIR` overrides it) with the system loader,
+     from copies named by their content in `core\mods-cache`, after checking each has no entry
+     point, no imports and no TLS (`check_mod_file`), and reads each one's `<name>.toml`;
+  2. waits for the game: every 2 ms it walks the address space for an allocation whose PE header
+     has the supported build's timestamp and size (copied with `ReadProcessMemory`: the runtime
+     may free a region between the query and the read), then for both hook sites to hold their
+     bytes;
+  3. checks the mapped image (`verify_mapped`): every signature and vtable slot, accepting the one
+     change the runtimes make to the game's code, `mov r64, gs:[0x58]` rewritten to `call <the
+     runtime's TLS emulation>; nop dword [rax]` (the same happens to a patched game);
+  4. fills each link block as the patcher does (`viper_rt::hot::fill_link`): the game's base, its
+     import slots (`game::IMPORT_SLOTS`, checked against the executable in `viper-patch`'s tests),
+     the mod's slot, its settings, and as `hook_resume` the next mod's hook entry (the last one's
+     the trampoline); `VIPER_GAME_TABLE` gets the core's `GameTable`;
+  5. writes a code page within 2 GB of the game (the trampoline of the input hook with the handler's
+     own unwind data, a jump to the first mod's hook entry, and the early stub calling every
+     `viper_early_init` and then the original movie-create call; `RtlAddFunctionTable`), and
+     points the two hook sites at it, each with one compare-and-swap of the aligned qword that
+     holds it, so a thread running that code sees the old or the new instruction, never half;
+  6. watches both sites for two minutes and writes them again if the runtime wrote over them.
+
+  An access violation on the core's thread ends that thread (a vectored handler sends it to
+  `ExitThread`), never the game. Log: `%LOCALAPPDATA%\VIper\logs\viper-core.log`.
+* **The launcher** (`viper_patch::asi::prepare`): installs both DLLs (embedded in `viper.exe` when
+  `build.sh` built them first), stages exactly what it would have linked (`mods::to_link`: the
+  built-in mods seeded, the hot-reload host, native DLLs and hot-reloaded mods left out, each
+  mod's checked settings) as `NN_<name>.dll` + `NN_<name>.toml` in `%LOCALAPPDATA%\VIper\mods`,
+  and starts the runtime on the original executable with `DARNER_MODS=1`.
+
+A patched game is never hooked twice: its image size differs and its hook sites hold jumps, so the
+core finds no game to link.
+
 ## Safety model
 
 * `Game` can only be created by the dispatcher, is neither `Send` nor `Sync`, and is lent to an
@@ -203,6 +268,7 @@ the dispatcher at a time, and it refuses re-entry.
 | `viper-layout`: build description, link ABI, `Build::verify` | yes | verification against fake images, ABI layout, table consistency |
 | `viper-rt`: sys, log, config, keys, hash, math, bus, hot, engine | yes (+ `alloc`) | config parsing and write-back, key names and chords, the keyboard table, press detection, name hashing, math, the bus layout and argument encoding, hot-reload linking (exports, link block, change watcher) |
 | `viper`: the SDK and dispatcher | yes (+ `alloc`) | registration, hotkey overrides and conflicts, mod settings, ids, thread gating, store format and mod-folder paths, game-event comparison (player state, pool diffs, zones), console completion, profiler |
+| `viper-loader`: the mapped game recognised and checked, the hook code page, the site writes, mod file checks (for `viper_core.dll`) | yes | the same synthetic-image cases as the patcher's (TLS rewrites, hook sites, vtables relocated or not, unwind data, qword writes, reach), the real executable as the runtimes map it when `VIPER_GAME_EXE` is set |
 | `viper-patch`: PE handling, patching, the mods folder, signed updates and the store, CLI | no | full patch of a synthetic game image (branch and prologue hooks) with a synthetic mod and with the built example mod; refusals; chaining several mods; signature, version, index-serial and path checks; the supported build when `VIPER_GAME_EXE` is set |
 | `viper-release`: key generation, update manifest, store index, signing | no | (maintainer tool; its output is checked by `viper-patch`'s parsers when signing) |
 

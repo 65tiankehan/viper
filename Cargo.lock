@@ -2320,6 +2320,14 @@ name = "viper-layout"
 version = "0.2.27-beta.1"
 
 [[package]]
+name = "viper-loader"
+version = "0.2.26-beta.8"
+dependencies = [
+ "viper-layout",
+ "viper-patch",
+]
+
+[[package]]
 name = "viper-patch"
 version = "0.2.27-beta.1"
 dependencies = [

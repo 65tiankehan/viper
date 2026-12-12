@@ -1,0 +1,12 @@
+# An ordinary Windows DLL (unlike a mod): an entry point and imports from kernel32/ntdll, declared
+# with `raw-dylib`, so it links with rust-lld and no Windows SDK.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = [
+  "-C", "link-arg=/ENTRY:DllMain",
+  "-C", "link-arg=/NODEFAULTLIB",
+  "-C", "link-arg=/DYNAMICBASE",
+]

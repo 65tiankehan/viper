@@ -61,6 +61,22 @@ fn main() {
         println!("cargo::rustc-cfg=viper_hot_loader");
         println!("cargo::rustc-env=VIPER_HOT_LOADER_PATH={}", hot.canonicalize().unwrap().display());
     }
+    // The runtime loader (loader/asi and loader/core, which build.sh builds first): a launcher in
+    // loader mode "asi" installs them instead of patching the game. VIPER_ASI_STUB and
+    // VIPER_ASI_CORE point at other builds.
+    for (env, file, cfg) in [
+        ("VIPER_ASI_STUB", "../../loader/asi/target/x86_64-pc-windows-msvc/release/viper_asi.dll", "viper_asi_stub"),
+        ("VIPER_ASI_CORE", "../../loader/core/target/x86_64-pc-windows-msvc/release/viper_core.dll", "viper_asi_core"),
+    ] {
+        let p = std::env::var(env).map(PathBuf::from).unwrap_or_else(|_| manifest.join(file));
+        println!("cargo::rerun-if-env-changed={env}");
+        println!("cargo::rerun-if-changed={}", p.display());
+        println!("cargo::rustc-check-cfg=cfg({cfg})");
+        if p.exists() {
+            println!("cargo::rustc-cfg={cfg}");
+            println!("cargo::rustc-env={env}_PATH={}", p.canonicalize().unwrap().display());
+        }
+    }
     // The settings embedded with the default mod (its hotkeys etc.), so nobody has to set them up.
     let config = std::env::var("VIPER_DEFAULT_CONFIG")
         .map(PathBuf::from)

@@ -24,6 +24,7 @@
 //! The input is never modified; the result is a new file.
 
 pub mod ab;
+pub mod asi;
 pub mod cli;
 pub mod easy;
 pub mod fetch;

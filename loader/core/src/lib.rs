@@ -1,0 +1,909 @@
+//! `viper_core.dll`: VIper inside a runtime that runs the game from its own, untouched executable.
+//!
+//! `viper_asi.dll`, loaded by the runtime from its mods folder, loads a private copy of this DLL and
+//! calls [`viper_core_start`], which starts one thread and returns. That thread
+//!
+//! 1. waits for the runtime to map the game (every runtime measured loads its mods first): it
+//!    looks through the address space for an allocation whose PE header is the supported build's,
+//!    then for both hook sites to hold their bytes;
+//! 2. checks the mapped image against the build (`viper_loader::verify_mapped`: every signature,
+//!    allowing the runtime's own rewrite of TLS reads), and does nothing more if it differs;
+//! 3. loads every mod in the mods folder (`%VIPER_HOME%\mods`, default `%LOCALAPPDATA%\VIper\mods`,
+//!    or `VIPER_MODS_DIR`) with the system loader, from copies of their own (the originals stay
+//!    free to be replaced), after checking each has no entry point and no imports; fills each
+//!    link block as `viper-patch` would (the game's base and import slots, the mod's slot, its
+//!    `<name>.toml`, the next mod's hook entry as `hook_resume`) and its `VIPER_GAME_TABLE`;
+//! 4. writes a code page within 2 GB of the game (the trampoline of the input hook, a jump to the
+//!    first mod's hook entry, the early-registration stub calling every mod's
+//!    `viper_early_init`) and registers its unwind data;
+//! 5. points the two hook sites at it, each with one atomic 8-byte write: the cheat-input
+//!    handler's prologue jumps to the first mod's hook entry, and the call that creates each
+//!    streamed UI movie goes through the early stub;
+//! 6. keeps an eye on both sites for two minutes, in case the runtime writes over them.
+//!
+//! The mods are the same DLLs `viper-patch` links, with the same ABI; nothing in them changes.
+//! Log: `%VIPER_HOME%\logs\viper-core.log`.
+
+#![no_std]
+#![allow(suspicious_runtime_symbol_definitions)]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ffi::c_void;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use viper_layout::{game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOOK_EXPORT, LINK_EXPORT};
+use viper_loader as vl;
+use viper_rt::hot::{self as hot, LinkValues};
+
+type H = *mut c_void;
+
+#[repr(C)]
+struct Mbi {
+    base: usize,
+    alloc_base: usize,
+    alloc_protect: u32,
+    partition: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    typ: u32,
+}
+
+#[repr(C)]
+struct FindData {
+    attrs: u32,
+    times: [u32; 6],
+    size_high: u32,
+    size_low: u32,
+    reserved: [u32; 2],
+    name: [u16; 260],
+    alt: [u16; 14],
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn CreateFileW(n: *const u16, a: u32, s: u32, sa: H, c: u32, f: u32, t: H) -> H;
+    fn ReadFile(h: H, b: *mut u8, n: u32, r: *mut u32, o: H) -> i32;
+    fn WriteFile(h: H, b: *const u8, n: u32, w: *mut u32, o: H) -> i32;
+    fn GetFileSizeEx(h: H, s: *mut i64) -> i32;
+    fn CloseHandle(h: H) -> i32;
+    fn CreateDirectoryW(n: *const u16, sa: H) -> i32;
+    fn DeleteFileW(n: *const u16) -> i32;
+    fn RemoveDirectoryW(n: *const u16) -> i32;
+    fn MoveFileExW(a: *const u16, b: *const u16, f: u32) -> i32;
+    fn FindFirstFileW(n: *const u16, d: *mut FindData) -> H;
+    fn FindNextFileW(h: H, d: *mut FindData) -> i32;
+    fn FindClose(h: H) -> i32;
+    fn GetEnvironmentVariableW(n: *const u16, b: *mut u16, s: u32) -> u32;
+    fn GetModuleFileNameW(m: H, b: *mut u16, n: u32) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn GetCurrentThreadId() -> u32;
+    fn GetCurrentProcess() -> H;
+    fn GetSystemTimeAsFileTime(t: *mut u64);
+    fn GetProcessTimes(p: H, c: *mut u64, e: *mut u64, k: *mut u64, u: *mut u64) -> i32;
+    fn CreateThread(a: H, s: usize, f: extern "system" fn(H) -> u32, p: H, fl: u32, id: *mut u32) -> H;
+    fn Sleep(ms: u32);
+    fn VirtualQuery(a: usize, m: *mut Mbi, l: usize) -> usize;
+    fn ReadProcessMemory(p: H, a: usize, b: *mut u8, n: usize, r: *mut usize) -> i32;
+    fn VirtualAlloc(a: usize, s: usize, t: u32, p: u32) -> usize;
+    fn VirtualProtect(a: usize, s: usize, p: u32, o: *mut u32) -> i32;
+    fn FlushInstructionCache(p: H, a: usize, s: usize) -> i32;
+    fn LoadLibraryExW(n: *const u16, f: H, fl: u32) -> usize;
+    fn GetLastError() -> u32;
+    fn GetProcessHeap() -> H;
+    fn HeapAlloc(h: H, f: u32, n: usize) -> *mut u8;
+    fn HeapReAlloc(h: H, f: u32, p: *mut u8, n: usize) -> *mut u8;
+    fn HeapFree(h: H, f: u32, p: *mut u8) -> i32;
+    fn ExitThread(code: u32) -> !;
+    fn AddVectoredExceptionHandler(first: u32, f: unsafe extern "system" fn(*mut ExceptionPointers) -> i32) -> H;
+    fn RemoveVectoredExceptionHandler(h: H) -> u32;
+}
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn RtlAddFunctionTable(t: *const u32, n: u32, base: u64) -> u8;
+}
+
+// The compiler's own calls (copies, fills, the stack probe of frames over a page) go to ntdll's.
+#[link(name = "ntdll", kind = "raw-dylib")]
+#[allow(dead_code, clashing_extern_declarations, improper_ctypes)]
+extern "C" {
+    fn __chkstk();
+    fn memcpy(d: *mut u8, s: *const u8, n: usize) -> *mut u8;
+    fn memset(d: *mut u8, c: i32, n: usize) -> *mut u8;
+    fn memmove(d: *mut u8, s: *const u8, n: usize) -> *mut u8;
+    fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
+    fn strlen(s: *const u8) -> usize;
+}
+
+#[no_mangle]
+#[used]
+static _fltused: i32 = 0;
+
+/// The personality routine the precompiled `core`/`alloc` name in their unwind data. Nothing in
+/// this DLL catches anything (`panic = "abort"`): a foreign exception passing through is left to
+/// the frames above (`ExceptionContinueSearch`).
+#[no_mangle]
+pub extern "C" fn __CxxFrameHandler3(_: H, _: H, _: H, _: H) -> i32 {
+    1
+}
+
+// ---- allocator and panics ----------------------------------------------------------------------
+
+struct Heap;
+unsafe impl core::alloc::GlobalAlloc for Heap {
+    unsafe fn alloc(&self, l: core::alloc::Layout) -> *mut u8 {
+        if l.align() > 16 {
+            return core::ptr::null_mut();
+        }
+        HeapAlloc(GetProcessHeap(), 0, l.size())
+    }
+    unsafe fn alloc_zeroed(&self, l: core::alloc::Layout) -> *mut u8 {
+        if l.align() > 16 {
+            return core::ptr::null_mut();
+        }
+        HeapAlloc(GetProcessHeap(), 8, l.size())
+    }
+    unsafe fn dealloc(&self, p: *mut u8, _: core::alloc::Layout) {
+        HeapFree(GetProcessHeap(), 0, p);
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: core::alloc::Layout, n: usize) -> *mut u8 {
+        if l.align() > 16 {
+            return core::ptr::null_mut();
+        }
+        HeapReAlloc(GetProcessHeap(), 0, p, n)
+    }
+}
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// Everything runs on the core's own thread: a panic ends that thread only, and the game runs on
+/// (with whatever was installed before it, which is consistent: the hook sites are written last).
+#[panic_handler]
+fn panic(info: &core::panic::PanicInfo) -> ! {
+    log(&format!("PANIC: {info}; VIper stops here, the game runs on"));
+    unsafe { ExitThread(3) }
+}
+
+// ---- a fault on the core's thread ends that thread, not the game --------------------------------
+
+#[repr(C)]
+pub struct ExceptionPointers {
+    record: *const u32,
+    context: *mut u8,
+}
+
+/// The core's own thread while it runs (0 once it is done, so a game thread that later gets the
+/// same id is never touched).
+static WORKER_TID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// An access violation on the core's thread (memory a runtime freed under us, say) must not take
+/// the game down: the thread is sent to `ExitThread` instead. The hook sites are written last and
+/// each in one step, so whatever was installed before is consistent.
+unsafe extern "system" fn on_fault(p: *mut ExceptionPointers) -> i32 {
+    const ACCESS_VIOLATION: u32 = 0xC000_0005;
+    let tid = WORKER_TID.load(Ordering::Relaxed);
+    if tid == 0 || tid != GetCurrentThreadId() || p.is_null() || (*p).record.is_null() || *(*p).record != ACCESS_VIOLATION {
+        return 0; // EXCEPTION_CONTINUE_SEARCH
+    }
+    WORKER_TID.store(0, Ordering::Relaxed);
+    let ctx = (*p).context;
+    // CONTEXT (x64): Rcx at 0x80, Rsp at 0x98, Rip at 0xF8. "Call" ExitThread(4) on an aligned stack.
+    let rsp = (core::ptr::read_unaligned(ctx.add(0x98) as *const u64) & !0xF) - 8;
+    core::ptr::write_unaligned(ctx.add(0x98) as *mut u64, rsp);
+    core::ptr::write_unaligned(ctx.add(0x80) as *mut u64, 4);
+    core::ptr::write_unaligned(ctx.add(0xF8) as *mut u64, ExitThread as usize as u64);
+    -1 // EXCEPTION_CONTINUE_EXECUTION
+}
+
+// ---- small Windows helpers ---------------------------------------------------------------------
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(core::iter::once(0)).collect()
+}
+
+fn narrow(w: &[u16]) -> String {
+    String::from_utf16_lossy(w.split(|&c| c == 0).next().unwrap_or(&[]))
+}
+
+fn env(name: &str) -> Option<String> {
+    let n = wide(name);
+    let mut b = [0u16; 1024];
+    let len = unsafe { GetEnvironmentVariableW(n.as_ptr(), b.as_mut_ptr(), b.len() as u32) } as usize;
+    (len > 0 && len < b.len()).then(|| narrow(&b[..len]))
+}
+
+fn now_ms() -> u64 {
+    let mut ft = 0u64;
+    unsafe { GetSystemTimeAsFileTime(&mut ft) };
+    ft / 10_000
+}
+
+fn last_error() -> u32 {
+    unsafe { GetLastError() }
+}
+
+fn read_file(path: &str, max: usize) -> Option<Vec<u8>> {
+    let p = wide(path);
+    let h = unsafe { CreateFileW(p.as_ptr(), 0x8000_0000, 1 | 2 | 4, core::ptr::null_mut(), 3, 0x80, core::ptr::null_mut()) };
+    if h as isize == -1 {
+        return None;
+    }
+    let mut size = 0i64;
+    let ok = unsafe { GetFileSizeEx(h, &mut size) } != 0 && size >= 0 && (size as usize) <= max;
+    let mut out = Vec::new();
+    if ok {
+        out.resize(size as usize, 0);
+        let mut at = 0usize;
+        while at < out.len() {
+            let mut n = 0u32;
+            let chunk = (out.len() - at).min(1 << 24) as u32;
+            if unsafe { ReadFile(h, out.as_mut_ptr().add(at), chunk, &mut n, core::ptr::null_mut()) } == 0 || n == 0 {
+                break;
+            }
+            at += n as usize;
+        }
+        out.truncate(at);
+    }
+    unsafe { CloseHandle(h) };
+    (ok && out.len() == size as usize).then_some(out)
+}
+
+fn write_file(path: &str, bytes: &[u8]) -> bool {
+    let p = wide(path);
+    let h = unsafe { CreateFileW(p.as_ptr(), 0x4000_0000, 0, core::ptr::null_mut(), 2, 0x80, core::ptr::null_mut()) };
+    if h as isize == -1 {
+        return false;
+    }
+    let mut w = 0u32;
+    let ok = unsafe { WriteFile(h, bytes.as_ptr(), bytes.len() as u32, &mut w, core::ptr::null_mut()) } != 0 && w as usize == bytes.len();
+    unsafe { CloseHandle(h) };
+    ok
+}
+
+fn mkdir(path: &str) {
+    let p = wide(path);
+    unsafe { CreateDirectoryW(p.as_ptr(), core::ptr::null_mut()) };
+}
+
+fn delete(path: &str) -> bool {
+    let p = wide(path);
+    unsafe { DeleteFileW(p.as_ptr()) != 0 }
+}
+
+/// `(name, is_dir)` of each entry of `dir`.
+fn list(dir: &str) -> Vec<(String, bool)> {
+    let pat = wide(&format!("{dir}\\*"));
+    let mut d: FindData = unsafe { core::mem::zeroed() };
+    let h = unsafe { FindFirstFileW(pat.as_ptr(), &mut d) };
+    let mut out = Vec::new();
+    if h as isize == -1 {
+        return out;
+    }
+    loop {
+        let name = narrow(&d.name);
+        if name != "." && name != ".." {
+            out.push((name, d.attrs & 0x10 != 0));
+        }
+        if unsafe { FindNextFileW(h, &mut d) } == 0 {
+            break;
+        }
+    }
+    unsafe { FindClose(h) };
+    out
+}
+
+// ---- log ----------------------------------------------------------------------------------------
+
+static mut LOG_PATH: Option<Vec<u16>> = None;
+static PROC_START_MS: AtomicU64 = AtomicU64::new(0);
+
+fn log(msg: &str) {
+    // SAFETY: written once by `viper_core_start` before the thread starts; read-only after.
+    let Some(path) = (unsafe { (*core::ptr::addr_of!(LOG_PATH)).as_ref() }) else { return };
+    let line = format!(
+        "[pid {} tid {} +{} ms] {msg}\r\n",
+        unsafe { GetCurrentProcessId() },
+        unsafe { GetCurrentThreadId() },
+        now_ms().saturating_sub(PROC_START_MS.load(Ordering::Relaxed))
+    );
+    unsafe {
+        let h = CreateFileW(path.as_ptr(), 4, 3, core::ptr::null_mut(), 4, 0x80, core::ptr::null_mut());
+        if h as isize != -1 {
+            let mut w = 0;
+            WriteFile(h, line.as_ptr(), line.len() as u32, &mut w, core::ptr::null_mut());
+            CloseHandle(h);
+        }
+    }
+}
+
+macro_rules! log { ($($t:tt)*) => { log(&format!($($t)*)) } }
+
+// ---- memory -------------------------------------------------------------------------------------
+
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_RESERVE: u32 = 0x2000;
+const MEM_FREE: u32 = 0x10000;
+const MEM_IMAGE: u32 = 0x100_0000;
+const PAGE_READWRITE: u32 = 0x04;
+const PAGE_EXECUTE_READ: u32 = 0x20;
+const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+
+fn query(a: usize) -> Option<Mbi> {
+    let mut m: Mbi = unsafe { core::mem::zeroed() };
+    (unsafe { VirtualQuery(a, &mut m, core::mem::size_of::<Mbi>()) } != 0).then_some(m)
+}
+
+fn readable(m: &Mbi) -> bool {
+    m.state == MEM_COMMIT && m.protect & 0xFF != 0 && m.protect & 0x01 == 0 && m.protect & 0x100 == 0
+}
+
+/// The mapped game, as `viper_layout::Image`: reads are checked against the image's committed,
+/// readable regions (listed once).
+struct Mapped {
+    base: usize,
+    size: usize,
+    regions: Vec<(usize, usize)>,
+}
+
+impl Mapped {
+    fn new(base: usize, size: usize) -> Self {
+        let mut regions: Vec<(usize, usize)> = Vec::new();
+        let mut a = base;
+        while a < base + size {
+            let Some(m) = query(a) else { break };
+            let end = (m.base + m.region_size).min(base + size);
+            if readable(&m) {
+                match regions.last_mut() {
+                    Some(last) if last.1 == m.base => last.1 = end,
+                    _ => regions.push((m.base.max(base), end)),
+                }
+            }
+            a = m.base + m.region_size.max(0x1000);
+        }
+        Self { base, size, regions }
+    }
+}
+
+impl Image for Mapped {
+    fn read(&self, rva: u32, len: usize) -> Option<&[u8]> {
+        let a = self.base.checked_add(rva as usize)?;
+        let e = a.checked_add(len)?;
+        if rva as usize + len > self.size || !self.regions.iter().any(|&(s, t)| a >= s && e <= t) {
+            return None;
+        }
+        // SAFETY: inside a committed, readable region of the image.
+        Some(unsafe { core::slice::from_raw_parts(a as *const u8, len) })
+    }
+}
+
+/// Looks through the address space for an allocation that starts with the supported build's
+/// header. A runtime maps the game where it likes and keeps it out of the module list.
+fn find_game() -> Option<usize> {
+    let b = &game::SUPPORTED;
+    let mut a = 0x10000usize;
+    while a < 0x7FFF_FFFE_0000 {
+        let m = query(a)?;
+        if m.base == m.alloc_base && readable(&m) && m.region_size >= 0x400 {
+            // Copied, not read in place: the runtime may free the region between the query and
+            // the read (it is busy mapping), and a copy then just fails.
+            let mut header = [0u8; 0x400];
+            let mut got = 0usize;
+            let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), m.base, header.as_mut_ptr(), header.len(), &mut got) } != 0;
+            if ok && got == header.len() && vl::header_matches(b, &header) {
+                return Some(m.base);
+            }
+        }
+        a = m.base + m.region_size.max(0x1000);
+    }
+    None
+}
+
+fn site_ok(img: &Mapped, s: &viper_layout::Site) -> bool {
+    img.read(s.rva, s.bytes.len()) == Some(s.bytes)
+}
+
+/// Commits a read-write 64 KiB granule within reach of `sites`.
+fn alloc_near(base: usize, sites: &[u64]) -> Option<usize> {
+    let mut k = 0u64;
+    while let Some(a) = vl::page_candidate(base as u64, game::SIZE_OF_IMAGE, sites, k) {
+        k += 1;
+        if query(a as usize).is_some_and(|m| m.state == MEM_FREE) {
+            let p = unsafe { VirtualAlloc(a as usize, 0x1_0000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+            if p != 0 {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Writes one [`vl::QwordPatch`] with a compare-and-swap. `false` if the qword changed since it
+/// was read, or the page could not be made writable.
+fn write_qword(p: &vl::QwordPatch) -> bool {
+    let at = p.at as usize;
+    let mut old = 0u32;
+    if unsafe { VirtualProtect(at, 8, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        log!("VirtualProtect({at:#x}) failed: error {}", last_error());
+        return false;
+    }
+    // SAFETY: an aligned qword of the game's code, writable now.
+    let a = unsafe { &*(at as *const AtomicU64) };
+    let ok = a.compare_exchange(p.old, p.new, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+    let mut x = 0u32;
+    unsafe {
+        VirtualProtect(at, 8, old, &mut x);
+        FlushInstructionCache(GetCurrentProcess(), at, 8);
+    }
+    ok
+}
+
+fn qword(at: u64) -> u64 {
+    // SAFETY: an aligned qword inside the mapped image (the caller checked the site is readable).
+    unsafe { core::ptr::read_volatile((at & !7) as *const u64) }
+}
+
+/// UNWIND_INFO of the game function starting at `rva`, from the image's exception table.
+fn function_unwind(img: &Mapped, rva: u32) -> Option<&[u8]> {
+    let nt = u32::from_le_bytes(img.read(0x3C, 4)?.try_into().ok()?);
+    let dir = img.read(nt + 24 + 112 + 3 * 8, 8)?;
+    let (prva, psize) = (u32::from_le_bytes(dir[..4].try_into().ok()?), u32::from_le_bytes(dir[4..].try_into().ok()?));
+    let t = img.read(prva, psize as usize)?;
+    let (mut lo, mut hi) = (0usize, t.len() / 12);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let b = u32::from_le_bytes(t[12 * mid..12 * mid + 4].try_into().ok()?);
+        if b == rva {
+            let u = u32::from_le_bytes(t[12 * mid + 8..12 * mid + 12].try_into().ok()?);
+            let codes = *img.read(u + 2, 1)?.first()? as usize;
+            return img.read(u, 4 + 2 * (codes + (codes & 1)));
+        }
+        if b < rva {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    None
+}
+
+// ---- mods -----------------------------------------------------------------------------------------
+
+/// The game's symbol table, as `viper-patch` places it in `.viper` for the supported build. Each
+/// mod that exports `VIPER_GAME_TABLE` gets its address.
+static TABLE: GameTable = GameTable::for_supported();
+
+struct Loaded {
+    file: String,
+    base: usize,
+    link: usize,
+    entry: usize,
+    early: Option<usize>,
+    table_slot: Option<usize>,
+    config: Vec<u8>,
+}
+
+/// Loads every mod in `dir` (file-name order, case-insensitive) from a copy in `cache`, and
+/// removes the copies there no mod needs any more (those another game has loaded stay).
+fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
+    let mut keep: Vec<String> = Vec::new();
+    let mut names: Vec<String> = list(dir).into_iter().filter(|(n, d)| !d && vl::is_mod_name(n)).map(|(n, _)| n).collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    // A mod that is also in the hot-reload folder next to the mods folder runs from there (the
+    // hot-reload host loads it), never twice: as the launcher does for a patched game.
+    let hot: Vec<String> = dir
+        .rsplit_once('\\')
+        .map(|(parent, _)| list(&format!("{parent}\\{}", viper_layout::HOT_DIR)))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(n, d)| !d && vl::is_mod_name(n))
+        .map(|(n, _)| n.to_ascii_lowercase())
+        .collect();
+    let mut out = Vec::new();
+    for name in names {
+        if hot.contains(&name.to_ascii_lowercase()) && !name.eq_ignore_ascii_case("viper_hotload.dll") {
+            log!("mod {name}: left out, the hot-reload folder has it");
+            continue;
+        }
+        if out.len() >= vl::MAX_EARLY {
+            log!("more than {} mods: {name} and later ones are left out", vl::MAX_EARLY);
+            break;
+        }
+        let path = format!("{dir}\\{name}");
+        let Some(bytes) = read_file(&path, hot::MAX_DLL) else {
+            log!("mod {name}: cannot read it (error {})", last_error());
+            continue;
+        };
+        if let Err(e) = vl::check_mod_file(&bytes) {
+            log!("mod {name}: not loaded: {e}");
+            continue;
+        }
+        let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+        let config = read_file(&format!("{dir}\\{stem}.toml"), CONFIG_SIZE + 1).unwrap_or_default();
+        if config.len() > CONFIG_SIZE {
+            log!("mod {name}: not loaded: {stem}.toml is over {CONFIG_SIZE} bytes");
+            continue;
+        }
+        // The copy is named by its content, so an unchanged mod is not written (and scanned)
+        // again at every start, and two games never fight over one copy.
+        let copy = format!("{cache}\\{:016x}_{name}", hot::fnv1a(&bytes));
+        if file_size(&copy) != Some(bytes.len() as u64) {
+            let tmp = format!("{copy}.{}.tmp", unsafe { GetCurrentProcessId() });
+            let (t, c) = (wide(&tmp), wide(&copy));
+            if !write_file(&tmp, &bytes) || unsafe { MoveFileExW(t.as_ptr(), c.as_ptr(), 1) } == 0 {
+                delete(&tmp);
+                if file_size(&copy) != Some(bytes.len() as u64) {
+                    log!("mod {name}: cannot write its copy {copy} (error {})", last_error());
+                    continue;
+                }
+            }
+        }
+        keep.push(copy.clone());
+        let w = wide(&copy);
+        let base = unsafe { LoadLibraryExW(w.as_ptr(), core::ptr::null_mut(), 0) };
+        if base == 0 {
+            log!("mod {name}: the system loader refused it (error {})", last_error());
+            continue;
+        }
+        // SAFETY: an image the system loader just mapped.
+        let (link, entry, early, table_slot) = unsafe {
+            (
+                hot::find_export(base, LINK_EXPORT),
+                hot::find_export(base, HOOK_EXPORT),
+                hot::find_export(base, EARLY_EXPORT),
+                hot::find_export(base, GAME_TABLE_EXPORT),
+            )
+        };
+        let (Some(link), Some(entry)) = (link, entry) else {
+            log!("mod {name}: not a VIper mod (no {LINK_EXPORT} and {HOOK_EXPORT} exports); left mapped, never called");
+            continue;
+        };
+        log!(
+            "mod {name}: mapped at {base:#x} ({} KB){}{}",
+            bytes.len() / 1024,
+            if early.is_some() { ", registers early" } else { "" },
+            if config.is_empty() { String::new() } else { format!(", {stem}.toml {} bytes", config.len()) }
+        );
+        out.push(Loaded { file: name, base, link, entry, early, table_slot, config });
+    }
+    for (f, d) in list(cache) {
+        let path = format!("{cache}\\{f}");
+        if !d && !keep.iter().any(|k| k.eq_ignore_ascii_case(&path)) {
+            delete(&path);
+        }
+    }
+    out
+}
+
+fn file_size(path: &str) -> Option<u64> {
+    let p = wide(path);
+    let h = unsafe { CreateFileW(p.as_ptr(), 0x80, 7, core::ptr::null_mut(), 3, 0x80, core::ptr::null_mut()) };
+    if h as isize == -1 {
+        return None;
+    }
+    let mut size = 0i64;
+    let ok = unsafe { GetFileSizeEx(h, &mut size) } != 0;
+    unsafe { CloseHandle(h) };
+    ok.then_some(size as u64)
+}
+
+/// Removes the core copies of earlier runs that are no longer loaded (deleting a loaded DLL fails).
+fn sweep(run_root: &str, own: &str) {
+    for (name, is_dir) in list(run_root) {
+        let path = format!("{run_root}\\{name}");
+        if is_dir {
+            for (f, d) in list(&path) {
+                if !d {
+                    delete(&format!("{path}\\{f}"));
+                }
+            }
+            let w = wide(&path);
+            unsafe { RemoveDirectoryW(w.as_ptr()) };
+        } else if !is_dir && name.starts_with("viper_core-") && !own.eq_ignore_ascii_case(&name) {
+            delete(&path);
+        }
+    }
+}
+
+// ---- start --------------------------------------------------------------------------------------
+
+/// What `viper_asi.dll` passes (see its `StartInfo`).
+#[repr(C)]
+pub struct StartInfo {
+    pub size: u32,
+    pub stub_version: u32,
+    pub stub_path: *const u16,
+    pub home: *const u16,
+}
+
+struct Settings {
+    home: String,
+    mods: String,
+    stub: String,
+}
+
+static mut SETTINGS: Option<Settings> = None;
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+unsafe fn cstr16(p: *const u16) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let mut n = 0;
+    while *p.add(n) != 0 && n < 4096 {
+        n += 1;
+    }
+    narrow(core::slice::from_raw_parts(p, n))
+}
+
+/// Starts VIper in this process: one thread, which does everything (see the crate docs). Returns
+/// at once: 0 started, 1 already running in this process, a negative value on a refusal.
+///
+/// # Safety
+/// `info` points to a `StartInfo` (its strings NUL-terminated) for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn viper_core_start(info: *const StartInfo) -> i32 {
+    if info.is_null() || ((*info).size as usize) < core::mem::size_of::<StartInfo>() {
+        return -1;
+    }
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return 1;
+    }
+    let home = cstr16((*info).home);
+    let stub = cstr16((*info).stub_path);
+    if home.is_empty() {
+        return -2;
+    }
+    let mods = env("VIPER_MODS_DIR").unwrap_or_else(|| format!("{home}\\mods"));
+    let logs = env("VIPER_LOG_DIR").unwrap_or_else(|| format!("{home}\\logs"));
+    mkdir(&home);
+    mkdir(&logs);
+    let log_file = format!("{logs}\\viper-core.log");
+    // Keep the previous run's log as .old once it grows.
+    if read_file(&log_file, 0).is_none() {
+        let (a, b) = (wide(&log_file), wide(&format!("{log_file}.old")));
+        MoveFileExW(a.as_ptr(), b.as_ptr(), 1);
+    }
+    LOG_PATH = Some(wide(&log_file));
+    let mut created = 0u64;
+    let mut x = 0u64;
+    GetProcessTimes(GetCurrentProcess(), &mut created, &mut x, &mut x, &mut x);
+    PROC_START_MS.store(created / 10_000, Ordering::Relaxed);
+    SETTINGS = Some(Settings { home, mods, stub });
+    let mut id = 0;
+    let h = CreateThread(core::ptr::null_mut(), 0, main, core::ptr::null_mut(), 0, &mut id);
+    if h.is_null() {
+        log!("could not start the VIper thread (error {})", last_error());
+        return -3;
+    }
+    CloseHandle(h);
+    0
+}
+
+/// How long the thread waits for the runtime to map the game.
+const WAIT_FOR_GAME_MS: u64 = 30 * 60 * 1000;
+/// How long it waits, once the header is there, for the image to be complete and check out.
+const WAIT_FOR_IMAGE_MS: u64 = 10_000;
+/// How long it watches the hook sites afterwards.
+const WATCH_MS: u64 = 120_000;
+
+extern "system" fn main(_: H) -> u32 {
+    WORKER_TID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+    let veh = unsafe { AddVectoredExceptionHandler(1, on_fault) };
+    let r = run();
+    WORKER_TID.store(0, Ordering::SeqCst);
+    if !veh.is_null() {
+        unsafe { RemoveVectoredExceptionHandler(veh) };
+    }
+    r
+}
+
+fn run() -> u32 {
+    // SAFETY: written before this thread started, never again.
+    let s = unsafe { (*core::ptr::addr_of!(SETTINGS)).as_ref().unwrap() };
+    let mut exe = [0u16; 520];
+    unsafe { GetModuleFileNameW(core::ptr::null_mut(), exe.as_mut_ptr(), 520) };
+    log!(
+        "viper_core {} started in {} by {} (VIper folder {}, mods {})",
+        env!("CARGO_PKG_VERSION"),
+        narrow(&exe),
+        s.stub,
+        s.home,
+        s.mods
+    );
+    let run_root = format!("{}\\core\\run", s.home);
+    let cache = format!("{}\\core\\mods-cache", s.home);
+    mkdir(&format!("{}\\core", s.home));
+    mkdir(&run_root);
+    mkdir(&cache);
+    sweep(&run_root, &format!("viper_core-{}.dll", unsafe { GetCurrentProcessId() }));
+
+    // The mods first: the runtime maps the game after it has loaded its mods, and every moment
+    // between that and the hooks lets the title run further without them.
+    let mods = load_mods(&s.mods, &cache);
+    if mods.is_empty() {
+        log!("no mods in {}: nothing to do", s.mods);
+        return 0;
+    }
+
+    // 1. The game.
+    let t0 = now_ms();
+    let base = loop {
+        if let Some(b) = find_game() {
+            break b;
+        }
+        if now_ms() - t0 > WAIT_FOR_GAME_MS {
+            log!("the game was not mapped within {} minutes: nothing to do", WAIT_FOR_GAME_MS / 60_000);
+            return 0;
+        }
+        unsafe { Sleep(2) };
+    };
+    let kind = query(base).map_or(0, |m| m.typ);
+    log!(
+        "game image at {base:#x} ({}, after {} ms)",
+        if kind == MEM_IMAGE { "image mapping" } else { "private memory" },
+        now_ms() - t0
+    );
+
+    // 2. Complete and the supported build?
+    let b = &game::SUPPORTED;
+    let t1 = now_ms();
+    let img = loop {
+        let img = Mapped::new(base, game::SIZE_OF_IMAGE as usize);
+        if site_ok(&img, &b.input_dispatch.site) && site_ok(&img, &b.early_dispatch.site) {
+            match vl::verify_mapped(b, &img, base as u64) {
+                Ok(()) => break img,
+                Err(e) if now_ms() - t1 > WAIT_FOR_IMAGE_MS => {
+                    log!("this is not the build VIper supports ({e:?}); VIper does not run");
+                    return 0;
+                }
+                Err(_) => {}
+            }
+        } else if now_ms() - t1 > WAIT_FOR_IMAGE_MS {
+            log!("the hook sites never held the expected bytes (another tool hooks there?); VIper does not run");
+            return 0;
+        }
+        unsafe { Sleep(2) };
+    };
+    log!("{} checked: every signature matches ({} ms)", b.name, now_ms() - t1);
+
+    // 4. The code page.
+    let site = (base + b.input_dispatch.site.rva as usize) as u64;
+    let esite = (base + b.early_dispatch.site.rva as usize) as u64;
+    let Some(page) = alloc_near(base, &[site, esite]) else {
+        log!("no free memory within 2 GB of the game for the hook code; VIper does not run");
+        return 0;
+    };
+    let relocated = match b.input_dispatch.kind {
+        viper_layout::HookKind::Prologue { len } => len as usize,
+        viper_layout::HookKind::Branch => {
+            log!("the input hook of this build is a branch; viper_core only does prologue hooks");
+            return 0;
+        }
+    };
+    let input_bytes = img.read(b.input_dispatch.site.rva, relocated).unwrap_or(&[]).to_vec();
+    let early_target = img.read(b.early_dispatch.site.rva, 5).and_then(|e| vl::branch_target(esite, e));
+    let early_calls: Vec<u64> = mods.iter().filter_map(|m| m.early.map(|e| e as u64)).collect();
+    let entries: Vec<u64> = mods.iter().map(|m| m.entry as u64).collect();
+    let unwind = function_unwind(&img, b.input_dispatch.site.rva);
+    let mut code = alloc::vec![0u8; vl::PAGE_SIZE];
+    let layout = match vl::build_page(
+        &vl::PageInput {
+            page: page as u64,
+            input_site: site,
+            input_bytes: &input_bytes,
+            first_entry: entries[0],
+            input_unwind: unwind,
+            early_target,
+            early_calls: &early_calls,
+        },
+        &mut code,
+    ) {
+        Ok(l) => l,
+        Err(e) => {
+            log!("the hook code: {e}; VIper does not run");
+            return 0;
+        }
+    };
+
+    // Link blocks: each mod continues into the next, the last into the trampoline.
+    let imports = vl::link_imports(base as u64, &game::IMPORT_SLOTS);
+    let count = mods.len() as u16;
+    let mut linked = 0;
+    for (k, m) in mods.iter().enumerate() {
+        let v = LinkValues {
+            game_base: base as u64,
+            game_timestamp: game::TIMESTAMP,
+            slot: (k as u16, count),
+            imports,
+            hook_resume: vl::hook_resume(&entries, k, layout.trampoline),
+            config: &m.config,
+        };
+        // SAFETY: the mod's exported link block, in its writable data.
+        match unsafe { hot::fill_link(m.link as *mut u8, &v) } {
+            Ok(()) => linked += 1,
+            Err(e) => {
+                log!("mod {}: {e}; VIper does not run (the chain would be broken)", m.file);
+                return 0;
+            }
+        }
+        if let Some(slot) = m.table_slot {
+            // SAFETY: the mod's exported `u64` slot.
+            unsafe { core::ptr::write_volatile(slot as *mut u64, &TABLE as *const GameTable as u64) };
+        }
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, vl::PAGE_SIZE);
+        let mut old = 0u32;
+        VirtualProtect(page, vl::PAGE_SIZE, PAGE_EXECUTE_READ, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), page, vl::PAGE_SIZE);
+        if layout.table_entries > 0 && RtlAddFunctionTable(layout.table as *const u32, layout.table_entries, page as u64) == 0 {
+            log!("RtlAddFunctionTable refused the hook code's unwind data");
+        }
+    }
+
+    // 5. The hook sites: the early call first, then the input handler.
+    let patches = match vl::site_patches(site, relocated, qword(site), &layout, esite, qword(esite)) {
+        Ok(p) => p,
+        Err(e) => {
+            log!("the hook sites: {e}; VIper does not run");
+            return 0;
+        }
+    };
+    if let Some(e) = &patches.1 {
+        if !write_qword(e) {
+            log!("the early site changed under us; early registration is off (mods register on their first input call)");
+        }
+    }
+    if !write_qword(&patches.0) {
+        log!("the input site changed under us; VIper does not run");
+        return 0;
+    }
+    let bound = vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE);
+    log!(
+        "{linked} mod(s) linked and hooked: code page at {page:#x} ({} MB {} the game), input hook -> {}, early registration {} ({} mod(s)), imports {} bound yet",
+        (page as i64 - base as i64).unsigned_abs() >> 20,
+        if page < base { "below" } else { "above" },
+        mods[0].file,
+        if layout.early_stub.is_some() && patches.1.is_some() { "on" } else { "off" },
+        early_calls.len(),
+        if bound { "already" } else { "not" }
+    );
+    for m in &mods {
+        log!("  {} at {:#x}", m.file, m.base);
+    }
+
+    // 6. Watch the sites for a while: a runtime that writes over them gets them written again.
+    let t2 = now_ms();
+    let mut bound_logged = bound;
+    while now_ms() - t2 < WATCH_MS {
+        unsafe { Sleep(20) };
+        if !bound_logged && vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE) {
+            bound_logged = true;
+            log!("the runtime bound the game's imports ({} ms after the hooks)", now_ms() - t2);
+        }
+        for p in [Some(patches.0), patches.1].into_iter().flatten() {
+            let now = unsafe { core::ptr::read_volatile(p.at as *const u64) };
+            if now != p.new {
+                log!("the runtime wrote over the hook at {:#x} ({:#018x}); writing it again", p.at, now);
+                let again = vl::QwordPatch { old: now, ..p };
+                if !write_qword(&again) {
+                    log!("could not write it again");
+                }
+            }
+        }
+    }
+    log!("hook sites unchanged for {} s; done", WATCH_MS / 1000);
+    0
+}
+
+/// The entry point: nothing happens before `viper_core_start`.
+#[no_mangle]
+pub extern "system" fn DllMain(_: H, _: u32, _: H) -> i32 {
+    1
+}

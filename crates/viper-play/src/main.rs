@@ -815,8 +815,21 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         }
     };
     let game_dir = game.parent().map(PathBuf::from).unwrap_or_default();
+    // Loader mode "asi" (`viper_patch::asi`): the runtime loads VIper from its mods folder and the
+    // game runs from its own, untouched executable.
+    let mut asi_mode = !no_mods && !already_patched && viper_patch::asi::enabled();
 
-    let exe = if no_mods || already_patched {
+    let exe = if asi_mode {
+        r.step(STEP_MODS);
+        let assigned = keybinds::ensure_auto_assigned_menu_keys(&viper_patch::mods::dir(&game_dir));
+        if !assigned.is_empty() {
+            let summary: Vec<String> = assigned.iter().map(|(stem, k)| format!("{stem} -> {k}")).collect();
+            r.status(&tr!("native.launch.assignedMenuKeys", keys = summary.join(", ")));
+        }
+        r.status(&tr!("native.launch.linkingMods"));
+        println!("{}", viper_patch::asi::prepare(&game_dir)?);
+        std::path::absolute(&game).unwrap_or(game)
+    } else if no_mods || already_patched {
         // Without mods, or already the modded copy (how the game names itself when it restarts).
         r.skip(STEP_MODS);
         game
@@ -984,6 +997,27 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             })?)
         }
         _ => None,
+    };
+    // Loader mode "asi" needs a runtime that loads a mods folder (ReVIctory and VIctory-xmem
+    // don't, nor is anything known of a custom command): patch the game as before for those.
+    let exe = if asi_mode {
+        let loads_mods = match &chosen_runtime {
+            ChosenRuntime::Managed { runtime: rt, .. } => !matches!(rt, runtime::ManagedRuntime::ReVictory | runtime::ManagedRuntime::VictoryXmem),
+            ChosenRuntime::Victory(_) => victory_source
+                .and_then(|p| std::fs::read(victory_patch::resolve_runtime_exe(p)).ok())
+                .is_some_and(|b| viper_patch::asi::runtime_loads_mods(&b)),
+            ChosenRuntime::Custom { .. } => false,
+        };
+        if loads_mods {
+            exe
+        } else {
+            println!("loader         this runtime has no mods folder for VIper's loader: the game is patched instead");
+            asi_mode = false;
+            let patched = easy::ensure_patched(&exe)?;
+            std::path::absolute(&patched).unwrap_or(patched)
+        }
+    } else {
+        exe
     };
     let launch_victory = match victory_source {
         Some(rt) => {
@@ -1337,6 +1371,11 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     cmd.env("DARNER_ALLOW_MODDED", "1");
     cmd.env("VICTORY_ALLOW_MODDED", "1");
     cmd.env("LARP_ALLOW_MODDED", "1");
+    if asi_mode {
+        for (k, v) in viper_patch::asi::runtime_env() {
+            cmd.env(k, v);
+        }
+    }
     if let Some(ref profile_dir) = foxhound_profile_dir {
         cmd.env("VICTORY_TITLE_PROFILE_DIR", profile_dir);
     }

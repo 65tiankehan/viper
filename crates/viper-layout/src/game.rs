@@ -3661,6 +3661,37 @@ import_slots! {
     LoadLibraryExA = "api-ms-win-core-libraryloader-l1-2-0.dll", 0x0679_3538;
 }
 
+/// The import-address-table slot of each of [`crate::IMPORTS`] in this build, in that order: what
+/// the patcher resolves from the import directory and writes into every link block. A loader that
+/// links mods into the running game (`viper-loader`) can't read the import directory there (the
+/// runtime that maps the game doesn't keep its name tables intact), so it takes them from here;
+/// `viper-patch`'s tests check them against the executable when `VIPER_GAME_EXE` is set.
+pub const IMPORT_SLOTS: [u32; crate::IMPORT_COUNT] = [
+    0x0679_48F0, // malloc
+    0x0679_48E8, // free
+    0x0679_48F8, // realloc
+    0x0679_4548, // abort
+    0x0679_4358, // memcpy
+    0x0679_4360, // memmove
+    0x0679_4368, // memset
+    0x0679_4350, // memcmp
+    0x0679_42E8, // __CxxFrameHandler3
+    0x0679_34A0, // CreateThread
+    0x0679_34B8, // GetCurrentThreadId
+    0x0679_3B98, // Sleep
+    0x0679_3AA8, // AcquireSRWLockExclusive
+    0x0679_3B00, // ReleaseSRWLockExclusive
+    0x0679_3550, // QueryPerformanceCounter
+    0x0679_3558, // QueryPerformanceFrequency
+    0x0679_3BE8, // OutputDebugStringA
+    0x0679_3900, // CreateFileW
+    0x0679_3970, // ReadFile
+    0x0679_39A0, // WriteFile
+    0x0679_3930, // FlushFileBuffers
+    0x0679_39E0, // CloseHandle
+    0x0679_3518, // GetModuleFileNameW
+];
+
 /// The optional import slots of the build with this timestamp (none for an unknown build).
 pub fn optional_imports(timestamp: u32) -> &'static [ImportSlot] {
     if timestamp == TIMESTAMP {
