@@ -387,7 +387,7 @@
   "app.upload.submit": "MOD の提案を送信",
   "app.upload.title": "MOD をアップロード",
   "app.upload.uploading": "アップロード中...",
-  "app.launch.ownLauncher": "viper.exe の代わりに americas launcher の使用をおすすめします",
+  "app.launch.ownLauncher": "どのエミュレーター / ランチャーからでもゲームを直接起動できます。viper.exe を実行する必要はありません",
   "app.runtimes.title": "お使いのランタイム",
   "app.runtimes.desc": "VIper はすでにお使いのランタイムに読み込まれます。ご自分のランチャーからゲームを起動してください。%LOCALAPPDATA%\\VIper\\mods の MOD は、ここでオンにしたすべてのランタイムで読み込まれます。",
   "app.runtimes.find": "ランタイムを追加…",

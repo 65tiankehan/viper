@@ -397,7 +397,7 @@
   "app.upload.submit": "Trimite sugestia de mod",
   "app.upload.title": "Încarcă un mod",
   "app.upload.uploading": "Se încarcă...",
-  "app.launch.ownLauncher": "Îți recomandăm să folosești americas launcher în loc de viper.exe",
+  "app.launch.ownLauncher": "Poți porni jocul direct cu orice emulator / launcher, nu trebuie să rulezi viper.exe",
   "app.runtimes.title": "Mediile tale de rulare",
   "app.runtimes.desc": "VIper se încarcă în mediul de rulare pe care îl folosești deja. Pornește jocul din propriul launcher: modurile din %LOCALAPPDATA%\\VIper\\mods se încarcă în fiecare mediu activat aici.",
   "app.runtimes.find": "Adaugă un mediu de rulare…",

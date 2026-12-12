@@ -397,7 +397,7 @@
   "app.upload.submit": "Odeslat návrh modu",
   "app.upload.title": "Nahrát mod",
   "app.upload.uploading": "Nahrávání...",
-  "app.launch.ownLauncher": "Doporučujeme používat americas launcher místo viper.exe",
+  "app.launch.ownLauncher": "Hru můžete spustit přímo v libovolném emulátoru / launcheru, viper.exe spouštět nemusíte",
   "app.runtimes.title": "Vaše běhová prostředí",
   "app.runtimes.desc": "VIper se načte do běhového prostředí, které už používáte. Spouštějte hru ze svého launcheru: mody z %LOCALAPPDATA%\\VIper\\mods se načtou v každém zde zapnutém prostředí.",
   "app.runtimes.find": "Přidat prostředí…",

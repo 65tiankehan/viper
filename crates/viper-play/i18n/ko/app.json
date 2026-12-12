@@ -387,7 +387,7 @@
   "app.upload.submit": "모드 제안 제출",
   "app.upload.title": "모드 업로드",
   "app.upload.uploading": "업로드 중...",
-  "app.launch.ownLauncher": "viper.exe 대신 americas launcher 사용을 권장합니다",
+  "app.launch.ownLauncher": "어떤 에뮬레이터 / 런처로든 게임을 바로 실행할 수 있으며, viper.exe를 실행할 필요가 없습니다",
   "app.runtimes.title": "내 런타임",
   "app.runtimes.desc": "VIper는 이미 사용 중인 런타임에 로드됩니다. 직접 쓰는 런처에서 게임을 시작하세요. %LOCALAPPDATA%\\VIper\\mods의 모드는 여기서 켠 모든 런타임에서 로드됩니다.",
   "app.runtimes.find": "런타임 추가…",

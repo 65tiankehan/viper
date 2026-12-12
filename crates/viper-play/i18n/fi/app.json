@@ -392,7 +392,7 @@
   "app.upload.submit": "Lähetä modiehdotus",
   "app.upload.title": "Lataa modi",
   "app.upload.uploading": "Ladataan...",
-  "app.launch.ownLauncher": "Suosittelemme käyttämään americas launcheria viper.exen sijaan",
+  "app.launch.ownLauncher": "Voit käynnistää pelin suoraan millä tahansa emulaattorilla / käynnistimellä, viper.exe:tä ei tarvitse ajaa",
   "app.runtimes.title": "Ajoympäristösi",
   "app.runtimes.desc": "VIper latautuu ajoympäristöön, jota jo käytät. Käynnistä peli omasta käynnistimestäsi: kansion %LOCALAPPDATA%\\VIper\\mods modit latautuvat jokaiseen tässä päälle kytkettyyn ajoympäristöön.",
   "app.runtimes.find": "Lisää ajoympäristö…",

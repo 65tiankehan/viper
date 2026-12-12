@@ -387,7 +387,7 @@
   "app.upload.submit": "Gửi đề xuất mod",
   "app.upload.title": "Tải mod lên",
   "app.upload.uploading": "Đang tải lên...",
-  "app.launch.ownLauncher": "Chúng tôi khuyên dùng americas launcher thay cho viper.exe",
+  "app.launch.ownLauncher": "Bạn có thể khởi chạy game trực tiếp bằng bất kỳ trình giả lập / launcher nào, không cần chạy viper.exe",
   "app.runtimes.title": "Runtime của bạn",
   "app.runtimes.desc": "VIper được nạp vào runtime bạn đang dùng. Hãy khởi động trò chơi từ launcher của bạn: các mod trong %LOCALAPPDATA%\\VIper\\mods được nạp vào mọi runtime đang bật ở đây.",
   "app.runtimes.find": "Thêm runtime…",

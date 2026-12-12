@@ -387,7 +387,7 @@
   "app.upload.submit": "Kirim Saran Mod",
   "app.upload.title": "Unggah Mod",
   "app.upload.uploading": "Mengunggah...",
-  "app.launch.ownLauncher": "Kami menyarankan memakai americas launcher alih-alih viper.exe",
+  "app.launch.ownLauncher": "Kamu bisa menjalankan game langsung dengan emulator / launcher apa pun, tidak perlu menjalankan viper.exe",
   "app.runtimes.title": "Runtime Anda",
   "app.runtimes.desc": "VIper dimuat ke runtime yang sudah Anda pakai. Mulai game dari launcher Anda sendiri: mod di %LOCALAPPDATA%\\VIper\\mods dimuat di setiap runtime yang diaktifkan di sini.",
   "app.runtimes.find": "Tambah runtime…",

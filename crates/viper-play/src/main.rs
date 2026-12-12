@@ -562,6 +562,7 @@ fn launcher_window(args: &[OsString], log: &std::path::Path, since: std::time::S
     let step_names: Vec<String> = STEP_KEYS.iter().map(|k| tr!(k)).collect();
     let step_names: Vec<&str> = step_names.iter().map(String::as_str).collect();
     let window = ui::Progress::open("VIper", &step_names, &log);
+    viper_patch::fetch::set_progress_sink(Some(window.download_sink()));
     if let Some(n) = notice {
         window.notice(&n);
     }

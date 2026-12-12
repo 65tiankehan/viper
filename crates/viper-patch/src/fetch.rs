@@ -43,6 +43,24 @@ impl Abort {
     }
 }
 
+/// Where big downloads report how far they got: `Some((received, total))` while one runs (`total`
+/// when the size is known up front), `None` once it ended. Set once by the launcher.
+pub type ProgressSink = dyn Fn(Option<(u64, Option<u64>)>) + Send + Sync;
+
+static PROGRESS: Mutex<Option<Arc<ProgressSink>>> = Mutex::new(None);
+
+/// Downloads under this size don't report progress (manifests, small mods).
+const PROGRESS_MIN: u64 = 1 << 20;
+
+/// Sends the progress of every download larger than 1 MiB to `sink` (`None` stops it).
+pub fn set_progress_sink(sink: Option<Arc<ProgressSink>>) {
+    *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = sink;
+}
+
+fn progress_sink() -> Option<Arc<ProgressSink>> {
+    PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// What a download error says when it was abandoned through an [`Abort`].
 const ABANDONED: &str = "abandoned: too slow";
 
@@ -50,14 +68,14 @@ const ABANDONED: &str = "abandoned: too slow";
 /// while the data arrives (a server that never stops sending can't fill memory or disk), and a
 /// transfer that stalls (under 1 KiB/s for 30 s) is abandoned.
 pub fn get(url: &str, max: u64) -> Result<Vec<u8>, String> {
-    curl_to_memory(url, &[], max, None)
+    curl_to_memory(url, &[], max, None, None)
 }
 
 /// [`get`] for a small file that must arrive within `limit` (no retries), and that `abort` can
 /// abandon sooner.
 pub fn get_within(url: &str, max: u64, limit: Duration, abort: &Abort) -> Result<Vec<u8>, String> {
     let secs = seconds(limit);
-    curl_to_memory(url, &["--connect-timeout", &secs, "--max-time", &secs, "--retry", "0"], max, Some(abort))
+    curl_to_memory(url, &["--connect-timeout", &secs, "--max-time", &secs, "--retry", "0"], max, Some(abort), None)
 }
 
 /// `d` as curl takes a time: seconds, with a decimal part.
@@ -74,7 +92,8 @@ pub fn get_signed(url: &str, max_doc: u64, max_sig: u64) -> Result<(Vec<u8>, Vec
 
 /// Runs curl for `url`. Options in `extra` come after the defaults, so they override them (curl takes
 /// the last of a repeated option).
-fn curl_to_memory(url: &str, extra: &[&str], max: u64, abort: Option<&Abort>) -> Result<Vec<u8>, String> {
+/// `expected` is the file's size when it is known (a signed file): progress then shows a total.
+fn curl_to_memory(url: &str, extra: &[&str], max: u64, abort: Option<&Abort>, expected: Option<u64>) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::process::Stdio;
     if !is_web_url(url) {
@@ -114,7 +133,7 @@ fn curl_to_memory(url: &str, extra: &[&str], max: u64, abort: Option<&Abort>) ->
     }
     let lock = || child.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Vec::new();
-    let read = (&mut stdout).take(max + 1).read_to_end(&mut out);
+    let read = read_reporting(&mut (&mut stdout).take(max + 1), &mut out, expected);
     if out.len() as u64 > max {
         let _ = lock().kill();
         let _ = lock().wait();
@@ -139,6 +158,40 @@ fn curl_to_memory(url: &str, extra: &[&str], max: u64, abort: Option<&Abort>) ->
     Ok(out)
 }
 
+/// Reads `r` to its end into `out`, telling the progress sink how far it got (at most every
+/// 200 ms, and only once more than [`PROGRESS_MIN`] arrived or `expected` says the file is that big).
+fn read_reporting(r: &mut impl std::io::Read, out: &mut Vec<u8>, expected: Option<u64>) -> std::io::Result<usize> {
+    let sink = progress_sink();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut last = std::time::Instant::now();
+    let mut reported = false;
+    let result = loop {
+        match r.read(&mut buf) {
+            Ok(0) => break Ok(out.len()),
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                let got = out.len() as u64;
+                if let Some(s) = &sink {
+                    let big = got > PROGRESS_MIN || expected.is_some_and(|e| e > PROGRESS_MIN);
+                    if big && (!reported || last.elapsed() >= Duration::from_millis(200)) {
+                        s(Some((got, expected)));
+                        reported = true;
+                        last = std::time::Instant::now();
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => break Err(e),
+        }
+    };
+    if reported {
+        if let Some(s) = &sink {
+            s(None);
+        }
+    }
+    result
+}
+
 /// What a download error says when the server answered 404: the file isn't published.
 const NOT_FOUND: &str = "not published (404)";
 
@@ -155,7 +208,7 @@ pub fn is_web_url(url: &str) -> bool {
 
 /// Downloads a file that must be exactly `size` bytes with SHA-256 `sha256`.
 pub fn get_checked(url: &str, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
-    let data = get(url, size)?;
+    let data = curl_to_memory(url, &[], size, None, Some(size))?;
     if data.len() as u64 != size || !sha256_hex(&data).eq_ignore_ascii_case(sha256) {
         return Err(format!(
             "{url}: the download is not the file that was signed (size or SHA-256 differs)"
@@ -234,6 +287,27 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn big_downloads_report_progress_then_end() {
+        let seen: Arc<Mutex<Vec<Option<(u64, Option<u64>)>>>> = Arc::default();
+        let log = seen.clone();
+        set_progress_sink(Some(Arc::new(move |p| log.lock().unwrap().push(p))));
+        let data = vec![7u8; 3 << 20];
+        let mut out = Vec::new();
+        let n = read_reporting(&mut std::io::Cursor::new(&data), &mut out, Some(data.len() as u64)).unwrap();
+        // A small file reports nothing.
+        let mut small = Vec::new();
+        read_reporting(&mut std::io::Cursor::new(&data[..1000]), &mut small, None).unwrap();
+        set_progress_sink(None);
+        assert_eq!((n, out.len()), (data.len(), data.len()));
+        let seen = seen.lock().unwrap();
+        assert!(seen.len() >= 2, "{seen:?}");
+        assert_eq!(seen.first().unwrap().unwrap().1, Some(data.len() as u64));
+        assert_eq!(*seen.last().unwrap(), None, "a finished download clears the bar");
+        let got: Vec<u64> = seen.iter().flatten().map(|p| p.0).collect();
+        assert!(got.windows(2).all(|w| w[0] <= w[1]));
+    }
+
     use super::*;
 
     fn zip_of(name: &str, data: &[u8]) -> Vec<u8> {

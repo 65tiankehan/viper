@@ -392,7 +392,7 @@
   "app.upload.submit": "Skicka in modförslag",
   "app.upload.title": "Ladda upp en mod",
   "app.upload.uploading": "Laddar upp...",
-  "app.launch.ownLauncher": "Vi rekommenderar att du använder americas launcher i stället för viper.exe",
+  "app.launch.ownLauncher": "Du kan starta spelet direkt med vilken emulator / launcher som helst, du behöver inte köra viper.exe",
   "app.runtimes.title": "Dina körmiljöer",
   "app.runtimes.desc": "VIper laddas in i den körmiljö du redan använder. Starta spelet från din egen launcher: moddarna i %LOCALAPPDATA%\\VIper\\mods laddas i varje körmiljö som är påslagen här.",
   "app.runtimes.find": "Lägg till en körmiljö…",

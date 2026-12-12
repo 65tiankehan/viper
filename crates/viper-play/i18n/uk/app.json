@@ -402,7 +402,7 @@
   "app.upload.submit": "Надіслати мод",
   "app.upload.title": "Завантаження мода",
   "app.upload.uploading": "Завантаження...",
-  "app.launch.ownLauncher": "Рекомендуємо використовувати americas launcher замість viper.exe",
+  "app.launch.ownLauncher": "Гру можна запускати напряму з будь-якого емулятора / лаунчера, запускати viper.exe не потрібно",
   "app.runtimes.title": "Ваші середовища запуску",
   "app.runtimes.desc": "VIper завантажується в середовище запуску, яке ви вже використовуєте. Запускайте гру зі свого лаунчера: моди з %LOCALAPPDATA%\\VIper\\mods завантажуються в кожне увімкнене тут середовище.",
   "app.runtimes.find": "Додати середовище запуску…",

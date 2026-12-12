@@ -392,7 +392,7 @@
   "app.upload.submit": "Υποβολή Πρότασης Mod",
   "app.upload.title": "Ανέβασμα Mod",
   "app.upload.uploading": "Ανέβασμα...",
-  "app.launch.ownLauncher": "Προτείνουμε να χρησιμοποιείτε τον americas launcher αντί για το viper.exe",
+  "app.launch.ownLauncher": "Μπορείτε να ξεκινήσετε το παιχνίδι απευθείας με οποιονδήποτε emulator / launcher, δεν χρειάζεται να τρέξετε το viper.exe",
   "app.runtimes.title": "Τα περιβάλλοντα εκτέλεσής σας",
   "app.runtimes.desc": "Το VIper φορτώνεται στο περιβάλλον εκτέλεσης που ήδη χρησιμοποιείτε. Ξεκινήστε το παιχνίδι από τον δικό σας launcher: τα mods στο %LOCALAPPDATA%\\VIper\\mods φορτώνονται σε κάθε περιβάλλον που είναι ενεργό εδώ.",
   "app.runtimes.find": "Προσθήκη περιβάλλοντος…",

@@ -412,7 +412,7 @@
   "app.upload.submit": "إرسال اقتراح المود",
   "app.upload.title": "رفع مود",
   "app.upload.uploading": "جارٍ الرفع...",
-  "app.launch.ownLauncher": "ننصح باستخدام americas launcher بدلًا من viper.exe",
+  "app.launch.ownLauncher": "يمكنك تشغيل اللعبة مباشرةً باستخدام أي محاكي / مشغّل، ولا تحتاج إلى تشغيل viper.exe",
   "app.runtimes.title": "بيئات التشغيل لديك",
   "app.runtimes.desc": "يُحمَّل VIper في بيئة التشغيل التي تستخدمها بالفعل. شغّل اللعبة من مشغّلك الخاص: تُحمَّل المودات الموجودة في %LOCALAPPDATA%\\VIper\\mods في كل بيئة تشغيل مفعّلة هنا.",
   "app.runtimes.find": "إضافة بيئة تشغيل…",

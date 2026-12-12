@@ -397,7 +397,7 @@
   "app.upload.submit": "שליחת הצעת מוד",
   "app.upload.title": "העלאת מוד",
   "app.upload.uploading": "מעלה...",
-  "app.launch.ownLauncher": "אנחנו ממליצים להשתמש ב-americas launcher במקום ב-viper.exe",
+  "app.launch.ownLauncher": "אפשר להפעיל את המשחק ישירות מכל אמולטור / לאנצ'ר, לא צריך להריץ את viper.exe",
   "app.runtimes.title": "סביבות ההרצה שלך",
   "app.runtimes.desc": "VIper נטען לסביבת ההרצה שכבר בשימושך. הפעל את המשחק מהמפעיל שלך: המודים ב-%LOCALAPPDATA%\\VIper\\mods נטענים בכל סביבת הרצה שמופעלת כאן.",
   "app.runtimes.find": "הוספת סביבת הרצה…",

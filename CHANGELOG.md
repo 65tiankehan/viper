@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.2 - 2026-12-12
+> Big downloads, like a runtime the launcher fetches for you, now show a progress bar with how many MB arrived, instead of a status line that sits still for minutes. The notice at the top of the launcher now says what it means: you can start the game from any emulator or launcher directly, viper.exe isn't needed for that.
+
+- **Download progress**: every download over 1 MB (a runtime such as ReVIctory, about 170 MB; a big mod) shows a bar under the status line in the Status card, with "received / total MB" and a percentage when the size is known (signed files), or a moving bar with the MB so far.
+- **Notice**: when viper.exe started the game, the notice sits above the launcher card, across its width, and reads "You can launch the game using any emulator / launcher, directly, you don't have to run viper.exe", in all 29 languages.
+
 ## v0.3.0-beta.1 - 2026-12-12
 > VIper now loads into the runtime you already use (VIctory, Darner, LARP, ReVIctory and more): start the game from your own launcher, and your game files are never changed. Your mods, their settings and logs move to %LOCALAPPDATA%\VIper, one place for every runtime; viper.exe shows which runtimes VIper is in and "Running from ..." while you play. The controller chord for mod menus is now View + D-pad down (settable).
 

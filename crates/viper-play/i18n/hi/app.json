@@ -392,7 +392,7 @@
   "app.upload.submit": "मॉड सुझाव भेजें",
   "app.upload.title": "मॉड अपलोड करें",
   "app.upload.uploading": "अपलोड हो रहा है...",
-  "app.launch.ownLauncher": "हम viper.exe के बजाय americas launcher इस्तेमाल करने की सलाह देते हैं",
+  "app.launch.ownLauncher": "आप किसी भी एमुलेटर / लॉन्चर से गेम सीधे शुरू कर सकते हैं, viper.exe चलाना ज़रूरी नहीं है",
   "app.runtimes.title": "आपके रनटाइम",
   "app.runtimes.desc": "VIper उसी रनटाइम में लोड होता है जिसे आप पहले से इस्तेमाल करते हैं। गेम अपने लॉन्चर से शुरू करें: %LOCALAPPDATA%\\VIper\\mods के मॉड यहाँ चालू हर रनटाइम में लोड होते हैं।",
   "app.runtimes.find": "रनटाइम जोड़ें…",

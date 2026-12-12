@@ -392,7 +392,7 @@
   "app.upload.submit": "Modsuggestie indienen",
   "app.upload.title": "Mod uploaden",
   "app.upload.uploading": "Uploaden...",
-  "app.launch.ownLauncher": "We raden aan americas launcher te gebruiken in plaats van viper.exe",
+  "app.launch.ownLauncher": "Je kunt het spel direct starten met elke emulator / launcher, je hoeft viper.exe niet te draaien",
   "app.runtimes.title": "Je runtimes",
   "app.runtimes.desc": "VIper laadt in de runtime die je al gebruikt. Start het spel vanuit je eigen launcher: de mods in %LOCALAPPDATA%\\VIper\\mods laden in elke runtime die hier aan staat.",
   "app.runtimes.find": "Runtime toevoegen…",

@@ -227,6 +227,8 @@ export interface LauncherState {
   steps: StepItem[];
   progress: number;
   status: string;
+  /** A big download running now: bytes received, and the total when it is known. */
+  download?: { done: number; total: number | null } | null;
   choosing: boolean;
   waitingForGame?: boolean;
   failed: boolean;
@@ -1080,6 +1082,25 @@ function serializeSimpleToml(entries: ParsedEntry[]): string {
     lines.push("");
   }
   return lines.join("\n");
+}
+
+function mb(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1);
+}
+
+/** Progress of a big download (a runtime, a mod): a bar and "received / total MB". */
+function DownloadBar({ done, total }: { done: number; total: number | null }) {
+  const pct = total ? Math.min(100, Math.floor((done * 100) / total)) : null;
+  return (
+    <div className="download-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+      <div className={`download-progress-track${pct === null ? " indeterminate" : ""}`}>
+        <div className="download-progress-fill" style={pct === null ? undefined : { width: `${pct}%` }} />
+      </div>
+      <span className="download-progress-text">
+        {total ? `${mb(done)} / ${mb(total)} MB · ${pct}%` : `${mb(done)} MB`}
+      </span>
+    </div>
+  );
 }
 
 /// 1234 -> "1.2k", 15300 -> "15k".
@@ -3547,6 +3568,7 @@ export default function App() {
         {/* PLAY / LAUNCHER TAB */}
         {tab === "play" && (
           <div className="view play-view">
+            {state.launchedByViper && <div className="needs-game-notice own-launcher-notice">{t("app.launch.ownLauncher")}</div>}
             <section className="hero-banner">
               <div className="hero-left">
                 <img className="hero-logo" src={viperLogo} alt={t("app.hero.logoAlt")} />
@@ -3575,7 +3597,6 @@ export default function App() {
                         : t("app.running.unsupported", { runtime: runtimeName(running.runtimeExe) })}
                     </div>
                   )}
-                  {state.launchedByViper && <div className="needs-game-notice own-launcher-notice">{t("app.launch.ownLauncher")}</div>}
                   {state.updateAvailable && (
                     <button
                       type="button"
@@ -3817,6 +3838,7 @@ export default function App() {
                   ) : (
                     <p className="status-secondary">{t("app.play.preparing")}</p>
                   )}
+                  {state.download && <DownloadBar done={state.download.done} total={state.download.total} />}
                 </div>
                 <div className="quick-links">
                   <button

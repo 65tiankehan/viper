@@ -392,7 +392,7 @@
   "app.upload.submit": "Mod Önerisi Gönder",
   "app.upload.title": "Mod Yükle",
   "app.upload.uploading": "Yükleniyor...",
-  "app.launch.ownLauncher": "viper.exe yerine americas launcher kullanmanızı öneririz",
+  "app.launch.ownLauncher": "Oyunu herhangi bir emülatör / başlatıcı ile doğrudan başlatabilirsin, viper.exe'yi çalıştırman gerekmez",
   "app.runtimes.title": "Çalışma ortamlarınız",
   "app.runtimes.desc": "VIper zaten kullandığınız çalışma ortamına yüklenir. Oyunu kendi başlatıcınızdan açın: %LOCALAPPDATA%\\VIper\\mods içindeki modlar burada açık olan her ortamda yüklenir.",
   "app.runtimes.find": "Çalışma ortamı ekle…",

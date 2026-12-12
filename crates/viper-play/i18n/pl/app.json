@@ -402,7 +402,7 @@
   "app.upload.submit": "Wyślij propozycję moda",
   "app.upload.title": "Wyślij moda",
   "app.upload.uploading": "Wysyłanie...",
-  "app.launch.ownLauncher": "Zalecamy używanie americas launcher zamiast viper.exe",
+  "app.launch.ownLauncher": "Możesz uruchomić grę bezpośrednio w dowolnym emulatorze / launcherze, nie musisz uruchamiać viper.exe",
   "app.runtimes.title": "Twoje środowiska uruchomieniowe",
   "app.runtimes.desc": "VIper wczytuje się do środowiska, którego już używasz. Uruchamiaj grę z własnego launchera: mody z %LOCALAPPDATA%\\VIper\\mods wczytują się w każdym włączonym tu środowisku.",
   "app.runtimes.find": "Dodaj środowisko…",

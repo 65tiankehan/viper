@@ -387,7 +387,7 @@
   "app.upload.submit": "提交模組建議",
   "app.upload.title": "上傳模組",
   "app.upload.uploading": "正在上傳...",
-  "app.launch.ownLauncher": "我們建議使用 americas launcher 而不是 viper.exe",
+  "app.launch.ownLauncher": "你可以直接用任何模擬器 / 啟動器啟動遊戲，不必執行 viper.exe",
   "app.runtimes.title": "你的執行環境",
   "app.runtimes.desc": "VIper 會載入到你正在使用的執行環境中。請從你自己的啟動器啟動遊戲：%LOCALAPPDATA%\\VIper\\mods 中的模組會在這裡開啟的每個執行環境中載入。",
   "app.runtimes.find": "新增執行環境…",

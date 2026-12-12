@@ -392,7 +392,7 @@
   "app.upload.submit": "Modjavaslat beküldése",
   "app.upload.title": "Mod feltöltése",
   "app.upload.uploading": "Feltöltés...",
-  "app.launch.ownLauncher": "Az americas launcher használatát javasoljuk a viper.exe helyett",
+  "app.launch.ownLauncher": "A játékot közvetlenül bármelyik emulátorral / indítóval elindíthatod, a viper.exe-t nem kell futtatnod",
   "app.runtimes.title": "Futtatókörnyezeteid",
   "app.runtimes.desc": "A VIper abba a futtatókörnyezetbe töltődik be, amelyet már használsz. A játékot a saját indítódból indítsd: a %LOCALAPPDATA%\\VIper\\mods modjai minden itt bekapcsolt környezetben betöltődnek.",
   "app.runtimes.find": "Futtatókörnyezet hozzáadása…",

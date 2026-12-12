@@ -248,6 +248,8 @@ enum Msg {
     Step(usize),
     Skip(usize),
     Status(String),
+    /// How far a big download got: `(received, total if known)`, `None` when it ended.
+    Download(Option<(u64, Option<u64>)>),
     /// The game is starting in this process: close once its window shows (or after a while).
     Ready(u32),
     Fail(String),
@@ -372,6 +374,13 @@ const VICTORY_NVIDIA_URL: &str = "https://github.com/trustno1-coder/VIctory-NVID
 const VICTORY_URL: &str = "https://github.com/Marvisak/VIctory";
 const REPO_URL: &str = "https://gitlab.com/viper-mods-group/viper";
 const DISCORD_URL: &str = "https://discord.gg/4hbkVNgXy";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiDownload {
+    done: u64,
+    total: Option<u64>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -655,6 +664,8 @@ struct UiState<'a> {
     steps: Vec<UiStep<'a>>,
     progress: usize,
     status: &'a str,
+    /// A big download running now (bytes received, total when known).
+    download: Option<UiDownload>,
     choosing: bool,
     waiting_for_game: bool,
     failed: bool,
@@ -849,6 +860,7 @@ struct Win32Fallback {
 struct Shared {
     steps: Vec<(String, State)>,
     status_text: String,
+    download: Option<(u64, Option<u64>)>,
     fallback: Option<Win32Fallback>,
     /// The VIper folder where settings (beta, runtimes) are saved.
     program_dir: Option<PathBuf>,
@@ -931,6 +943,7 @@ impl Shared {
         Shared {
             steps,
             status_text: String::new(),
+            download: None,
             fallback,
             program_dir: None,
             beta_enabled: false,
@@ -2212,6 +2225,16 @@ impl Progress {
         self.post(Msg::Status(text.into()));
     }
 
+    /// Where [`viper_patch::fetch`] reports big downloads, shown as a bar under the status line.
+    pub fn download_sink(&self) -> std::sync::Arc<viper_patch::fetch::ProgressSink> {
+        let hwnd = self.hwnd;
+        std::sync::Arc::new(move |d| {
+            if hwnd != 0 {
+                post_msg(hwnd as HWND, Msg::Download(d));
+            }
+        })
+    }
+
     /// The game is starting in process `pid`: the window closes once the game's window shows.
     pub fn ready(&self, pid: u32) {
         self.post(Msg::Ready(pid));
@@ -2738,6 +2761,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
             .collect(),
         progress: pos,
         status: s.status_text.as_str(),
+        download: s.download.map(|(done, total)| UiDownload { done, total }),
         choosing: s.choosing.is_some(),
         waiting_for_game: s.waiting_for_game.is_some(),
         failed: s.failed,
@@ -4486,6 +4510,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 }
                 Msg::Status(t) => {
                     s.status_text = t;
+                }
+                Msg::Download(d) => {
+                    s.download = d;
                 }
                 Msg::Choose(text, reply) => {
                     for (_, st) in s.steps.iter_mut() {
