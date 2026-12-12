@@ -139,6 +139,48 @@ fn launcher_log_path() -> std::path::PathBuf {
         .join("launcher.log")
 }
 
+/// The data folders runtimes keep `crashes.log` in (each title folder inside): VIper's shared one,
+/// each runtime's own default, VODKA's launcher's, Leila's, and `data` beside every runtime a
+/// status file names (VODKA portable).
+fn crash_log_folders(viper_home: &Path) -> Vec<std::path::PathBuf> {
+    let mut v = vec![viper_home.join("data")];
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) {
+        for sub in ["victory", "revictory", "foxhound", "darner", "larp", "Leila"] {
+            v.push(l.join(sub).join("data"));
+        }
+    }
+    if let Some(a) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) {
+        v.push(a.join("app.skuza.vodka").join("data"));
+    }
+    for st in viper_patch::loader::statuses(viper_home) {
+        if let Some(dir) = Path::new(&st.runtime_exe).parent() {
+            v.push(dir.join("data"));
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// The newest `<folder>\<title>\crashes.log` written within `within`, with its last 16 KB.
+fn newest_crash_log(folders: &[std::path::PathBuf], within: std::time::Duration) -> Option<(std::path::PathBuf, String)> {
+    let now = std::time::SystemTime::now();
+    let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for f in folders {
+        let Ok(rd) = std::fs::read_dir(f) else { continue };
+        for e in rd.flatten() {
+            let p = e.path().join("crashes.log");
+            let Ok(t) = p.metadata().and_then(|m| m.modified()) else { continue };
+            if now.duration_since(t).is_ok_and(|age| age <= within) && best.as_ref().is_none_or(|(b, _)| t > *b) {
+                best = Some((t, p));
+            }
+        }
+    }
+    let (_, p) = best?;
+    let tail = read_tail(&p, 16 * 1024);
+    (!tail.is_empty()).then_some((p, tail))
+}
+
 /// Collects `game_dir/viper.log` plus tails of any per-mod `game_dir/mods/*.log` files
 /// (since VIper splits logs into `mods/<name>.log` when multiple mods are loaded).
 fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
@@ -149,6 +191,13 @@ fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
     if !core.is_empty() {
         out.push_str("--- viper-core.log ---\n");
         out.push_str(&core);
+        out.push('\n');
+    }
+    // The runtime's own crash record (VODKA, LARP, VIctory, Darner write `crashes.log` in their
+    // data folder), when one was written this session.
+    if let Some((path, tail)) = newest_crash_log(&crash_log_folders(game_dir), std::time::Duration::from_secs(2 * 3600)) {
+        out.push_str(&format!("--- runtime crash log: {} ---\n", path.display()));
+        out.push_str(&tail);
         out.push('\n');
     }
     let main_log = read_tail(&game_dir.join("viper.log"), MAX_VIPER_LOG_BYTES);
@@ -305,6 +354,26 @@ mod tests {
         let tail = read_tail(&p, 15);
         let _ = std::fs::remove_file(&p);
         assert_eq!(tail, "line3\nline4\n");
+    }
+
+    /// The runtime's crash log of this session goes into the bundle (newest, capped); an old one
+    /// (an earlier session) does not.
+    #[test]
+    fn newest_runtime_crash_log_of_this_session() {
+        let d = std::env::temp_dir().join(format!("viper-crashlog-{}", std::process::id()));
+        let (a, b) = (d.join("vodka").join("7952987A"), d.join("victory").join("7952987A"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("crashes.log"), "old crash\n").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(5 * 3600);
+        std::fs::File::options().write(true).open(b.join("crashes.log")).unwrap().set_modified(old).unwrap();
+        let folders = vec![d.join("vodka"), d.join("victory"), d.join("nothing")];
+        assert!(newest_crash_log(&folders, std::time::Duration::from_secs(7200)).is_none(), "an earlier session's is left out");
+        std::fs::write(a.join("crashes.log"), format!("{}\nVODKA: unhandled exception 0xc0000005 at title+0x1234\n", "x".repeat(40_000))).unwrap();
+        let (p, tail) = newest_crash_log(&folders, std::time::Duration::from_secs(7200)).unwrap();
+        assert_eq!(p, a.join("crashes.log"));
+        assert!(tail.len() <= 16 * 1024 && tail.contains("unhandled exception 0xc0000005"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
