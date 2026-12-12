@@ -3666,6 +3666,11 @@ import_slots! {
 /// links mods into the running game (`viper-loader`) can't read the import directory there (the
 /// runtime that maps the game doesn't keep its name tables intact), so it takes them from here;
 /// `viper-patch`'s tests check them against the executable when `VIPER_GAME_EXE` is set.
+/// The executable's entry point (`AddressOfEntryPoint`; MSVC's `mainCRTStartup`). Runtimes that
+/// map the game themselves zero it in the mapped header (VIctory does), so the core takes it from
+/// here to hold the title before its first instruction.
+pub const ENTRY_RVA: u32 = 0x056A_1EC8;
+
 pub const IMPORT_SLOTS: [u32; crate::IMPORT_COUNT] = [
     0x0679_48F0, // malloc
     0x0679_48E8, // free

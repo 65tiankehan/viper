@@ -669,6 +669,18 @@ struct Backup {
     /// same slot had many more versions: it may hold more progress (a new game's first autosave
     /// is later than a long-played save). The player decides ("Use that save").
     conflicts: Vec<Conflict>,
+    /// Saves the player turned down ("Use that save" on a conflict): `(slot, save time)`. A save of
+    /// that slot from that time or earlier never replaces what the player chose.
+    declined: Vec<Declined>,
+}
+
+/// A save the player turned down for a slot (they took an older one instead).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Declined {
+    pub slot: String,
+    /// The turned-down save's own time: saves of the slot up to it stay out.
+    pub upto: u64,
 }
 
 /// A slot VIper kept by the save's own time, while another folder has an older save of it with
@@ -696,6 +708,7 @@ impl Backup {
             dir: None,
             log: Vec::new(),
             conflicts: Vec::new(),
+            declined: Vec::new(),
         }
     }
 
@@ -792,6 +805,14 @@ fn sync_slots(
             None => slot_dir_in(dst_root, &src.key),
         };
         if let Some(dst) = existing {
+            let turned_down = backup
+                .declined
+                .iter()
+                .any(|d| d.slot == mkey && src.header_time.unwrap_or(src.mtime) <= d.upto);
+            if mode == SyncMode::NewerOnly && turned_down {
+                println!("saves          left out {} from {src_label}: the player chose another save of it", src.describe());
+                continue;
+            }
             if mode == SyncMode::NewerOnly && !src.is_newer_than(dst) {
                 let same = src.version == dst.version && src.header_time == dst.header_time;
                 if !same && src.version > dst.version.saturating_mul(4).max(dst.version + 10) {
@@ -993,6 +1014,9 @@ pub struct ImportReport {
     /// Older saves elsewhere that may hold more progress than the one kept (see [`Conflict`]).
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Saves the player turned down (see [`Declined`]); kept across imports.
+    #[serde(default)]
+    pub declined: Vec<Declined>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1009,10 +1033,21 @@ pub const IMPORT_REPORT_FILE: &str = "saves-import.json";
 
 /// The player took the saves of `folder` ("Use that save"): its conflicts are settled.
 pub fn conflict_settled(folder: &Path) {
-    let Some(path) = viper_patch::loader::home().map(|h| h.join(IMPORT_REPORT_FILE)) else { return };
-    let Some(mut r) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<ImportReport>(&b).ok()) else { return };
+    if let Some(path) = viper_patch::loader::home().map(|h| h.join(IMPORT_REPORT_FILE)) {
+        settle_in(&path, folder);
+    }
+}
+
+fn settle_in(path: &Path, folder: &Path) {
+    let Some(mut r) = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<ImportReport>(&b).ok()) else { return };
     let key = canonical_key(folder);
-    r.conflicts.retain(|c| canonical_key(Path::new(&c.other_path)) != key);
+    let (taken, rest): (Vec<Conflict>, Vec<Conflict>) =
+        r.conflicts.into_iter().partition(|c| canonical_key(Path::new(&c.other_path)) == key);
+    r.conflicts = rest;
+    for c in taken {
+        r.declined.retain(|d| d.slot != c.slot);
+        r.declined.push(Declined { slot: c.slot, upto: c.kept_time });
+    }
     if let Ok(text) = serde_json::to_vec_pretty(&r) {
         let _ = std::fs::write(path, text);
     }
@@ -1093,6 +1128,8 @@ fn maybe_auto_seed_shared_saves_in(
     }
 
     let mut backup = Backup::new(&backups_root_in(local_app), "sync to VIper Shared");
+    let before: Option<ImportReport> = report.and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok());
+    backup.declined = before.as_ref().map(|b| b.declined.clone()).unwrap_or_default();
     let mut total = 0usize;
     let mut from = Vec::new();
     for src in &sources {
@@ -1125,8 +1162,9 @@ fn maybe_auto_seed_shared_saves_in(
         println!("saves          backup of the replaced saves: {}", b.display());
     }
     if let Some(path) = report {
-        // What came in now (or, when nothing did, what came in last time) and the conflicts now.
-        let before: Option<ImportReport> = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        // What came in now (or, when nothing did, what came in last time), the conflicts now, and
+        // the saves the player turned down.
+        let declined = before.as_ref().map(|b| b.declined.clone()).unwrap_or_default();
         let r = if from.is_empty() {
             before.clone().map(|b| ImportReport { conflicts: conflicts.clone(), ..b })
         } else {
@@ -1135,6 +1173,7 @@ fn maybe_auto_seed_shared_saves_in(
                 from,
                 backup: backup_dir.map(|b| b.display().to_string()),
                 conflicts: conflicts.clone(),
+                declined,
             })
         }
         .or_else(|| (!conflicts.is_empty()).then(|| ImportReport { conflicts: conflicts.clone(), ..Default::default() }));
@@ -1573,6 +1612,16 @@ mod tests {
         let r = import_saves_from_with_backups(&old, &shared, &local.join("VIper").join("save-backups")).unwrap();
         assert!(r.backup_path.is_some());
         assert_eq!(std::fs::read(slot_dir(&shared, "SARC0015~a").join("v484").join("0")).unwrap(), b"gone-fishing");
+        settle_in(&report, &old);
+        // The next starts keep the player's choice: the turned-down save stays out.
+        maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        assert_eq!(std::fs::read(slot_dir(&shared, "SARC0015~a").join("v484").join("0")).unwrap(), b"gone-fishing", "the choice holds");
+        let after: ImportReport = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert!(after.conflicts.is_empty() && after.declined.len() == 1, "{after:?}");
+        // A save made after the choice (in the other folder) still comes in.
+        make_slot(&rev, "SARC0015~a", 2, MORNING + 7200, b"played-later");
+        maybe_auto_seed_shared_saves_in(Some(&local), &shared, &[], None, &root.join("prog"), &[], &extra, Some(&report));
+        assert_eq!(std::fs::read(slot_dir(&shared, "SARC0015~a").join("v2").join("0")).unwrap(), b"played-later");
         let _ = std::fs::remove_dir_all(&root);
     }
 

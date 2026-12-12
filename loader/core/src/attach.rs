@@ -116,7 +116,11 @@ pub fn hold_proven(runtime_exe: &str, via: &str) -> bool {
 /// call rel32; add rsp,28h; jmp`) at an 8-byte boundary: `(address, call target)`.
 fn entry_of(base: usize) -> Option<(usize, usize)> {
     let nt = unsafe { core::ptr::read_unaligned((base + 0x3C) as *const u32) } as usize;
-    let rva = unsafe { core::ptr::read_unaligned((base + nt + 0x28) as *const u32) } as usize;
+    let mut rva = unsafe { core::ptr::read_unaligned((base + nt + 0x28) as *const u32) } as usize;
+    if rva == 0 {
+        // The runtime zeroed it in the mapped header (it calls the entry itself): the build's.
+        rva = viper_layout::game::ENTRY_RVA as usize;
+    }
     let ep = base + rva;
     let b = unsafe { core::slice::from_raw_parts(ep as *const u8, 13) };
     if ep % 8 != 0 || b[..5] != [0x48, 0x83, 0xEC, 0x28, 0xE8] || b[9..13] != [0x48, 0x83, 0xC4, 0x28] {
@@ -191,7 +195,10 @@ pub fn arm_hold(base: usize, home: &str) -> bool {
     let pid = unsafe { GetCurrentProcessId() };
     let Some((ep, target)) = entry_of(base) else {
         let nt = unsafe { core::ptr::read_unaligned((base + 0x3C) as *const u32) } as usize;
-        let rva = unsafe { core::ptr::read_unaligned((base + nt + 0x28) as *const u32) } as usize;
+        let mut rva = unsafe { core::ptr::read_unaligned((base + nt + 0x28) as *const u32) } as usize;
+        if rva == 0 {
+            rva = viper_layout::game::ENTRY_RVA as usize;
+        }
         let b = unsafe { core::slice::from_raw_parts((base + rva) as *const u8, 16) };
         log!("the game's entry point (rva {rva:#x}) is not the usual start ({b:02x?}): the title is not held");
         return false;

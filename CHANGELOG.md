@@ -6,6 +6,19 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.3 - 2026-12-12
+> Your saves live in one VIper folder for every runtime, also when you start the game from your own launcher, and VIper brings in your saves from every runtime's folder (ReVIctory's too), never putting an older save over a newer one. When you start the game from your own emulator or launcher, the VIper launcher opens beside it with your mods, the store and settings, and a short notice in the game says VIper is loaded. The mod menu has a new look.
+
+- **One save folder**: `%LOCALAPPDATA%\VIper\data` for every runtime. VIper sets `VICTORY_DATA_DIR`, `DARNER_DATA_DIR` and `LARP_DATA_DIR` for your Windows user, so a runtime you start yourself uses it too; one you set yourself is kept. With "Share saves" off, each runtime keeps its own folder again.
+- **Your saves brought over**: at install and at every start, VIper copies the saves from each runtime's own folder (VIctory, ReVIctory's `revictory\data`, FoxHound, Darner, LARP, LARP packages, `runtimes\...\data` in the game folder, data folders beside runtimes you added) into VIper's folder, save slot by save slot, the later save winning, after backing up any save it replaces. When an older save has far more play behind it than the newer one (a new game's first autosave against a long save), the Saves section shows both with "Use that save", and your choice sticks.
+- **ReVIctory's saves**: with "Share saves" off, ReVIctory used VIctory's folder, so its saves looked reset; it uses its own `revictory\data` now.
+- **Your runtimes** shows where each runtime keeps its saves; the Saves section shows what was copied in from where.
+- **The launcher beside a game you started yourself**: starting the game from your own emulator or launcher opens the VIper launcher next to it (or switches an open one to that game), with "Running from <runtime>", your mods, the store and the settings. It knows the game already: no game picker, no runtime selector. Play brings the game to the front.
+- **In-game notice**: "VIper loaded · N mods · F4 for the menu" when you get into the game, in your language.
+- New mod menu look: viper-mods.com banner, Tektur font, neon highlight that glides between rows, a HOME > PAGE path line, on/off switches, and key hints for keyboard or controller.
+- The built-in Default Mod is built on this version (the new menu; its settings and log in the VIper folder).
+- Wording: the launch step is "Checking the emulator", and "Putting VIper into your runtime and checking your mods".
+
 ## v0.3.0-beta.2 - 2026-12-12
 > Big downloads, like a runtime the launcher fetches for you, now show a progress bar with how many MB arrived, instead of a status line that sits still for minutes. The notice at the top of the launcher now says what it means: you can start the game from any emulator or launcher directly, viper.exe isn't needed for that.
 

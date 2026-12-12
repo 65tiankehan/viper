@@ -537,6 +537,9 @@ pub fn darner_mods_seen(darner_home: &Path, since: u64) -> Option<bool> {
 /// programs with `WM_SETTINGCHANGE`; `setx` does both).
 #[cfg(windows)]
 pub fn set_darner_mods_env() -> Result<(), String> {
+    if let Some(f) = user_env_file() {
+        return file_env_set(&f, "DARNER_MODS", Some("1"));
+    }
     use std::os::windows::process::CommandExt;
     let ok = std::process::Command::new("setx")
         .args(["DARNER_MODS", "1"])
@@ -607,8 +610,37 @@ pub trait UserEnv {
     fn set(&self, name: &str, value: Option<&str>) -> Result<(), String>;
 }
 
-/// The real one.
+/// The real one: `HKCU\Environment`. With `VIPER_USER_ENV_FILE` set (the emulator test harness,
+/// `private/tools/vtest`), a `NAME=VALUE` file in its place, so a test never changes the PC's
+/// environment.
 pub struct SystemUserEnv;
+
+/// The test harness's stand-in for the user's environment (see [`SystemUserEnv`]).
+fn user_env_file() -> Option<PathBuf> {
+    std::env::var_os("VIPER_USER_ENV_FILE").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+fn file_env_get(file: &Path, name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    text.lines()
+        .filter_map(|l| l.split_once('='))
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn file_env_set(file: &Path, name: &str, value: Option<&str>) -> Result<(), String> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| !l.split_once('=').is_some_and(|(k, _)| k.eq_ignore_ascii_case(name)))
+        .map(String::from)
+        .collect();
+    if let Some(v) = value {
+        lines.push(format!("{name}={v}"));
+    }
+    std::fs::write(file, lines.join("\n") + "\n").map_err(|e| e.to_string())
+}
 
 #[cfg(windows)]
 mod user_env_sys {
@@ -634,6 +666,9 @@ mod user_env_sys {
 #[cfg(windows)]
 impl UserEnv for SystemUserEnv {
     fn get(&self, name: &str) -> Option<String> {
+        if let Some(f) = user_env_file() {
+            return file_env_get(&f, name);
+        }
         use user_env_sys::*;
         let (sub, v) = (w("Environment"), w(name));
         let mut buf = vec![0u16; 2048];
@@ -648,6 +683,9 @@ impl UserEnv for SystemUserEnv {
     }
 
     fn set(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        if let Some(f) = user_env_file() {
+            return file_env_set(&f, name, value);
+        }
         use user_env_sys::*;
         let mut key = 0isize;
         // KEY_SET_VALUE
@@ -682,10 +720,16 @@ impl UserEnv for SystemUserEnv {
 #[cfg(not(windows))]
 impl UserEnv for SystemUserEnv {
     fn get(&self, name: &str) -> Option<String> {
-        std::env::var(name).ok().filter(|v| !v.is_empty())
+        match user_env_file() {
+            Some(f) => file_env_get(&f, name),
+            None => std::env::var(name).ok().filter(|v| !v.is_empty()),
+        }
     }
-    fn set(&self, _: &str, _: Option<&str>) -> Result<(), String> {
-        Ok(())
+    fn set(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        match user_env_file() {
+            Some(f) => file_env_set(&f, name, value),
+            None => Ok(()),
+        }
     }
 }
 
@@ -1339,6 +1383,19 @@ mod tests {
 
     /// The data-folder variables: set to VIper's save folder, a player's own value left alone,
     /// nothing changed the second time, and only VIper's taken out with "Share saves" off.
+    #[test]
+    fn user_env_file_stands_in_for_the_registry() {
+        let d = tmp("envfile");
+        let f = d.join("user-env.txt");
+        file_env_set(&f, "VICTORY_DATA_DIR", Some("E:\\x")).unwrap();
+        file_env_set(&f, "DARNER_MODS", Some("1")).unwrap();
+        assert_eq!(file_env_get(&f, "victory_data_dir").as_deref(), Some("E:\\x"));
+        file_env_set(&f, "VICTORY_DATA_DIR", None).unwrap();
+        assert_eq!(file_env_get(&f, "VICTORY_DATA_DIR"), None);
+        assert_eq!(file_env_get(&f, "DARNER_MODS").as_deref(), Some("1"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn data_vars_set_kept_and_taken_out() {
         let d = tmp("datavars");
