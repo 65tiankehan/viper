@@ -380,6 +380,10 @@ trait Report {
     fn set_share_saves(&self, _enabled: bool) {}
 
     fn watch_runtimes(&self) {}
+    /// A short notice for the player (the window shows it as a toast).
+    fn notice(&self, text: &str) {
+        println!("{text}");
+    }
 }
 
 /// What the player picked before the game starts.
@@ -399,6 +403,9 @@ enum Choice {
 
 #[cfg(windows)]
 impl Report for ui::Progress {
+    fn notice(&self, text: &str) {
+        ui::Progress::notice(self, text);
+    }
     fn step(&self, i: usize) {
         ui::Progress::step(self, i);
         println!("== {}", STEPS[i]);
@@ -944,7 +951,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     install_funnel::set_step(install_funnel::Step::ChooseRuntime);
     let selected_id = viper_patch::update::selected_runtime_id(&program_dir);
     let chosen_runtime = if let Some(rt) = runtime {
-        ChosenRuntime::Victory(rt)
+        ChosenRuntime::Victory(runtime_not_launcher(rt))
     } else {
         match runtime::RuntimeSelection::parse(selected_id.as_deref()) {
             runtime::RuntimeSelection::Managed {
@@ -958,12 +965,12 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 if let Some(entry) = viper_patch::update::selected_runtime(&program_dir) {
                     match entry.kind {
                         viper_patch::update::RuntimeKind::Victory { path } => {
-                            ChosenRuntime::Victory(PathBuf::from(path))
+                            ChosenRuntime::Victory(runtime_not_launcher(PathBuf::from(path)))
                         }
                         viper_patch::update::RuntimeKind::Custom { command } => {
                             ChosenRuntime::Custom {
                                 name: entry.name,
-                                command,
+                                command: custom_not_launcher(&command),
                             }
                         }
                     }
@@ -976,7 +983,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             }
             runtime::RuntimeSelection::Auto => {
                 if let Some(rt) = runtime_setting(&game_dir) {
-                    ChosenRuntime::Victory(rt)
+                    ChosenRuntime::Victory(runtime_not_launcher(rt))
                 } else {
                     ChosenRuntime::Managed {
                         runtime: recommendation.runtime,
@@ -1173,6 +1180,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         &chosen_runtime,
         ChosenRuntime::Victory(_) | ChosenRuntime::Managed { .. }
     ) && game_args.is_empty()
+        && !vodka_rt
         && (leila_rt || (!quick_play && launch_victory.as_deref().is_some_and(victory_supports_play)));
     let show_console = viper_patch::update::show_console(&program_dir);
     let perf_mode = viper_patch::update::performance_mode(&program_dir);
@@ -1263,6 +1271,19 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         .filter(|_| !has_cli_flag(&custom_args, "--stream-budget"));
     if let Some(budget) = larp_stream_budget_arg {
         println!("larp options   --stream-budget {budget} (from options.ini)");
+    }
+    // A runtime VIper has no way into (no mods folder it reads, no XInput it imports): say so,
+    // instead of a game that silently starts without mods.
+    if !no_mods {
+        if let Some(rt) = runtime_exe_path.as_deref() {
+            let known = std::fs::read(rt).ok().and_then(|b| viper_patch::loader::classify(&b)).is_some();
+            if !known {
+                let name = viper_patch::loader::display_name(&rt.to_string_lossy());
+                let text = tr!("native.loader.noRoute", runtime = name);
+                println!("loader         {text} ({})", rt.display());
+                r.notice(&text);
+            }
+        }
     }
     let mut cmd = match &chosen_runtime {
         ChosenRuntime::Victory(_) | ChosenRuntime::Managed { .. } => {
@@ -1401,7 +1422,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                     .and_then(|p| std::fs::read(p).ok())
                     .and_then(|b| viper_patch::loader::classify(&b))
                     .map_or(CustomStart::Append, |k| match k {
-                        viper_patch::loader::Kind::Larp | viper_patch::loader::Kind::Proxy => {
+                        viper_patch::loader::Kind::Larp | viper_patch::loader::Kind::Proxy | viper_patch::loader::Kind::Vodka => {
                             CustomStart::Run { flags: Vec::new(), title: Vec::new() }
                         }
                         viper_patch::loader::Kind::Victory | viper_patch::loader::Kind::Darner => {
@@ -1812,6 +1833,33 @@ fn log_tail(log: &std::path::Path) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }
 
+/// The runtime a picked launcher program starts (VODKA's `vodka-launcher.exe` -> the `vodka.exe`
+/// beside it): the launcher has no command to run a title from VIper (`play` is VIctory's and
+/// Darner's), the runtime does (`run <game> --execute`).
+fn runtime_not_launcher(rt: PathBuf) -> PathBuf {
+    match viper_patch::loader::runtime_beside_launcher(&rt) {
+        Some(r) => {
+            println!("runtime        {} is VODKA's launcher: running {} instead", rt.display(), r.display());
+            r
+        }
+        None => rt,
+    }
+}
+
+/// A custom command that is only a launcher program (see [`runtime_not_launcher`]) names its
+/// runtime instead; any other command stays as written.
+fn custom_not_launcher(command: &str) -> String {
+    let t = command.trim();
+    let program = t.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(t);
+    if program.contains('"') || program.contains("{exe}") {
+        return command.to_string();
+    }
+    match viper_patch::loader::runtime_beside_launcher(std::path::Path::new(program)) {
+        Some(r) => format!("\"{}\"", r.display()),
+        None => command.to_string(),
+    }
+}
+
 /// How a custom runtime whose command is only its program is started (see [`custom_command_line`]).
 #[derive(Debug, Clone, PartialEq)]
 enum CustomStart {
@@ -2124,6 +2172,24 @@ stream_budget = 2000 # 6GB card cap
         std::fs::write(&d, format!("{}{log}", "x".repeat(100_000))).unwrap();
         assert!(closed_by_player(1, &log_tail(&d)), "found in the log's tail");
         std::fs::remove_file(&d).unwrap();
+    }
+
+    /// beta.7: `vodka-launcher.exe play <game>` (the launcher has no such command; VODKA's runtime
+    /// is `vodka.exe run <game> --execute`). A picked launcher maps to the runtime beside it.
+    #[test]
+    fn vodka_launcher_maps_to_its_runtime() {
+        let d = std::env::temp_dir().join(format!("viper-vodka-launcher-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (launcher, runtime) = (d.join("vodka-launcher.exe"), d.join("vodka.exe"));
+        std::fs::write(&launcher, b"MZ").unwrap();
+        assert_eq!(runtime_not_launcher(launcher.clone()), launcher, "no vodka.exe beside it: unchanged");
+        std::fs::write(&runtime, b"MZ").unwrap();
+        assert_eq!(runtime_not_launcher(launcher.clone()), runtime);
+        let quoted = format!("\"{}\"", launcher.display());
+        assert_eq!(custom_not_launcher(&quoted), format!("\"{}\"", runtime.display()));
+        let own = format!("\"{}\" run {{exe}}", launcher.display());
+        assert_eq!(custom_not_launcher(&own), own, "the player's own line stays");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

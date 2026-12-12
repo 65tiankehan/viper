@@ -7,7 +7,8 @@
 //! | VIctory, FoxHound, Ocean Drive | mods folder | [`STUB_FILE`] in `%VICTORY_HOME%\mods` (default `%LOCALAPPDATA%\victory\mods`) |
 //! | Darner | mods folder + `DARNER_MODS=1` (user environment), else the proxy | [`STUB_FILE`] in `%DARNER_HOME%\mods` (default `%LOCALAPPDATA%\darner\mods`); [`PROXY_FILE`] beside the Darner exe when its log says mods were off |
 //! | LARP, LARP (AMD) | mods folder | [`STUB_FILE`] in `%LOCALAPPDATA%\larp\mods` |
-//! | ReVIctory, VIctory-xmem, VODKA (no mods folder) | proxy | [`PROXY_FILE`] beside the runtime's exe (never over somebody else's) |
+//! | VODKA | its mods folder | [`STUB_FILE`] in the `mods` folder beside `vodka.exe` (found from the runtime the player picked, `vodka-launcher.exe` included, a status file, or its installer's uninstall entry) |
+//! | ReVIctory, VIctory-xmem (no mods folder) | proxy | [`PROXY_FILE`] beside the runtime's exe (never over somebody else's) |
 //!
 //! The stub and the proxy start `<VIper folder>\core\viper_core.dll` ([`CORE_FILE`]), which loads
 //! the mods in `<VIper folder>\mods` into the game and writes a status file per game process
@@ -106,8 +107,11 @@ pub enum Kind {
     Darner,
     /// LARP, LARP (AMD) and the LARP forks that read `%LOCALAPPDATA%\larp\mods`.
     Larp,
-    /// A runtime without a mods folder: ReVIctory, VIctory-xmem, VODKA.
+    /// A runtime without a mods folder: ReVIctory, VIctory-xmem.
     Proxy,
+    /// VODKA: its own `mods` folder beside `vodka.exe` (its README: "copy trusted .dll or .asi
+    /// files directly into the mods folder beside vodka.exe").
+    Vodka,
 }
 
 impl Kind {
@@ -117,6 +121,7 @@ impl Kind {
             Kind::Darner => "darner",
             Kind::Larp => "larp",
             Kind::Proxy => "proxy",
+            Kind::Vodka => "vodka",
         }
     }
 }
@@ -304,7 +309,9 @@ pub fn runtime_loads_mods(bytes: &[u8]) -> bool {
 /// Which runtime the executable `bytes` is, as far as getting VIper in goes. `None`: not a
 /// runtime VIper can get into (no mods folder and no XInput import).
 pub fn classify(bytes: &[u8]) -> Option<Kind> {
-    if has(bytes, DARNER_MARK) {
+    if has(bytes, VODKA_MARK) {
+        Some(Kind::Vodka)
+    } else if has(bytes, DARNER_MARK) {
         Some(Kind::Darner)
     } else if has(bytes, LARP_MARK) && !has(bytes, VODKA_MARK) {
         Some(Kind::Larp)
@@ -469,6 +476,9 @@ pub fn kind_of(s: &StatusFile) -> Option<Kind> {
     if via.ends_with(&format!("\\{PROXY_FILE}")) {
         let exe = s.runtime_exe.to_ascii_lowercase();
         return Some(if exe.contains("darner") { Kind::Darner } else { Kind::Proxy });
+    }
+    if via.ends_with(&format!("\\mods\\{STUB_FILE}")) && s.runtime_exe.to_ascii_lowercase().contains("vodka") {
+        return Some(Kind::Vodka);
     }
     if via.contains("\\victory\\mods\\") {
         Some(Kind::Victory)
@@ -877,6 +887,11 @@ pub fn known_exes(program_dir: &Path, home: &Path, settings: &Settings) -> Vec<P
             .map(|s| PathBuf::from(s.runtime_exe))
             .filter(|p| !p.as_os_str().is_empty()),
     );
+    out.extend(vodka_installs());
+    // A launcher picked in place of its runtime: VODKA's `vodka-launcher.exe` runs `vodka.exe`
+    // beside it, which is what loads the title (and mods).
+    let runtimes: Vec<PathBuf> = out.iter().filter_map(|p| runtime_beside_launcher(p)).collect();
+    out.extend(runtimes);
     let mut seen = Vec::new();
     out.retain(|p| {
         let key = p.to_string_lossy().to_ascii_lowercase();
@@ -885,6 +900,55 @@ pub fn known_exes(program_dir: &Path, home: &Path, settings: &Settings) -> Vec<P
         keep
     });
     out
+}
+
+/// The runtime a launcher program starts: `vodka.exe` beside `vodka-launcher.exe`.
+pub fn runtime_beside_launcher(exe: &Path) -> Option<PathBuf> {
+    let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+    if name != "vodka-launcher.exe" {
+        return None;
+    }
+    Some(exe.with_file_name("vodka.exe")).filter(|p| p.is_file())
+}
+
+/// `vodka.exe` of VODKA installed with its setup program (per user): the install folder its
+/// uninstall entry names (`HKCU\...\Uninstall\*`, `DisplayName` VODKA, `InstallLocation`).
+#[cfg(windows)]
+fn vodka_installs() -> Vec<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    let Ok(out) = std::process::Command::new("reg")
+        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall", "/s", "/f", "VODKA", "/d"])
+        .creation_flags(0x0800_0000)
+        .output()
+    else {
+        return Vec::new();
+    };
+    let keys: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| l.starts_with("HKEY_"))
+        .map(String::from)
+        .collect();
+    let mut found = Vec::new();
+    for k in keys {
+        let Ok(o) = std::process::Command::new("reg")
+            .args(["query", &k, "/v", "InstallLocation"])
+            .creation_flags(0x0800_0000)
+            .output()
+        else {
+            continue;
+        };
+        for l in String::from_utf8_lossy(&o.stdout).lines() {
+            if let Some((_, v)) = l.split_once("REG_SZ") {
+                let dir = PathBuf::from(v.trim().trim_matches('"'));
+                found.push(dir.join("vodka.exe"));
+            }
+        }
+    }
+    found
+}
+#[cfg(not(windows))]
+fn vodka_installs() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// What the install pass decided for each runtime, for the "Your runtimes" page. Writes nothing.
@@ -957,6 +1021,30 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
             saves_route,
             saves_var: Some(var.into()),
             saves_also: saves_also.iter().map(|p| p.display().to_string()).collect(),
+        });
+    }
+    for (exe, k) in &classified {
+        if *k != Some(Kind::Vodka) {
+            continue;
+        }
+        let id = format!("vodka:{}", exe.display());
+        let mods = exe.with_file_name("mods");
+        out.push(RuntimeView {
+            enabled: settings.enabled(&id),
+            id,
+            kind: Kind::Vodka,
+            name: "VODKA".into(),
+            route: Route::ModsFolder,
+            place: mods.display().to_string(),
+            found: true,
+            installed: mods.join(STUB_FILE).is_file(),
+            note: None,
+            last: last(Kind::Vodka, Some(exe)),
+            // VODKA's launcher gives it its own folder (`LARP_DATA_DIR` from its config).
+            saves: None,
+            saves_route: SavesRoute::OwnFolder,
+            saves_var: Some("LARP_DATA_DIR".into()),
+            saves_also: Vec::new(),
         });
     }
     for (exe, k) in &classified {
@@ -1501,6 +1589,40 @@ mod tests {
         assert!(has(d.join("custom")), "a folder in a data variable");
         assert!(!has(saves_dir(&home)), "never VIper's own");
         assert!(!has(local.join("larp/data")), "missing folders are left out");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// beta.7: a player who picked VODKA's `vodka-launcher.exe` got nothing placed for VODKA.
+    /// The install pass now finds `vodka.exe` beside it and puts the stub into VODKA's own `mods`
+    /// folder beside it (VODKA's documented mods folder), and the status file names it VODKA.
+    #[test]
+    fn vodka_picked_by_its_launcher_gets_the_stub_in_its_mods_folder() {
+        let d = tmp("vodka");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        let vdir = d.join("Downloads").join("vodka-win64");
+        for p in [local.clone(), prog.clone(), vdir.clone()] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(vdir.join("vodka.exe"), b"MZ.. vodka::mods .. VODKA-BUILD-ID:ad61e45734ef-20261212201213; ..").unwrap();
+        std::fs::write(vdir.join("vodka-launcher.exe"), b"MZ tauri launcher").unwrap();
+        assert_eq!(runtime_beside_launcher(&vdir.join("vodka-launcher.exe")), Some(vdir.join("vodka.exe")));
+        assert_eq!(classify(&std::fs::read(vdir.join("vodka.exe")).unwrap()), Some(Kind::Vodka));
+        let mut s = Settings::default();
+        s.exes.push(vdir.join("vodka-launcher.exe").display().to_string());
+        s.save(&home).unwrap();
+        let env = FakeEnv::default();
+        let folders = folders_at(&local, &env);
+        install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true, &env).unwrap();
+        assert_eq!(std::fs::read(vdir.join("mods").join(STUB_FILE)).unwrap(), b"stub", "the stub in VODKA's mods folder");
+        assert!(!vdir.join(PROXY_FILE).exists());
+        let v = plan(&prog, &home, &folders).into_iter().find(|v| v.kind == Kind::Vodka).unwrap();
+        assert!(v.installed && v.enabled && v.route == Route::ModsFolder);
+        let st = StatusFile {
+            runtime_exe: vdir.join("vodka.exe").display().to_string().replace('/', "\\"),
+            via: vdir.join("mods").join(STUB_FILE).display().to_string().replace('/', "\\"),
+            ..Default::default()
+        };
+        assert_eq!(kind_of(&st), Some(Kind::Vodka));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

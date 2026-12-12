@@ -291,5 +291,6 @@
     "other": "VIper dimuat · {count} mod · F4 untuk menu"
   },
   "native.picker.selectGameFolder": "VIper: pilih folder game",
-  "native.game.notFoundIn": "Tidak ada exe game yang didukung di {path}. Pilih folder yang berisi game_scarlett_master.exe, atau file .exe-nya langsung."
+  "native.game.notFoundIn": "Tidak ada exe game yang didukung di {path}. Pilih folder yang berisi game_scarlett_master.exe, atau file .exe-nya langsung.",
+  "native.loader.noRoute": "VIper belum bisa dimuat ke {runtime}: game dimulai tanpa mod."
 }

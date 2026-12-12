@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.8 - 2026-12-13
+> VIper now gets into VODKA: it goes into VODKA's own mods folder, also when you picked VODKA's launcher. When VIper can't get into a runtime, the launcher says so instead of starting the game quietly without mods.
+
+- **VODKA**: VIper puts its loader into the `mods` folder beside `vodka.exe`, VODKA's own mods folder. It finds VODKA from the runtime you picked (also `vodka-launcher.exe`), from a game VIper ran in, or from VODKA's installer. Before, nothing was placed for VODKA, so the game started without mods.
+- **VODKA's launcher picked as the runtime**: VIper starts `vodka.exe` beside it with `run <game> --execute` and the launcher's settings. It used to run `vodka-launcher.exe play <game>`, which VODKA doesn't have.
+- **No way in**: starting a runtime VIper can't load into shows "VIper can't load into <runtime> yet: the game starts without mods."
+
 ## v0.3.0-beta.7 - 2026-12-12
 > A custom runtime added as just its program (VODKA, for one) starts again: VIper gives it the command its own launcher would. Closing the game's window under LARP or VODKA no longer counts as a crash.
 

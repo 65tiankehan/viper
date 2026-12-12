@@ -298,5 +298,6 @@
     "other": "VIper geladen · {count} Mods · F4 für das Menü"
   },
   "native.picker.selectGameFolder": "VIper: Spielordner auswählen",
-  "native.game.notFoundIn": "Keine unterstützte Spiel-exe in {path} gefunden. Wähle den Ordner mit game_scarlett_master.exe oder die .exe selbst."
+  "native.game.notFoundIn": "Keine unterstützte Spiel-exe in {path} gefunden. Wähle den Ordner mit game_scarlett_master.exe oder die .exe selbst.",
+  "native.loader.noRoute": "VIper kann sich noch nicht in {runtime} laden: das Spiel startet ohne Mods."
 }

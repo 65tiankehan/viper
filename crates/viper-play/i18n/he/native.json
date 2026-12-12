@@ -305,5 +305,6 @@
     "other": "VIper נטען · מודים: {count} · F4 לתפריט"
   },
   "native.picker.selectGameFolder": "VIper: בחירת תיקיית המשחק",
-  "native.game.notFoundIn": "לא נמצא קובץ exe נתמך של המשחק ב-{path}. בחר את התיקייה שבה נמצא game_scarlett_master.exe, או את קובץ ה-‎.exe עצמו."
+  "native.game.notFoundIn": "לא נמצא קובץ exe נתמך של המשחק ב-{path}. בחר את התיקייה שבה נמצא game_scarlett_master.exe, או את קובץ ה-‎.exe עצמו.",
+  "native.loader.noRoute": "VIper עדיין לא יכול להיטען לתוך {runtime}: המשחק מתחיל בלי מודים."
 }

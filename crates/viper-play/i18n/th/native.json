@@ -291,5 +291,6 @@
     "other": "โหลด VIper แล้ว · ม็อด {count} รายการ · F4 เปิดเมนู"
   },
   "native.picker.selectGameFolder": "VIper: เลือกโฟลเดอร์เกม",
-  "native.game.notFoundIn": "ไม่พบไฟล์ exe ของเกมที่รองรับใน {path} เลือกโฟลเดอร์ที่มี game_scarlett_master.exe หรือเลือกไฟล์ .exe โดยตรง"
+  "native.game.notFoundIn": "ไม่พบไฟล์ exe ของเกมที่รองรับใน {path} เลือกโฟลเดอร์ที่มี game_scarlett_master.exe หรือเลือกไฟล์ .exe โดยตรง",
+  "native.loader.noRoute": "VIper ยังโหลดเข้า {runtime} ไม่ได้: เกมจะเริ่มโดยไม่มีม็อด"
 }

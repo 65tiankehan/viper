@@ -291,5 +291,6 @@
     "other": "VIper 已載入 · {count} 個模組 · 按 F4 開啟選單"
   },
   "native.picker.selectGameFolder": "VIper：選擇遊戲資料夾",
-  "native.game.notFoundIn": "在 {path} 中找不到受支援的遊戲 exe。請選擇含有 game_scarlett_master.exe 的資料夾，或直接選擇該 .exe。"
+  "native.game.notFoundIn": "在 {path} 中找不到受支援的遊戲 exe。請選擇含有 game_scarlett_master.exe 的資料夾，或直接選擇該 .exe。",
+  "native.loader.noRoute": "VIper 暫時無法載入到 {runtime}:遊戲將不帶模組啟動。"
 }

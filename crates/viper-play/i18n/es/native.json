@@ -298,5 +298,6 @@
     "other": "VIper cargado · {count} mods · F4 para el menú"
   },
   "native.picker.selectGameFolder": "VIper: selecciona la carpeta del juego",
-  "native.game.notFoundIn": "No se encontró un exe del juego compatible en {path}. Elige la carpeta con game_scarlett_master.exe o el propio .exe."
+  "native.game.notFoundIn": "No se encontró un exe del juego compatible en {path}. Elige la carpeta con game_scarlett_master.exe o el propio .exe.",
+  "native.loader.noRoute": "VIper aún no puede cargarse en {runtime}: el juego se inicia sin mods."
 }

@@ -298,5 +298,6 @@
     "other": "VIper betöltve · {count} mod · F4: menü"
   },
   "native.picker.selectGameFolder": "VIper: játékmappa kiválasztása",
-  "native.game.notFoundIn": "Itt nem található támogatott játék-exe: {path}. Válaszd a game_scarlett_master.exe-t tartalmazó mappát, vagy magát az .exe fájlt."
+  "native.game.notFoundIn": "Itt nem található támogatott játék-exe: {path}. Válaszd a game_scarlett_master.exe-t tartalmazó mappát, vagy magát az .exe fájlt.",
+  "native.loader.noRoute": "A VIper még nem tud betöltődni ide: {runtime}. A játék modok nélkül indul."
 }

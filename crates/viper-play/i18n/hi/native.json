@@ -298,5 +298,6 @@
     "other": "VIper लोड हुआ · मॉड: {count} · मेनू के लिए F4"
   },
   "native.picker.selectGameFolder": "VIper: गेम फ़ोल्डर चुनें",
-  "native.game.notFoundIn": "{path} में कोई समर्थित गेम exe नहीं मिला। game_scarlett_master.exe वाला फ़ोल्डर चुनें, या सीधे .exe चुनें।"
+  "native.game.notFoundIn": "{path} में कोई समर्थित गेम exe नहीं मिला। game_scarlett_master.exe वाला फ़ोल्डर चुनें, या सीधे .exe चुनें।",
+  "native.loader.noRoute": "VIper अभी {runtime} में लोड नहीं हो सकता: गेम बिना मॉड के शुरू होगा।"
 }

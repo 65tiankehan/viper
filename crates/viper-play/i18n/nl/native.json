@@ -298,5 +298,6 @@
     "other": "VIper geladen · {count} mods · F4 voor het menu"
   },
   "native.picker.selectGameFolder": "VIper: selecteer de gamemap",
-  "native.game.notFoundIn": "Geen ondersteunde game-exe gevonden in {path}. Kies de map met game_scarlett_master.exe, of de .exe zelf."
+  "native.game.notFoundIn": "Geen ondersteunde game-exe gevonden in {path}. Kies de map met game_scarlett_master.exe, of de .exe zelf.",
+  "native.loader.noRoute": "VIper kan nog niet in {runtime} laden: de game start zonder mods."
 }

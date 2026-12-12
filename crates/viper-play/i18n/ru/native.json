@@ -312,5 +312,6 @@
     "other": "VIper загружен · модов: {count} · F4 — меню"
   },
   "native.picker.selectGameFolder": "VIper: выберите папку игры",
-  "native.game.notFoundIn": "В {path} не найден поддерживаемый exe игры. Выберите папку с game_scarlett_master.exe или сам файл .exe."
+  "native.game.notFoundIn": "В {path} не найден поддерживаемый exe игры. Выберите папку с game_scarlett_master.exe или сам файл .exe.",
+  "native.loader.noRoute": "VIper пока не может загрузиться в {runtime}: игра запускается без модов."
 }

@@ -298,5 +298,6 @@
     "other": "VIper laddat · {count} moddar · F4 för menyn"
   },
   "native.picker.selectGameFolder": "VIper: välj spelmappen",
-  "native.game.notFoundIn": "Ingen spel-exe som stöds hittades i {path}. Välj mappen med game_scarlett_master.exe eller själva .exe-filen."
+  "native.game.notFoundIn": "Ingen spel-exe som stöds hittades i {path}. Välj mappen med game_scarlett_master.exe eller själva .exe-filen.",
+  "native.loader.noRoute": "VIper kan inte laddas in i {runtime} än: spelet startar utan moddar."
 }

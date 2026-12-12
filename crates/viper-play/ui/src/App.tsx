@@ -194,7 +194,7 @@ type RuntimeStatus = {
 /** A row of "Your runtimes" (`viper_patch::loader::RuntimeView`). */
 type YourRuntime = {
   id: string;
-  kind: "victory" | "darner" | "larp" | "proxy";
+  kind: "victory" | "darner" | "larp" | "proxy" | "vodka";
   name: string;
   route: "mods-folder" | "darner-mods" | "proxy";
   place: string;

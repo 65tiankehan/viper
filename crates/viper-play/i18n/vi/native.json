@@ -291,5 +291,6 @@
     "other": "Đã tải VIper · {count} mod · F4 để mở menu"
   },
   "native.picker.selectGameFolder": "VIper: chọn thư mục game",
-  "native.game.notFoundIn": "Không tìm thấy exe game được hỗ trợ trong {path}. Hãy chọn thư mục có game_scarlett_master.exe, hoặc chính tệp .exe."
+  "native.game.notFoundIn": "Không tìm thấy exe game được hỗ trợ trong {path}. Hãy chọn thư mục có game_scarlett_master.exe, hoặc chính tệp .exe.",
+  "native.loader.noRoute": "VIper chưa thể tải vào {runtime}: game sẽ khởi động không có mod."
 }

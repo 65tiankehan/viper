@@ -305,5 +305,6 @@
     "other": "VIper încărcat · moduri: {count} · F4 pentru meniu"
   },
   "native.picker.selectGameFolder": "VIper: alege folderul jocului",
-  "native.game.notFoundIn": "Nu s-a găsit niciun exe al jocului compatibil în {path}. Alege folderul cu game_scarlett_master.exe sau chiar fișierul .exe."
+  "native.game.notFoundIn": "Nu s-a găsit niciun exe al jocului compatibil în {path}. Alege folderul cu game_scarlett_master.exe sau chiar fișierul .exe.",
+  "native.loader.noRoute": "VIper nu se poate încărca încă în {runtime}: jocul pornește fără moduri."
 }

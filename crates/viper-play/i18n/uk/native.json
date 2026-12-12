@@ -312,5 +312,6 @@
     "other": "VIper завантажено · модів: {count} · F4 — меню"
   },
   "native.picker.selectGameFolder": "VIper: виберіть теку гри",
-  "native.game.notFoundIn": "У {path} не знайдено підтримуваного exe гри. Виберіть теку з game_scarlett_master.exe або сам файл .exe."
+  "native.game.notFoundIn": "У {path} не знайдено підтримуваного exe гри. Виберіть теку з game_scarlett_master.exe або сам файл .exe.",
+  "native.loader.noRoute": "VIper поки не може завантажитися в {runtime}: гра запускається без модів."
 }
