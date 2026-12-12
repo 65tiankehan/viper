@@ -362,6 +362,7 @@ const MEM_COMMIT: u32 = 0x1000;
 const MEM_RESERVE: u32 = 0x2000;
 const MEM_FREE: u32 = 0x10000;
 const MEM_IMAGE: u32 = 0x100_0000;
+const PAGE_READONLY: u32 = 0x02;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_EXECUTE_READ: u32 = 0x20;
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
@@ -1214,9 +1215,12 @@ fn run() -> u32 {
     }
     unsafe {
         core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, vl::PAGE_SIZE);
+        // Code read + execute, its unwind data and function table read-only on the next page:
+        // no data on an executable page (a runtime that scans executable bytes reads only code).
         let mut old = 0u32;
-        VirtualProtect(page, vl::PAGE_SIZE, PAGE_EXECUTE_READ, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), page, vl::PAGE_SIZE);
+        VirtualProtect(page, vl::CODE_SIZE, PAGE_EXECUTE_READ, &mut old);
+        VirtualProtect(page + vl::CODE_SIZE, vl::PAGE_SIZE - vl::CODE_SIZE, PAGE_READONLY, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), page, vl::CODE_SIZE);
         if layout.table_entries > 0 && RtlAddFunctionTable(layout.table as *const u32, layout.table_entries, page as u64) == 0 {
             log!("RtlAddFunctionTable refused the hook code's unwind data");
         }

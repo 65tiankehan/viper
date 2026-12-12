@@ -506,3 +506,24 @@ fn real_game_as_the_runtimes_map_it() {
     assert!(e.is_some());
     assert_ne!(i.old, i.new);
 }
+
+/// Only code on the executable page: the function table and both unwind records sit on the data
+/// page after it (made read-only), and the code page past the code is int3 filler. A runtime that
+/// scans executable memory (VODKA at start-up) reads no data of ours as code.
+#[test]
+fn code_page_holds_only_code() {
+    let page = (BASE - 0x2_0000) & !0xFFFF;
+    let calls = [0x7FF8_D2C0_2000, 0x7FF8_E000_3000];
+    let mut out = vec![0u8; PAGE_SIZE];
+    let p = build_page(&page_input(&calls, Some(&FN_UNWIND), page), &mut out).unwrap();
+    assert!(p.table >= page + CODE_SIZE as u64 && p.table_entries == 2);
+    let t = (p.table - page) as usize;
+    for k in 0..2 {
+        let unwind = u32_at(&out, t + 12 * k + 8) as usize;
+        let (begin, end) = (u32_at(&out, t + 12 * k) as usize, u32_at(&out, t + 12 * k + 4) as usize);
+        assert!(unwind >= CODE_SIZE && unwind < PAGE_SIZE, "unwind record {k} on the data page");
+        assert!(end <= CODE_SIZE && begin < end, "function {k} on the code page");
+    }
+    let code_end = (0..CODE_SIZE).rev().find(|&i| out[i] != 0xCC).unwrap() + 1;
+    assert!(code_end < 0x400, "code only at the start: {code_end:#x}");
+}

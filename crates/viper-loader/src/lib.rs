@@ -151,17 +151,21 @@ pub fn slot_is_bound(value: u64, size_of_image: u32) -> bool {
 // The code page
 // =================================================================================================
 
-/// Bytes of the page [`build_page`] fills (the allocation is a whole 64 KiB granule).
-pub const PAGE_SIZE: usize = 0x1000;
+/// Bytes [`build_page`] fills (the allocation is a whole 64 KiB granule): the code page
+/// ([`CODE_SIZE`], made read + execute) and, after it, the data page (unwind data and the function
+/// table, made read-only): no data on an executable page, nothing writable that executes.
+pub const PAGE_SIZE: usize = 0x2000;
+/// The code page: the first 4 KiB of [`PAGE_SIZE`].
+pub const CODE_SIZE: usize = 0x1000;
 /// Most mods the early stub calls.
 pub const MAX_EARLY: usize = 64;
 
 const TRAMP_OFF: usize = 0x000;
 const THUNK_OFF: usize = 0x040;
 const EARLY_OFF: usize = 0x080;
-const EARLY_UNWIND_OFF: usize = 0x7C0;
-const TRAMP_UNWIND_OFF: usize = 0x800;
-const TABLE_OFF: usize = 0xC00;
+const EARLY_UNWIND_OFF: usize = 0x1000;
+const TRAMP_UNWIND_OFF: usize = 0x1040;
+const TABLE_OFF: usize = 0x1400;
 
 /// `push rcx; push rdx; push r8; push r9; sub rsp, 0x68` and xmm0-3 saved at `[rsp+0x20..0x60]`:
 /// the same stub head `viper-patch` writes, so the shadow space stays free for the callees and
@@ -257,7 +261,8 @@ pub fn build_page(p: &PageInput<'_>, out: &mut [u8]) -> Result<Page, &'static st
     if p.early_calls.len() > MAX_EARLY {
         return Err("too many mods for the early stub");
     }
-    out[..PAGE_SIZE].fill(0xCC);
+    out[..CODE_SIZE].fill(0xCC);
+    out[CODE_SIZE..PAGE_SIZE].fill(0);
     let put = |out: &mut [u8], at: usize, b: &[u8]| out[at..at + b.len()].copy_from_slice(b);
 
     // Trampoline: the relocated instructions, then back into the function.
@@ -287,7 +292,7 @@ pub fn build_page(p: &PageInput<'_>, out: &mut [u8]) -> Result<Page, &'static st
         }
         _ => None,
     };
-    if early_end > EARLY_UNWIND_OFF {
+    if early_end > CODE_SIZE {
         return Err("the early stub overruns its room");
     }
 
