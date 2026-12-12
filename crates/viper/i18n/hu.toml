@@ -5,6 +5,14 @@
 menu.search = "Keresés:"
 menu.no_matches = "Nincs találat"
 
+# The menu's path line and key hints.
+menu.home = "Kezdőlap"
+menu.hint.navigate = "{keys}: Navigálás"
+menu.hint.page = "{keys}: Oldal"
+menu.hint.select = "{keys}: Kiválasztás"
+menu.hint.back = "{keys}: Vissza"
+menu.hint.close = "{keys}: Bezárás"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "VIper modok"
 

@@ -61,5 +61,5 @@ IF IT DOESN'T START
 After a game update: viper.exe supports build 1.0.2.1 only and tells you if yours differs.
 
 viper.exe is VIper built together with VIctory (https://github.com/Marvisak/VIctory), licensed
-under the GPL-3.0-or-later. "viper --license" shows the licenses (and the menu font's, DejaVu Sans)
+under the GPL-3.0-or-later. "viper --license" shows the licenses (and the menu font's, Tektur)
 and where the source code is.

@@ -5,6 +5,14 @@
 menu.search = "Haku:"
 menu.no_matches = "Ei osumia"
 
+# The menu's path line and key hints.
+menu.home = "Koti"
+menu.hint.navigate = "{keys}: Liiku"
+menu.hint.page = "{keys}: Sivu"
+menu.hint.select = "{keys}: Valitse"
+menu.hint.back = "{keys}: Takaisin"
+menu.hint.close = "{keys}: Sulje"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "VIper-modit"
 

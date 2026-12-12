@@ -100,12 +100,12 @@ fn license() -> String {
          \x20 VIper:          https://gitlab.com/viper-mods-group/viper/-/tree/v{version}\n\
          \x20 VIctory-NVIDIA: https://github.com/trustno1-coder/VIctory-NVIDIA/tree/{VICTORY_REV}\n\
          \x20                 (fork of VIctory: https://github.com/Marvisak/VIctory)\n\
-         The menu font is DejaVu Sans (license below).\n\n\
+         The menu font is Tektur (license below).\n\n\
          ==== GNU General Public License, version 3 ====\n\n{gpl}\n\
-         ==== DejaVu fonts ====\n\n{dejavu}",
+         ==== Tektur font ====\n\n{tektur}",
         version = env!("CARGO_PKG_VERSION"),
         gpl = include_str!("../../../LICENSE"),
-        dejavu = include_str!("../../viper/menu/DejaVu-LICENSE"),
+        tektur = include_str!("../../viper/menu/Tektur-OFL.txt"),
     )
 }
 

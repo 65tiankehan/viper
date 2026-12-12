@@ -683,6 +683,13 @@ impl Runtime {
                 let sources = crate::pad_menu::Sources::read(&table, now);
                 let pad_state = mr.chord_filter.apply(mr.arbiter.pick(&sources, now), crate::pad_menu::active_chord());
                 let pad_inputs: Vec<Input> = mr.pad_presses.poll(&pad_state, now).into_iter().filter_map(Input::from_pad).collect();
+                // The footer's key hints follow what was used last: the keyboard or a controller.
+                if !key_inputs.is_empty() {
+                    mr.pad_input = false;
+                }
+                if !pad_inputs.is_empty() {
+                    mr.pad_input = true;
+                }
                 let seen = key_inputs.len() + pad_inputs.len();
                 let counted = mr.gate.filter(
                     key_inputs,
@@ -1153,6 +1160,10 @@ impl Runtime {
     }
 
     fn drive_one_menu(&mut self, k: usize, now: u64) {
+        if self.menus[k].menu.is_open() {
+            let close = self.hotkeys.bindings(self.menus[k].index).first().map(|c| alloc::format!("{c}")).unwrap_or_default();
+            self.menus[k].close_key = close;
+        }
         let mr = &mut self.menus[k];
         let MenuRuntime { handler, menu, queued, prompt, .. } = mr;
         let mut answer: Option<Option<String>> = None;
@@ -1325,6 +1336,12 @@ struct MenuRuntime {
     block_until: u64,
     /// The mod's own menu was open after the last tick (to call [`MenuHandler::closed`]).
     was_open: bool,
+    /// The last menu input came from a controller: the footer shows controller hints.
+    pad_input: bool,
+    /// The key that opens and closes the menu, for the footer ("F7: Close"); empty if none.
+    close_key: String,
+    /// The footer the movie shows now.
+    shown_hints: String,
 }
 
 /// The menu of a mod that registered none, made when it first asks for text.
@@ -1358,6 +1375,9 @@ impl MenuRuntime {
             shown: None,
             block_until: 0,
             was_open: false,
+            pad_input: false,
+            close_key: String::new(),
+            shown_hints: String::new(),
         }
     }
 
@@ -1375,7 +1395,8 @@ impl MenuRuntime {
 
     fn render(&mut self) {
         let view = self.menu.view();
-        if view == self.shown || self.failed {
+        let hints = if view.is_some() { footer_hints(self.pad_input, &self.close_key) } else { String::new() };
+        if (view == self.shown && hints == self.shown_hints) || self.failed {
             return;
         }
         if view.is_some() && self.movie.is_none() {
@@ -1420,15 +1441,17 @@ impl MenuRuntime {
         }
         let done = match &view {
             Some(v) => {
-                let counter = alloc::format!("{}/{}", v.position, v.count);
+                let counter = alloc::format!("{} / {}", v.position, v.count);
                 let rows = encode_rows(&v.rows);
                 let highlighted = v.highlighted.map_or(-1, |h| h as i32);
                 let search_label = crate::i18n::FRAMEWORK.t("menu.search");
                 let no_matches = crate::i18n::FRAMEWORK.t("menu.no_matches");
+                let title = v.title.to_uppercase();
+                let path = breadcrumb(&v.path);
                 movie.invoke(
                     "root.viper_set",
                     &[
-                        ui::Arg::Str(&v.title),
+                        ui::Arg::Str(&title),
                         v.search.as_deref().map_or(ui::Arg::Null, ui::Arg::Str),
                         ui::Arg::Str(&counter),
                         ui::Arg::Str(&rows),
@@ -1436,6 +1459,8 @@ impl MenuRuntime {
                         ui::Arg::Str(&v.description),
                         ui::Arg::Str(&search_label),
                         ui::Arg::Str(&no_matches),
+                        ui::Arg::Str(&path),
+                        ui::Arg::Str(&hints),
                     ],
                 )
             }
@@ -1460,6 +1485,7 @@ impl MenuRuntime {
                     }
                 }
                 self.shown = view;
+                self.shown_hints = hints;
             }
         }
     }
@@ -1646,6 +1672,43 @@ fn block_menu_game_controls() {
 }
 
 /// The rows as the movie takes them: one per line, `kind \t label \t detail`.
+/// The menu's "HOME > PLAYER > PAINT" line, upper case.
+fn breadcrumb(path: &[String]) -> String {
+    let mut out = crate::i18n::FRAMEWORK.t("menu.home").to_uppercase();
+    for title in path {
+        out.push_str(" > ");
+        out.push_str(&title.to_uppercase());
+    }
+    out
+}
+
+/// The footer under the menu: lines of tab-separated hints, for the keyboard or a controller.
+fn footer_hints(pad: bool, close_key: &str) -> String {
+    let t = |key: &str, keys: &str| crate::i18n::FRAMEWORK.f(key, &[("keys", keys)]);
+    let mut out = String::new();
+    let lines: [&[(&str, &str)]; 2] = if pad {
+        [&[("menu.hint.navigate", "D-Pad"), ("menu.hint.page", "LB/RB")], &[("menu.hint.select", "A"), ("menu.hint.back", "B")]]
+    } else {
+        [&[("menu.hint.navigate", "Up/Down"), ("menu.hint.page", "PgUp/PgDn")], &[("menu.hint.select", "Enter"), ("menu.hint.back", "Esc")]]
+    };
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        for (j, (key, keys)) in line.iter().enumerate() {
+            if j > 0 {
+                out.push('\t');
+            }
+            out.push_str(&t(key, keys));
+        }
+    }
+    if !pad && !close_key.is_empty() {
+        out.push('\t');
+        out.push_str(&t("menu.hint.close", close_key));
+    }
+    out
+}
+
 fn encode_rows(rows: &[Row]) -> String {
     let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
     let mut out = String::new();
@@ -1663,6 +1726,8 @@ fn encode_rows(rows: &[Row]) -> String {
         out.push_str(&clean(&r.label));
         out.push('\t');
         out.push_str(&clean(&r.detail));
+        out.push('\t');
+        out.push(if r.marked { '1' } else { '0' });
     }
     out
 }

@@ -123,6 +123,8 @@ pub struct Row {
     pub kind: RowKind,
     /// Shown under the list while the row is highlighted.
     pub description: String,
+    /// Draws a small mark after the label: something under this row is switched on.
+    pub marked: bool,
 }
 
 impl Row {
@@ -141,6 +143,7 @@ impl Row {
             detail: String::new(),
             kind,
             description: String::new(),
+            marked: false,
         }
     }
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
@@ -149,6 +152,11 @@ impl Row {
     }
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
+        self
+    }
+    /// Marks the row (a small square after the label), e.g. a submenu with a setting switched on.
+    pub fn marked(mut self, on: bool) -> Self {
+        self.marked = on;
         self
     }
 }
@@ -346,6 +354,7 @@ impl Menu {
         let rows = page.rows[page.top..end].to_vec();
         Some(View {
             title: page.title.clone(),
+            path: self.pages[1..].iter().map(|p| p.title.clone()).collect(),
             search: page.search.clone(),
             highlighted: (!rows.is_empty()).then(|| page.selected - page.top),
             position: if page.rows.is_empty() { 0 } else { page.selected + 1 },
@@ -360,6 +369,9 @@ impl Menu {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub title: String,
+    /// The titles of the pages opened from the first one, up to this one (empty on the first
+    /// page), for the "HOME > PLAYER > PAINT" line.
+    pub path: Vec<String>,
     /// The search field's text, for a page with one.
     pub search: Option<String>,
     /// The visible rows (at most [`VISIBLE_ROWS`]).
@@ -492,6 +504,18 @@ mod tests {
         assert_eq!(m.view().unwrap().description, "first");
         m.input(Input::Down);
         assert_eq!(m.view().unwrap().description, "");
+    }
+
+    #[test]
+    fn path_lists_the_pages_after_the_first() {
+        let mut m = Menu::new();
+        m.open(Page::new(1, "Main", rows(3)));
+        assert!(m.view().unwrap().path.is_empty());
+        m.push(Page::new(2, "Vehicle", rows(3)));
+        m.push(Page::new(3, "Paint", rows(3)));
+        assert_eq!(m.view().unwrap().path, ["Vehicle", "Paint"]);
+        m.input(Input::Back);
+        assert_eq!(m.view().unwrap().path, ["Vehicle"]);
     }
 
     #[test]

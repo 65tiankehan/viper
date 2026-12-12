@@ -5,6 +5,14 @@
 menu.search = "Søk:"
 menu.no_matches = "Ingen treff"
 
+# The menu's path line and key hints.
+menu.home = "Hjem"
+menu.hint.navigate = "{keys}: Naviger"
+menu.hint.page = "{keys}: Side"
+menu.hint.select = "{keys}: Velg"
+menu.hint.back = "{keys}: Tilbake"
+menu.hint.close = "{keys}: Lukk"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "VIper-mods"
 

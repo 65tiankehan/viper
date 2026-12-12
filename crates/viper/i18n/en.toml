@@ -5,6 +5,14 @@
 menu.search = "Search:"
 menu.no_matches = "No matches"
 
+# The line under the menu title ("HOME > PLAYER") and the key hints under the menu ("Enter: Select").
+menu.home = "Home"
+menu.hint.navigate = "{keys}: Navigate"
+menu.hint.page = "{keys}: Page"
+menu.hint.select = "{keys}: Select"
+menu.hint.back = "{keys}: Back"
+menu.hint.close = "{keys}: Close"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "VIper Mods"
 

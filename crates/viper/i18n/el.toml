@@ -5,6 +5,14 @@
 menu.search = "Αναζήτηση:"
 menu.no_matches = "Κανένα αποτέλεσμα"
 
+# The menu's path line and key hints.
+menu.home = "Αρχική"
+menu.hint.navigate = "{keys}: Πλοήγηση"
+menu.hint.page = "{keys}: Σελίδα"
+menu.hint.select = "{keys}: Επιλογή"
+menu.hint.back = "{keys}: Πίσω"
+menu.hint.close = "{keys}: Κλείσιμο"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "Mods VIper"
 

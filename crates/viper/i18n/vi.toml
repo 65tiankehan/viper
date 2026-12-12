@@ -5,6 +5,14 @@
 menu.search = "Tìm:"
 menu.no_matches = "Không có kết quả"
 
+# The menu's path line and key hints.
+menu.home = "Trang chủ"
+menu.hint.navigate = "{keys}: Di chuyển"
+menu.hint.page = "{keys}: Trang"
+menu.hint.select = "{keys}: Chọn"
+menu.hint.back = "{keys}: Quay lại"
+menu.hint.close = "{keys}: Đóng"
+
 # Bảng chọn bằng tay cầm (L3 + R3) liệt kê mọi menu mod.
 pad.picker_title = "Mod VIper"
 

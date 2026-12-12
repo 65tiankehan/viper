@@ -8,7 +8,7 @@
 //! has no way to detect the PC's language itself. Anything else that localizes VIper's or the game's
 //! text should read this setting with [`from_config`] rather than keep its own.
 //!
-//! **Rendering in the game.** The menu movie embeds DejaVu Sans with the ranges in [`MENU_GLYPHS`]:
+//! **Rendering in the game.** The menu movie embeds Tektur with the ranges in [`MENU_GLYPHS`]:
 //! Latin (with Vietnamese), Greek and Cyrillic. Languages in other scripts ([`Language::in_game`]
 //! false: Japanese, Korean, Chinese, Arabic, Hebrew, Hindi, Thai) are shown in the launcher only;
 //! in the game [`Language::effective_in_game`] falls back to English rather than draw boxes.

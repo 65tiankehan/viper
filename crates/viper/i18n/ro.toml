@@ -5,6 +5,14 @@
 menu.search = "Caută:"
 menu.no_matches = "Niciun rezultat"
 
+# The menu's path line and key hints.
+menu.home = "Acasă"
+menu.hint.navigate = "{keys}: Navigare"
+menu.hint.page = "{keys}: Pagină"
+menu.hint.select = "{keys}: Selectare"
+menu.hint.back = "{keys}: Înapoi"
+menu.hint.close = "{keys}: Închide"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "Moduri VIper"
 

@@ -5,6 +5,14 @@
 menu.search = "Hledat:"
 menu.no_matches = "Žádné výsledky"
 
+# The menu's path line and key hints.
+menu.home = "Domů"
+menu.hint.navigate = "{keys}: Pohyb"
+menu.hint.page = "{keys}: Stránka"
+menu.hint.select = "{keys}: Vybrat"
+menu.hint.back = "{keys}: Zpět"
+menu.hint.close = "{keys}: Zavřít"
+
 # The controller (L3 + R3) picker listing every mod menu.
 pad.picker_title = "Mody VIper"
 
