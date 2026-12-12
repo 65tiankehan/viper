@@ -389,5 +389,7 @@
   "app.upload.sub": "直接从启动器提交你的模组。上传内容会标记为 {tag}（审核员审核并批准前对玩家隐藏）。",
   "app.upload.submit": "提交模组建议",
   "app.upload.title": "上传模组",
-  "app.upload.uploading": "正在上传..."
+  "app.upload.uploading": "正在上传...",
+  "app.loader.asi": "不修补游戏即可加载 VIper",
+  "app.loader.asi.desc": "测试版。开启：运行时从自己的 mods 文件夹加载 VIper，游戏从未经修改的原文件运行。关闭：VIper 像以前一样修补游戏的副本。下次启动时生效。"
 }

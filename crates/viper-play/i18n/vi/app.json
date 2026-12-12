@@ -389,5 +389,7 @@
   "app.upload.sub": "Gửi mod thẳng từ launcher. Bản tải lên được gắn thẻ {tag} (ẩn với người chơi cho đến khi người kiểm duyệt xem xét và duyệt).",
   "app.upload.submit": "Gửi đề xuất mod",
   "app.upload.title": "Tải mod lên",
-  "app.upload.uploading": "Đang tải lên..."
+  "app.upload.uploading": "Đang tải lên...",
+  "app.loader.asi": "Tải VIper mà không vá trò chơi",
+  "app.loader.asi.desc": "Beta. Bật: runtime tải VIper từ thư mục mod riêng của nó và trò chơi chạy từ tệp gốc không bị sửa đổi. Tắt: VIper vá một bản sao của trò chơi như trước. Áp dụng từ lần khởi động tiếp theo."
 }

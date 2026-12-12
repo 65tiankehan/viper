@@ -291,6 +291,8 @@ enum Msg {
     CustomRuntime { env_vars: String, launch_args: String },
     /// Initial state of the "Share Saves Across Runtimes" toggle.
     ShareSaves(bool),
+    /// Initial state of the "Load VIper without patching the game" switch.
+    AsiLoader(bool),
     /// Background save-folder scan finished.
     SavesScanned {
         active_path: Option<String>,
@@ -682,6 +684,7 @@ struct UiState<'a> {
     custom_env_vars: &'a str,
     custom_launch_args: &'a str,
     share_saves: bool,
+    asi_loader: bool,
     active_saves_path: Option<&'a str>,
     detected_saves: &'a [crate::saves::DetectedSaveSource],
     beta_visible: bool,
@@ -726,6 +729,7 @@ enum IpcAction {
     SetPreloadJobs { jobs: u32 },
     SetCustomRuntime { env_vars: String, launch_args: String },
     SetShareSaves { enabled: bool },
+    SetAsiLoader { enabled: bool },
     OpenSavesFolder,
     ScanSaves,
     ImportSaves { source_path: String },
@@ -856,6 +860,7 @@ struct Shared {
     custom_env_vars: String,
     custom_launch_args: String,
     share_saves: bool,
+    asi_loader: bool,
     active_saves_path: Option<String>,
     detected_saves: Vec<crate::saves::DetectedSaveSource>,
     selected_runtime: Option<String>,
@@ -935,6 +940,7 @@ impl Shared {
             custom_env_vars: String::new(),
             custom_launch_args: String::new(),
             share_saves: true,
+            asi_loader: false,
             active_saves_path: crate::saves::shared_saves_dir().map(|p| p.display().to_string()),
             detected_saves: Vec::new(),
             selected_runtime: None,
@@ -999,6 +1005,7 @@ impl Shared {
         self.custom_env_vars = old.custom_env_vars;
         self.custom_launch_args = old.custom_launch_args;
         self.share_saves = old.share_saves;
+        self.asi_loader = old.asi_loader;
         self.active_saves_path = old.active_saves_path;
         self.detected_saves = old.detected_saves;
         self.selected_runtime = old.selected_runtime;
@@ -2318,6 +2325,10 @@ impl Progress {
     pub fn set_share_saves(&self, enabled: bool) {
         self.post(Msg::ShareSaves(enabled));
     }
+    /// Initializes the "Load VIper without patching the game" switch in the UI.
+    pub fn set_asi_loader(&self, enabled: bool) {
+        self.post(Msg::AsiLoader(enabled));
+    }
 
     /// Shows the problem and waits until the window is closed. If this window is gone already
     /// (it closes when the game's window shows), a new one shows the problem, with the same offer
@@ -2764,6 +2775,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         custom_env_vars: &s.custom_env_vars,
         custom_launch_args: &s.custom_launch_args,
         share_saves: s.share_saves,
+        asi_loader: s.asi_loader,
         active_saves_path: s.active_saves_path.as_deref(),
         detected_saves: &s.detected_saves,
         beta_visible: beta_visible(&s),
@@ -3420,6 +3432,20 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             if let Some(dir) = dir {
                 if let Err(e) = viper_patch::update::set_share_saves(&dir, enabled) {
                     eprintln!("VIper: could not save share_saves setting: {e}");
+                }
+            }
+        }
+        IpcAction::SetAsiLoader { enabled } => {
+            let dir = {
+                let mut s = state();
+                s.asi_loader = enabled;
+                s.toast = Some(if enabled { tr!("native.loader.asiOn") } else { tr!("native.loader.asiOff") });
+                s.program_dir.clone()
+            };
+            redraw_state();
+            if let Some(dir) = dir {
+                if let Err(e) = viper_patch::update::set_asi_loader(&dir, enabled) {
+                    eprintln!("VIper: could not save the loader setting: {e}");
                 }
             }
         }
@@ -4579,6 +4605,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.share_saves = enabled;
                     refresh_saves_in_state(&mut s);
                 }
+                Msg::AsiLoader(enabled) => s.asi_loader = enabled,
                 Msg::SavesScanned { active_path, sources } => {
                     s.active_saves_path = active_path;
                     s.detected_saves = sources;

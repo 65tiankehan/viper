@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "En VIper-uppdatering finns",
   "native.update.promptUpdate": "Uppdatera VIper",
-  "native.update.promptUpdateNow": "Uppdatera VIper nu?"
+  "native.update.promptUpdateNow": "Uppdatera VIper nu?",
+  "native.loader.asiOn": "VIper laddas nu utan att patcha spelet (från nästa start).",
+  "native.loader.asiOff": "VIper patchar en kopia av spelet igen (från nästa start)."
 }

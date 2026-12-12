@@ -389,5 +389,7 @@
   "app.upload.sub": "ランチャーから直接 MOD を投稿できます。アップロードには {tag} タグが付きます（モデレーターが審査・承認するまでプレイヤーには表示されません）。",
   "app.upload.submit": "MOD の提案を送信",
   "app.upload.title": "MOD をアップロード",
-  "app.upload.uploading": "アップロード中..."
+  "app.upload.uploading": "アップロード中...",
+  "app.loader.asi": "ゲームにパッチを当てずに VIper を読み込む",
+  "app.loader.asi.desc": "ベータ版。オン：ランタイムが自分の mods フォルダーから VIper を読み込み、ゲームは変更されていない元のファイルから起動します。オフ：これまでどおり VIper がゲームのコピーにパッチを当てます。次回の起動から適用されます。"
 }

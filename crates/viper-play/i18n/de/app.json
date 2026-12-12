@@ -395,5 +395,7 @@
   "app.upload.sub": "Reiche deinen Mod direkt aus dem Launcher ein. Uploads bekommen den Tag {tag} (für Spieler verborgen, bis Moderatoren sie prüfen und freigeben).",
   "app.upload.submit": "Mod-Vorschlag einreichen",
   "app.upload.title": "Mod hochladen",
-  "app.upload.uploading": "Wird hochgeladen..."
+  "app.upload.uploading": "Wird hochgeladen...",
+  "app.loader.asi": "VIper laden, ohne das Spiel zu patchen",
+  "app.loader.asi.desc": "Beta. An: Die Laufzeit lädt VIper aus ihrem eigenen Mod-Ordner, und das Spiel läuft aus seiner unveränderten Datei. Aus: VIper patcht wie bisher eine Kopie des Spiels. Gilt ab dem nächsten Start."
 }

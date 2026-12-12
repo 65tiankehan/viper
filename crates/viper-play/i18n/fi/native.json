@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "VIper-päivitys on saatavilla",
   "native.update.promptUpdate": "Päivitä VIper",
-  "native.update.promptUpdateNow": "Päivitetäänkö VIper nyt?"
+  "native.update.promptUpdateNow": "Päivitetäänkö VIper nyt?",
+  "native.loader.asiOn": "VIper latautuu nyt muuttamatta peliä (seuraavasta käynnistyksestä).",
+  "native.loader.asiOff": "VIper muokkaa taas kopiota pelistä (seuraavasta käynnistyksestä)."
 }

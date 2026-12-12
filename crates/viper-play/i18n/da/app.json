@@ -395,5 +395,7 @@
   "app.upload.sub": "Indsend dit mod direkte fra launcheren. Uploads får tagget {tag} (skjult for spillere, indtil moderatorer har gennemgået og godkendt dem).",
   "app.upload.submit": "Indsend modforslag",
   "app.upload.title": "Upload et mod",
-  "app.upload.uploading": "Uploader..."
+  "app.upload.uploading": "Uploader...",
+  "app.loader.asi": "Indlæs VIper uden at patche spillet",
+  "app.loader.asi.desc": "Beta. Til: runtimen indlæser VIper fra sin egen mod-mappe, og spillet kører fra sin uændrede fil. Fra: VIper patcher en kopi af spillet som før. Gælder fra næste start."
 }

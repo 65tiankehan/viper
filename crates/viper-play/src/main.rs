@@ -349,6 +349,8 @@ trait Report {
     fn set_custom_runtime(&self, _env_vars: &str, _launch_args: &str) {}
     /// Initializes unified saves state in the launcher UI.
     fn set_share_saves(&self, _enabled: bool) {}
+
+    fn set_asi_loader(&self, _enabled: bool) {}
 }
 
 /// What the player picked before the game starts.
@@ -446,6 +448,9 @@ impl Report for ui::Progress {
     }
     fn set_custom_runtime(&self, env_vars: &str, launch_args: &str) {
         ui::Progress::set_custom_runtime(self, env_vars, launch_args);
+    }
+    fn set_asi_loader(&self, enabled: bool) {
+        ui::Progress::set_asi_loader(self, enabled);
     }
     fn set_share_saves(&self, enabled: bool) {
         ui::Progress::set_share_saves(self, enabled);
@@ -648,6 +653,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         &viper_patch::update::custom_launch_args(&program_dir),
     );
     r.set_share_saves(viper_patch::update::share_saves(&program_dir));
+    r.set_asi_loader(viper_patch::update::asi_loader(&program_dir));
     #[cfg(windows)]
     {
         let (ram_gb, vram_gb, rec, rec_jobs) = system::performance_profile();
@@ -817,7 +823,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     let game_dir = game.parent().map(PathBuf::from).unwrap_or_default();
     // Loader mode "asi" (`viper_patch::asi`): the runtime loads VIper from its mods folder and the
     // game runs from its own, untouched executable.
-    let mut asi_mode = !no_mods && !already_patched && viper_patch::asi::enabled();
+    let mut asi_mode = !no_mods && !already_patched && viper_patch::asi::enabled(&program_dir);
 
     let exe = if asi_mode {
         r.step(STEP_MODS);

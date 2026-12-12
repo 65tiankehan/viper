@@ -188,8 +188,9 @@ the dispatcher at a time, and it refuses re-entry.
 ## Without patching: the runtime loader
 
 The runtimes VIper starts load the DLLs in a mods folder of their own, so VIper can also run
-without a patched copy of the game (loader mode `asi`, off unless `VIPER_LOADER=asi` or
-`%LOCALAPPDATA%\VIper\loader.txt` says `asi`). The game executable stays untouched, so a
+without a patched copy of the game (loader mode `asi`: the launcher's "Load VIper without
+patching the game" switch in Settings, off by default; `VIPER_LOADER=asi` or `=patch` overrides
+it for one start). The game executable stays untouched, so a
 runtime that checks its hash (VIctory's `RETAIL_BUILD`) runs it as it is. The mods are the same
 DLLs with the same link ABI.
 

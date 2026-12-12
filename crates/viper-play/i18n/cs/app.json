@@ -401,5 +401,7 @@
   "app.upload.sub": "Odešlete svůj mod přímo z launcheru. Nahrané mody dostanou štítek {tag} (před hráči skryté, dokud je moderátoři nezkontrolují a neschválí).",
   "app.upload.submit": "Odeslat návrh modu",
   "app.upload.title": "Nahrát mod",
-  "app.upload.uploading": "Nahrávání..."
+  "app.upload.uploading": "Nahrávání...",
+  "app.loader.asi": "Načítat VIper bez úpravy hry",
+  "app.loader.asi.desc": "Beta. Zapnuto: běhové prostředí načte VIper ze své složky s mody a hra běží ze svého neupraveného souboru. Vypnuto: VIper upraví kopii hry jako dosud. Platí od příštího spuštění."
 }

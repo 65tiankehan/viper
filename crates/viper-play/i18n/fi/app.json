@@ -395,5 +395,7 @@
   "app.upload.sub": "Lähetä modisi suoraan käynnistimestä. Lataukset merkitään tunnisteella {tag} (piilossa pelaajilta, kunnes moderaattorit ovat tarkistaneet ja hyväksyneet ne).",
   "app.upload.submit": "Lähetä modiehdotus",
   "app.upload.title": "Lataa modi",
-  "app.upload.uploading": "Ladataan..."
+  "app.upload.uploading": "Ladataan...",
+  "app.loader.asi": "Lataa VIper muuttamatta peliä",
+  "app.loader.asi.desc": "Beta. Päällä: ajoympäristö lataa VIperin omasta modikansiostaan ja peli käynnistyy muuttamattomasta tiedostostaan. Pois: VIper muokkaa kopiota pelistä kuten ennenkin. Tulee voimaan seuraavalla käynnistyskerralla."
 }

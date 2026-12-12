@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "Bir VIper güncellemesi mevcut",
   "native.update.promptUpdate": "VIper'ı Güncelle",
-  "native.update.promptUpdateNow": "VIper şimdi güncellensin mi?"
+  "native.update.promptUpdateNow": "VIper şimdi güncellensin mi?",
+  "native.loader.asiOn": "VIper artık oyunu yamalamadan yükleniyor (bir sonraki başlatmada).",
+  "native.loader.asiOff": "VIper yeniden oyunun bir kopyasını yamalıyor (bir sonraki başlatmada)."
 }

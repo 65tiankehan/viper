@@ -395,5 +395,7 @@
   "app.upload.sub": "Modunu doğrudan başlatıcıdan gönder. Yüklemeler {tag} etiketini alır (moderatörler inceleyip onaylayana kadar oyunculardan gizlidir).",
   "app.upload.submit": "Mod Önerisi Gönder",
   "app.upload.title": "Mod Yükle",
-  "app.upload.uploading": "Yükleniyor..."
+  "app.upload.uploading": "Yükleniyor...",
+  "app.loader.asi": "VIper'ı oyunu yamalamadan yükle",
+  "app.loader.asi.desc": "Beta. Açık: çalışma ortamı VIper'ı kendi mod klasöründen yükler ve oyun değiştirilmemiş dosyasından çalışır. Kapalı: VIper eskisi gibi oyunun bir kopyasını yamalar. Bir sonraki başlatmada geçerli olur."
 }

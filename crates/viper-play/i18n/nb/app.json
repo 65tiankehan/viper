@@ -395,5 +395,7 @@
   "app.upload.sub": "Send inn modden din direkte fra launcheren. Opplastinger merkes {tag} (skjult for spillere til moderatorer har gjennomgått og godkjent dem).",
   "app.upload.submit": "Send inn modforslag",
   "app.upload.title": "Last opp en mod",
-  "app.upload.uploading": "Laster opp..."
+  "app.upload.uploading": "Laster opp...",
+  "app.loader.asi": "Last inn VIper uten å patche spillet",
+  "app.loader.asi.desc": "Beta. På: kjøremiljøet laster VIper fra sin egen mod-mappe, og spillet kjører fra den uendrede filen. Av: VIper patcher en kopi av spillet som før. Gjelder fra neste oppstart."
 }

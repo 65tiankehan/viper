@@ -395,5 +395,7 @@
   "app.upload.sub": "Submit your mod directly from the launcher. Uploads are tagged {tag} (hidden from players until moderators review and approve them).",
   "app.upload.submit": "Submit Mod Suggestion",
   "app.upload.title": "Upload a Mod",
-  "app.upload.uploading": "Uploading..."
+  "app.upload.uploading": "Uploading...",
+  "app.loader.asi": "Load VIper without patching the game",
+  "app.loader.asi.desc": "Beta. On: the runtime loads VIper from its own mods folder and the game runs from its untouched file. Off: VIper patches a copy of the game, as before. Applies from the next start."
 }

@@ -300,5 +300,7 @@
   },
   "native.update.promptTitle": "Доступно обновление VIper",
   "native.update.promptUpdate": "Обновить VIper",
-  "native.update.promptUpdateNow": "Обновить VIper сейчас?"
+  "native.update.promptUpdateNow": "Обновить VIper сейчас?",
+  "native.loader.asiOn": "Теперь VIper загружается без изменения игры (со следующего запуска).",
+  "native.loader.asiOff": "VIper снова изменяет копию игры (со следующего запуска)."
 }

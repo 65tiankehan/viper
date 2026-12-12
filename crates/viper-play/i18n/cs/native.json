@@ -294,5 +294,7 @@
   },
   "native.update.promptTitle": "Je k dispozici aktualizace VIper",
   "native.update.promptUpdate": "Aktualizovat",
-  "native.update.promptUpdateNow": "Aktualizovat VIper teď?"
+  "native.update.promptUpdateNow": "Aktualizovat VIper teď?",
+  "native.loader.asiOn": "VIper se nyní načítá bez úpravy hry (od příštího spuštění).",
+  "native.loader.asiOff": "VIper opět upravuje kopii hry (od příštího spuštění)."
 }

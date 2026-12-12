@@ -389,5 +389,7 @@
   "app.upload.sub": "Kirim mod-mu langsung dari launcher. Unggahan diberi tag {tag} (tersembunyi dari pemain sampai moderator meninjau dan menyetujuinya).",
   "app.upload.submit": "Kirim Saran Mod",
   "app.upload.title": "Unggah Mod",
-  "app.upload.uploading": "Mengunggah..."
+  "app.upload.uploading": "Mengunggah...",
+  "app.loader.asi": "Muat VIper tanpa menambal game",
+  "app.loader.asi.desc": "Beta. Aktif: runtime memuat VIper dari folder mod miliknya sendiri dan game berjalan dari berkasnya yang tidak diubah. Nonaktif: VIper menambal salinan game, seperti sebelumnya. Berlaku mulai peluncuran berikutnya."
 }

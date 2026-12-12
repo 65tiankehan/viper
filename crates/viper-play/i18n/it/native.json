@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "È disponibile un aggiornamento di VIper",
   "native.update.promptUpdate": "Aggiorna VIper",
-  "native.update.promptUpdateNow": "Aggiornare VIper ora?"
+  "native.update.promptUpdateNow": "Aggiornare VIper ora?",
+  "native.loader.asiOn": "Ora VIper si carica senza modificare il gioco (dal prossimo avvio).",
+  "native.loader.asiOff": "VIper torna a modificare una copia del gioco (dal prossimo avvio)."
 }

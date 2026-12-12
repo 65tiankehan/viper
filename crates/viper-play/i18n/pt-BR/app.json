@@ -395,5 +395,7 @@
   "app.upload.sub": "Envie seu mod direto do launcher. Os envios recebem a tag {tag} (ocultos para os jogadores até os moderadores revisarem e aprovarem).",
   "app.upload.submit": "Enviar sugestão de mod",
   "app.upload.title": "Enviar um mod",
-  "app.upload.uploading": "Enviando..."
+  "app.upload.uploading": "Enviando...",
+  "app.loader.asi": "Carregar o VIper sem modificar o jogo",
+  "app.loader.asi.desc": "Beta. Ligado: o runtime carrega o VIper da própria pasta de mods e o jogo roda a partir do arquivo original, sem alterações. Desligado: o VIper modifica uma cópia do jogo, como antes. Vale a partir da próxima inicialização."
 }

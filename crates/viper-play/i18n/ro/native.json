@@ -294,5 +294,7 @@
   },
   "native.update.promptTitle": "Este disponibilă o actualizare VIper",
   "native.update.promptUpdate": "Actualizează",
-  "native.update.promptUpdateNow": "Actualizezi VIper acum?"
+  "native.update.promptUpdateNow": "Actualizezi VIper acum?",
+  "native.loader.asiOn": "VIper se încarcă acum fără a modifica jocul (de la următoarea pornire).",
+  "native.loader.asiOff": "VIper modifică din nou o copie a jocului (de la următoarea pornire)."
 }

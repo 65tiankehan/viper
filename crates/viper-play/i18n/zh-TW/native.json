@@ -282,5 +282,7 @@
   },
   "native.update.promptTitle": "VIper 有可用更新",
   "native.update.promptUpdate": "更新 VIper",
-  "native.update.promptUpdateNow": "立即更新 VIper？"
+  "native.update.promptUpdateNow": "立即更新 VIper？",
+  "native.loader.asiOn": "VIper 現在不需修補遊戲即可載入（下次啟動時生效）。",
+  "native.loader.asiOff": "VIper 重新修補遊戲的副本（下次啟動時生效）。"
 }

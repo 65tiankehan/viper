@@ -407,5 +407,7 @@
   "app.upload.sub": "Wyślij moda prosto z launchera. Przesłane mody dostają tag {tag} (ukryte przed graczami do sprawdzenia i zatwierdzenia przez moderatorów).",
   "app.upload.submit": "Wyślij propozycję moda",
   "app.upload.title": "Wyślij moda",
-  "app.upload.uploading": "Wysyłanie..."
+  "app.upload.uploading": "Wysyłanie...",
+  "app.loader.asi": "Wczytuj VIper bez modyfikowania gry",
+  "app.loader.asi.desc": "Beta. Włączone: środowisko uruchomieniowe wczytuje VIper z własnego folderu modów, a gra działa z niezmienionego pliku. Wyłączone: VIper modyfikuje kopię gry, jak dotąd. Obowiązuje od następnego uruchomienia."
 }

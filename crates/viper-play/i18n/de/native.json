@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "Ein VIper-Update ist verfügbar",
   "native.update.promptUpdate": "Aktualisieren",
-  "native.update.promptUpdateNow": "VIper jetzt aktualisieren?"
+  "native.update.promptUpdateNow": "VIper jetzt aktualisieren?",
+  "native.loader.asiOn": "VIper lädt jetzt, ohne das Spiel zu patchen (ab dem nächsten Start).",
+  "native.loader.asiOff": "VIper patcht wieder eine Kopie des Spiels (ab dem nächsten Start)."
 }

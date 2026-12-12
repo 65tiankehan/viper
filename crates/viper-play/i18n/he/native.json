@@ -294,5 +294,7 @@
   },
   "native.update.promptTitle": "יש עדכון ל-VIper",
   "native.update.promptUpdate": "עדכון VIper",
-  "native.update.promptUpdateNow": "לעדכן את VIper עכשיו?"
+  "native.update.promptUpdateNow": "לעדכן את VIper עכשיו?",
+  "native.loader.asiOn": "VIper נטען עכשיו בלי לשנות את המשחק (מההפעלה הבאה).",
+  "native.loader.asiOff": "VIper שוב משנה עותק של המשחק (מההפעלה הבאה)."
 }

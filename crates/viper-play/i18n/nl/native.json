@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "Er is een VIper-update beschikbaar",
   "native.update.promptUpdate": "Bijwerken",
-  "native.update.promptUpdateNow": "VIper nu bijwerken?"
+  "native.update.promptUpdateNow": "VIper nu bijwerken?",
+  "native.loader.asiOn": "VIper laadt nu zonder het spel te patchen (vanaf de volgende start).",
+  "native.loader.asiOff": "VIper patcht weer een kopie van het spel (vanaf de volgende start)."
 }

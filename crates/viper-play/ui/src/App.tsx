@@ -210,6 +210,7 @@ export interface LauncherState {
   customEnvVars?: string;
   customLaunchArgs?: string;
   shareSaves?: boolean;
+  asiLoader?: boolean;
   activeSavesPath?: string | null;
   detectedSaves?: DetectedSaveSource[];
   switchOffer: SwitchOffer | null;
@@ -1945,6 +1946,15 @@ export default function App() {
     }));
     if (isNative) {
       send({ type: "set_custom_runtime", env_vars: "", launch_args: "" });
+    }
+  };
+
+  const asiLoaderEnabled = state.asiLoader ?? false;
+  const handleToggleAsiLoader = () => {
+    const next = !asiLoaderEnabled;
+    setState((s) => ({ ...s, asiLoader: next }));
+    if (isNative) {
+      send({ type: "set_asi_loader", enabled: next });
     }
   };
 
@@ -3839,6 +3849,19 @@ export default function App() {
                   </select>
                 </label>
               </div>
+            </section>
+
+            <section className="card" style={{ marginTop: 14 }}>
+              <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
+                <label className="beta-toggle" style={{ margin: 0, padding: "4px 10px" }}>
+                  <input type="checkbox" checked={asiLoaderEnabled} onChange={handleToggleAsiLoader} />
+                  <span className="toggle-track">
+                    <span className="toggle-thumb" />
+                  </span>
+                  <span className="toggle-text">{t("app.loader.asi")}</span>
+                </label>
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.78, lineHeight: 1.5, marginTop: 6 }}>{t("app.loader.asi.desc")}</div>
             </section>
 
             <section className="card" style={{ marginTop: 14 }}>

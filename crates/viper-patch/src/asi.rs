@@ -25,8 +25,6 @@ pub const CORE_FILE: &str = "viper_core.dll";
 /// For a runtime without a mods folder that imports XInput (ReVIctory, VIctory-xmem, VODKA): this
 /// DLL beside its executable forwards XInput to the system's and starts VIper (`loader/proxy`).
 pub const PROXY_FILE: &str = "xinput1_4.dll";
-/// `<VIper folder>\loader.txt` holding `asi` turns the mode on (as `VIPER_LOADER=asi` does).
-pub const MODE_FILE: &str = "loader.txt";
 
 /// `viper_asi.dll`, when it was built before this patcher (`build.sh`).
 #[cfg(viper_asi_stub)]
@@ -72,20 +70,19 @@ fn home_from(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         .map(|l| PathBuf::from(l).join("VIper"))
 }
 
-/// Whether the launcher uses loader mode "asi": `VIPER_LOADER=asi`, or [`MODE_FILE`] in the VIper
-/// folder says `asi`. `VIPER_LOADER=patch` turns it off whatever the file says.
-pub fn enabled() -> bool {
-    enabled_from(&|k| std::env::var_os(k), home().as_deref())
+/// Whether the launcher uses loader mode "asi": its "Load VIper without patching the game" switch
+/// (`update::asi_loader`, saved in the program folder; off by default). `VIPER_LOADER=asi` or
+/// `=patch` overrides it for one start (test farms, scripts).
+pub fn enabled(program_dir: &Path) -> bool {
+    enabled_from(&|k| std::env::var_os(k), crate::update::asi_loader(program_dir))
 }
 
-fn enabled_from(env: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> bool {
+fn enabled_from(env: &dyn Fn(&str) -> Option<OsString>, setting: bool) -> bool {
     match env("VIPER_LOADER").map(|v| v.to_string_lossy().trim().to_ascii_lowercase()) {
-        Some(v) if v == "asi" => return true,
-        Some(v) if v == "patch" => return false,
-        _ => {}
+        Some(v) if v == "asi" => true,
+        Some(v) if v == "patch" => false,
+        _ => setting,
     }
-    home.and_then(|h| std::fs::read_to_string(h.join(MODE_FILE)).ok())
-        .is_some_and(|t| t.trim().eq_ignore_ascii_case("asi"))
 }
 
 /// The runtimes' mods folders the stub goes into: VIctory's (`%VICTORY_HOME%` or
@@ -324,13 +321,10 @@ mod tests {
             Some(PathBuf::from("D:\\V"))
         );
         assert_eq!(home_from(&env_of(&[])), None);
-        let d = tmp("mode");
-        assert!(!enabled_from(&env_of(&[]), Some(&d)), "off by default");
-        assert!(enabled_from(&env_of(&[("VIPER_LOADER", "ASI")]), Some(&d)));
-        std::fs::write(d.join(MODE_FILE), "asi\n").unwrap();
-        assert!(enabled_from(&env_of(&[]), Some(&d)), "the file turns it on");
-        assert!(!enabled_from(&env_of(&[("VIPER_LOADER", "patch")]), Some(&d)), "the variable wins");
-        std::fs::remove_dir_all(&d).unwrap();
+        assert!(!enabled_from(&env_of(&[]), false), "off by default");
+        assert!(enabled_from(&env_of(&[]), true), "the launcher's switch turns it on");
+        assert!(enabled_from(&env_of(&[("VIPER_LOADER", "ASI")]), false));
+        assert!(!enabled_from(&env_of(&[("VIPER_LOADER", "patch")]), true), "the variable wins");
     }
 
     #[test]

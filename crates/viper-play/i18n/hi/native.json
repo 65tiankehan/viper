@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "VIper अपडेट उपलब्ध है",
   "native.update.promptUpdate": "VIper अपडेट करें",
-  "native.update.promptUpdateNow": "VIper अभी अपडेट करें?"
+  "native.update.promptUpdateNow": "VIper अभी अपडेट करें?",
+  "native.loader.asiOn": "अब VIper गेम को पैच किए बिना लोड होता है (अगली शुरुआत से)।",
+  "native.loader.asiOff": "VIper फिर से गेम की कॉपी को पैच करता है (अगली शुरुआत से)।"
 }

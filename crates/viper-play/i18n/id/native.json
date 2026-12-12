@@ -282,5 +282,7 @@
   },
   "native.update.promptTitle": "Update VIper tersedia",
   "native.update.promptUpdate": "Update VIper",
-  "native.update.promptUpdateNow": "Update VIper sekarang?"
+  "native.update.promptUpdateNow": "Update VIper sekarang?",
+  "native.loader.asiOn": "VIper kini dimuat tanpa menambal game (mulai peluncuran berikutnya).",
+  "native.loader.asiOff": "VIper kembali menambal salinan game (mulai peluncuran berikutnya)."
 }

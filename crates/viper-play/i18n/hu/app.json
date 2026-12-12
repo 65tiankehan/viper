@@ -395,5 +395,7 @@
   "app.upload.sub": "Küldd be a mododat közvetlenül a launcherből. A feltöltések {tag} címkét kapnak (a játékosok elől rejtve, amíg a moderátorok át nem nézik és jóvá nem hagyják).",
   "app.upload.submit": "Modjavaslat beküldése",
   "app.upload.title": "Mod feltöltése",
-  "app.upload.uploading": "Feltöltés..."
+  "app.upload.uploading": "Feltöltés...",
+  "app.loader.asi": "A VIper betöltése a játék módosítása nélkül",
+  "app.loader.asi.desc": "Béta. Be: a futtatókörnyezet a saját modmappájából tölti be a VIpert, a játék pedig a módosítatlan fájljából fut. Ki: a VIper a korábbiak szerint a játék egy másolatát módosítja. A következő indítástól érvényes."
 }

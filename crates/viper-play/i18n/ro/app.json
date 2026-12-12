@@ -401,5 +401,7 @@
   "app.upload.sub": "Trimite-ți modul direct din launcher. Încărcările primesc eticheta {tag} (ascunse de jucători până când moderatorii le verifică și le aprobă).",
   "app.upload.submit": "Trimite sugestia de mod",
   "app.upload.title": "Încarcă un mod",
-  "app.upload.uploading": "Se încarcă..."
+  "app.upload.uploading": "Se încarcă...",
+  "app.loader.asi": "Încarcă VIper fără a modifica jocul",
+  "app.loader.asi.desc": "Beta. Pornit: mediul de rulare încarcă VIper din propriul dosar de moduri, iar jocul rulează din fișierul său nemodificat. Oprit: VIper modifică o copie a jocului, ca înainte. Se aplică de la următoarea pornire."
 }

@@ -395,5 +395,7 @@
   "app.upload.sub": "Skicka in din mod direkt från startprogrammet. Uppladdningar taggas {tag} (dolda för spelare tills moderatorer har granskat och godkänt dem).",
   "app.upload.submit": "Skicka in modförslag",
   "app.upload.title": "Ladda upp en mod",
-  "app.upload.uploading": "Laddar upp..."
+  "app.upload.uploading": "Laddar upp...",
+  "app.loader.asi": "Ladda VIper utan att patcha spelet",
+  "app.loader.asi.desc": "Beta. På: körmiljön laddar VIper från sin egen moddmapp och spelet körs från sin orörda fil. Av: VIper patchar en kopia av spelet, som tidigare. Gäller från nästa start."
 }

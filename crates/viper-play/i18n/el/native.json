@@ -288,5 +288,7 @@
   },
   "native.update.promptTitle": "Διαθέσιμη ενημέρωση VIper",
   "native.update.promptUpdate": "Ενημέρωση VIper",
-  "native.update.promptUpdateNow": "Ενημέρωση του VIper τώρα;"
+  "native.update.promptUpdateNow": "Ενημέρωση του VIper τώρα;",
+  "native.loader.asiOn": "Το VIper φορτώνεται πλέον χωρίς τροποποίηση του παιχνιδιού (από την επόμενη εκκίνηση).",
+  "native.loader.asiOff": "Το VIper τροποποιεί ξανά ένα αντίγραφο του παιχνιδιού (από την επόμενη εκκίνηση)."
 }

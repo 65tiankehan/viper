@@ -395,5 +395,7 @@
   "app.upload.sub": "Dien je mod direct in vanuit de launcher. Uploads krijgen de tag {tag} (verborgen voor spelers tot moderators ze beoordelen en goedkeuren).",
   "app.upload.submit": "Modsuggestie indienen",
   "app.upload.title": "Mod uploaden",
-  "app.upload.uploading": "Uploaden..."
+  "app.upload.uploading": "Uploaden...",
+  "app.loader.asi": "VIper laden zonder het spel te patchen",
+  "app.loader.asi.desc": "Bèta. Aan: de runtime laadt VIper uit zijn eigen modsmap en het spel draait vanaf het ongewijzigde bestand. Uit: VIper patcht zoals voorheen een kopie van het spel. Geldt vanaf de volgende start."
 }

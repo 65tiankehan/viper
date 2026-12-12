@@ -389,5 +389,7 @@
   "app.upload.sub": "直接從啟動器提交你的模組。上傳內容會標記為 {tag}（審核員審核並核准前不會對玩家顯示）。",
   "app.upload.submit": "提交模組建議",
   "app.upload.title": "上傳模組",
-  "app.upload.uploading": "正在上傳..."
+  "app.upload.uploading": "正在上傳...",
+  "app.loader.asi": "不修補遊戲即可載入 VIper",
+  "app.loader.asi.desc": "測試版。開啟：執行環境從自己的 mods 資料夾載入 VIper，遊戲從未經修改的原始檔案執行。關閉：VIper 像以前一樣修補遊戲的副本。下次啟動時生效。"
 }
