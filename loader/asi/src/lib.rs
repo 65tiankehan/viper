@@ -17,7 +17,6 @@ use core::ffi::c_void;
 
 type H = *mut c_void;
 
-
 // The compiler's own calls (copies, fills, the stack probe of frames over a page) go to ntdll's.
 #[link(name = "ntdll", kind = "raw-dylib")]
 #[allow(dead_code, clashing_extern_declarations, improper_ctypes)]

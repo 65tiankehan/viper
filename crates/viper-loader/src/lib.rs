@@ -166,12 +166,14 @@ const TABLE_OFF: usize = 0xC00;
 /// `push rcx; push rdx; push r8; push r9; sub rsp, 0x68` and xmm0-3 saved at `[rsp+0x20..0x60]`:
 /// the same stub head `viper-patch` writes, so the shadow space stays free for the callees and
 /// rsp is 16-aligned at each call (the stub is entered by the game's `call`).
+#[rustfmt::skip]
 pub const STUB_HEAD: [u8; 34] = [
     0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x48, 0x83, 0xEC, 0x68, //
     0xF3, 0x0F, 0x7F, 0x44, 0x24, 0x20, 0xF3, 0x0F, 0x7F, 0x4C, 0x24, 0x30, //
     0xF3, 0x0F, 0x7F, 0x54, 0x24, 0x40, 0xF3, 0x0F, 0x7F, 0x5C, 0x24, 0x50,
 ];
 /// The head undone, in reverse.
+#[rustfmt::skip]
 pub const STUB_TAIL: [u8; 34] = [
     0xF3, 0x0F, 0x6F, 0x44, 0x24, 0x20, 0xF3, 0x0F, 0x6F, 0x4C, 0x24, 0x30, //
     0xF3, 0x0F, 0x6F, 0x54, 0x24, 0x40, 0xF3, 0x0F, 0x6F, 0x5C, 0x24, 0x50, //
@@ -179,6 +181,7 @@ pub const STUB_TAIL: [u8; 34] = [
 ];
 /// UNWIND_INFO of the stub head: version 1, a 10-byte prologue, codes (latest first) for
 /// `sub rsp, 0x68` at 10, `push r9` at 6, `push r8` at 4, `push rdx` at 2, `push rcx` at 1.
+#[rustfmt::skip]
 pub const STUB_UNWIND: [u8; 16] = [
     0x01, 10, 5, 0, //
     10, 0x02 | (12 << 4), 6, 9 << 4, 4, 8 << 4, 2, 2 << 4, 1, 1 << 4, 0, 0,
@@ -340,7 +343,11 @@ impl QwordPatch {
         }
         let mut b = current.to_le_bytes();
         b[k..k + bytes.len()].copy_from_slice(bytes);
-        Some(Self { at, old: current, new: u64::from_le_bytes(b) })
+        Some(Self {
+            at,
+            old: current,
+            new: u64::from_le_bytes(b),
+        })
     }
 }
 
@@ -395,7 +402,11 @@ pub fn page_candidate(base: u64, size_of_image: u32, sites: &[u64], k: u64) -> O
     let lo = sites.iter().copied().max()?.saturating_sub(REACH);
     let hi = sites.iter().copied().min()? + REACH;
     let below_first = (base - GRAN) & !(GRAN - 1);
-    let n_below = if below_first >= lo && below_first > GRAN { (below_first - lo.max(GRAN)) / GRAN + 1 } else { 0 };
+    let n_below = if below_first >= lo && below_first > GRAN {
+        (below_first - lo.max(GRAN)) / GRAN + 1
+    } else {
+        0
+    };
     if k < n_below {
         return Some(below_first - k * GRAN);
     }
@@ -455,7 +466,13 @@ pub fn check_mod_file(b: &[u8]) -> Result<(), &'static str> {
         return Err("it has an entry point (a VIper mod is linked with /NOENTRY)");
     }
     let dirs = u32_at(opt + 108).unwrap_or(0) as usize;
-    let dir = |i: usize| if i < dirs { (u32_at(opt + 112 + 8 * i).unwrap_or(0), u32_at(opt + 116 + 8 * i).unwrap_or(0)) } else { (0, 0) };
+    let dir = |i: usize| {
+        if i < dirs {
+            (u32_at(opt + 112 + 8 * i).unwrap_or(0), u32_at(opt + 116 + 8 * i).unwrap_or(0))
+        } else {
+            (0, 0)
+        }
+    };
     if dir(1).1 != 0 || dir(13).1 != 0 {
         return Err("it imports functions from other DLLs (a VIper mod has no imports)");
     }

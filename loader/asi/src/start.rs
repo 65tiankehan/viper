@@ -170,7 +170,11 @@ pub fn start(me: H) {
         src.push("\\core\\viper_core.dll");
     }
     if unsafe { GetFileAttributesW(src.ptr()) } == u32::MAX {
-        log(&home, "viper_core.dll is not in the VIper folder's core folder: VIper does not run (start the game from the VIper launcher once)", 0);
+        log(
+            &home,
+            "viper_core.dll is not in the VIper folder's core folder: VIper does not run (start the game from the VIper launcher once)",
+            0,
+        );
         return;
     }
     // A copy of its own for this process, so the original can be replaced while the game runs.
@@ -184,7 +188,11 @@ pub fn start(me: H) {
     dst.push("\\viper_core-").push_u32(unsafe { GetCurrentProcessId() }).push(".dll");
     let copied = unsafe { CopyFileW(src.ptr(), dst.ptr(), 0) } != 0;
     // Not copied: another copy of this DLL (in a second mods folder) may have loaded it already.
-    let path = if copied || unsafe { GetFileAttributesW(dst.ptr()) } != u32::MAX { &dst } else { &src };
+    let path = if copied || unsafe { GetFileAttributesW(dst.ptr()) } != u32::MAX {
+        &dst
+    } else {
+        &src
+    };
     let m = unsafe { LoadLibraryExW(path.ptr(), core::ptr::null_mut(), 0) };
     if m.is_null() {
         log(&home, "viper_core.dll did not load", unsafe { GetLastError() });
@@ -210,4 +218,3 @@ pub fn start(me: H) {
         log(&home, "viper_core_start refused to start", (-r) as u32);
     }
 }
-

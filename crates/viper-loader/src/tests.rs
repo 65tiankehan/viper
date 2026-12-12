@@ -18,16 +18,43 @@ impl Image for Mapped {
 }
 
 const PROLOGUE: [u8; 9] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x35];
-const INPUT: Site = Site { name: "INPUT", rva: 0x1230, bytes: &PROLOGUE };
+const INPUT: Site = Site {
+    name: "INPUT",
+    rva: 0x1230,
+    bytes: &PROLOGUE,
+};
 const EARLY_BYTES: [u8; 8] = [0xE8, 0x70, 0x01, 0x00, 0x00, 0x48, 0x89, 0xF1];
-const EARLY: Site = Site { name: "EARLY", rva: 0x2009, bytes: &EARLY_BYTES };
+const EARLY: Site = Site {
+    name: "EARLY",
+    rva: 0x2009,
+    bytes: &EARLY_BYTES,
+};
 /// A function that reads the TLS array: `push rsi; sub rsp, 0x20; mov rax, gs:[0x58]; mov rax, [rax]`.
-const TLS_FN_BYTES: [u8; 15] = [0x56, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48];
-const TLS_FN: Site = Site { name: "TLS_FN", rva: 0x3000, bytes: &TLS_FN_BYTES };
+const TLS_FN_BYTES: [u8; 15] = [
+    0x56, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48,
+];
+const TLS_FN: Site = Site {
+    name: "TLS_FN",
+    rva: 0x3000,
+    bytes: &TLS_FN_BYTES,
+};
 /// A signature that ends inside the TLS read (as READ_LOCK_LEAVE's does).
-const TLS_CUT: Site = Site { name: "TLS_CUT", rva: 0x3000, bytes: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00] };
-const PLAIN: Site = Site { name: "PLAIN", rva: 0x3100, bytes: &[0xC3, 0x90, 0x90] };
-const SLOTS: &[VtableSlot] = &[VtableSlot { name: "vt", vtable: 0x4000, slot: 0x8, target: 0x3100 }];
+const TLS_CUT: Site = Site {
+    name: "TLS_CUT",
+    rva: 0x3000,
+    bytes: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00],
+};
+const PLAIN: Site = Site {
+    name: "PLAIN",
+    rva: 0x3100,
+    bytes: &[0xC3, 0x90, 0x90],
+};
+const SLOTS: &[VtableSlot] = &[VtableSlot {
+    name: "vt",
+    vtable: 0x4000,
+    slot: 0x8,
+    target: 0x3100,
+}];
 
 fn build() -> Build {
     Build {
@@ -35,8 +62,14 @@ fn build() -> Build {
         timestamp: TS,
         size_of_image: SIZE,
         preferred_base: 0x1_4000_0000,
-        input_dispatch: Hook { site: INPUT, kind: HookKind::Prologue { len: 7 } },
-        early_dispatch: Hook { site: EARLY, kind: HookKind::Branch },
+        input_dispatch: Hook {
+            site: INPUT,
+            kind: HookKind::Prologue { len: 7 },
+        },
+        early_dispatch: Hook {
+            site: EARLY,
+            kind: HookKind::Branch,
+        },
         sites: &[TLS_FN, TLS_CUT, PLAIN],
         vtable_slots: SLOTS,
     }
@@ -126,7 +159,10 @@ fn same_code_cases() {
     let call = [0xE8, 1, 2, 3, 4, 0x0F, 0x1F, 0x40, 0x00];
     assert!(same_code(&tls, &call));
     assert!(same_code(&tls[..6], &call[..6]), "cut short");
-    assert!(!same_code(&[0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0, 0, 0], &call), "another TLS offset");
+    assert!(
+        !same_code(&[0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0, 0, 0], &call),
+        "another TLS offset"
+    );
     assert!(!same_code(&tls, &[0xE9, 1, 2, 3, 4, 0x0F, 0x1F, 0x40, 0x00]), "a jmp, not a call");
     assert!(!same_code(&[1, 2], &[1]), "lengths differ");
     let mut two = [0u8; 20];
@@ -198,7 +234,11 @@ fn lays_out_the_code_page() {
     assert_eq!(&out[at..at + STUB_TAIL.len()], &STUB_TAIL);
     at += STUB_TAIL.len();
     assert_eq!(&out[at..at + 6], &[0xFF, 0x25, 0, 0, 0, 0]);
-    assert_eq!(u64_at(&out, at + 6), BASE + EARLY.rva as u64 + 5 + 0x170, "the call's original target");
+    assert_eq!(
+        u64_at(&out, at + 6),
+        BASE + EARLY.rva as u64 + 5 + 0x170,
+        "the call's original target"
+    );
 
     // Two RUNTIME_FUNCTIONs, sorted, each inside the page with its unwind info there.
     assert!(p.trampoline_unwind);
@@ -206,7 +246,11 @@ fn lays_out_the_code_page() {
     let tab = (p.table - page) as usize;
     let mut last_end = 0;
     for k in 0..2 {
-        let (b, en, u) = (u32_at(&out, tab + 12 * k), u32_at(&out, tab + 12 * k + 4), u32_at(&out, tab + 12 * k + 8));
+        let (b, en, u) = (
+            u32_at(&out, tab + 12 * k),
+            u32_at(&out, tab + 12 * k + 4),
+            u32_at(&out, tab + 12 * k + 8),
+        );
         assert!(b >= last_end && en > b && (u as usize) < PAGE_SIZE && u % 4 == 0, "entry {k}");
         last_end = en;
     }
@@ -229,8 +273,14 @@ fn page_without_early_mods_or_unwind() {
     assert!(!p.trampoline_unwind);
     let mut chained = FN_UNWIND;
     chained[0] |= 0x4 << 3;
-    assert!(trampoline_unwind(&chained, 7).is_none(), "a chained entry can't describe the trampoline");
-    assert!(trampoline_unwind(&FN_UNWIND, 6).is_none(), "the prologue is longer than the relocated bytes");
+    assert!(
+        trampoline_unwind(&chained, 7).is_none(),
+        "a chained entry can't describe the trampoline"
+    );
+    assert!(
+        trampoline_unwind(&FN_UNWIND, 6).is_none(),
+        "the prologue is longer than the relocated bytes"
+    );
     let mut handler = FN_UNWIND.to_vec();
     handler[0] |= 0x1 << 3;
     let (head, body) = trampoline_unwind(&handler, 7).unwrap();
@@ -266,10 +316,17 @@ fn hook_site_bytes_reach_the_page() {
     let e = (esite - BASE) as usize;
     assert_eq!(img[e], 0xE8);
     assert_eq!(branch_target(esite, &img[e..e + 5]), p.early_stub);
-    assert_eq!(&img[e + 5..e + 8], &EARLY_BYTES[5..8], "the instructions after the call are untouched");
+    assert_eq!(
+        &img[e + 5..e + 8],
+        &EARLY_BYTES[5..8],
+        "the instructions after the call are untouched"
+    );
     assert_eq!(img[e - 1], m.0[e - 1], "and the byte before it");
     // Out of range: refused.
-    let far = Page { thunk: site + (1 << 32), ..p };
+    let far = Page {
+        thunk: site + (1 << 32),
+        ..p
+    };
     assert!(site_patches(site, 7, q(site), &far, esite, q(esite)).is_err());
     // A site that straddles two qwords can't be written atomically.
     assert!(QwordPatch::new(0x1006, 0, &[1, 2, 3]).is_none());
@@ -345,7 +402,10 @@ fn mod_files() {
     assert_eq!(check_mod_file(&dll(0, &[(0, 0x80), (3, 0x30), (5, 0x10)], 0x2022)), Ok(()));
     assert!(check_mod_file(&dll(0x1000, &[], 0x2022)).unwrap_err().contains("entry point"));
     assert!(check_mod_file(&dll(0, &[(1, 0x28)], 0x2022)).unwrap_err().contains("imports"));
-    assert!(check_mod_file(&dll(0, &[(13, 0x40)], 0x2022)).unwrap_err().contains("imports"), "delay-loaded too");
+    assert!(
+        check_mod_file(&dll(0, &[(13, 0x40)], 0x2022)).unwrap_err().contains("imports"),
+        "delay-loaded too"
+    );
     assert!(check_mod_file(&dll(0, &[(9, 0x28)], 0x2022)).unwrap_err().contains("thread-local"));
     assert!(check_mod_file(&dll(0, &[(14, 0x48)], 0x2022)).unwrap_err().contains(".NET"));
     assert!(check_mod_file(&dll(0, &[], 0x0022)).unwrap_err().contains("not a DLL"));
@@ -359,7 +419,8 @@ fn mod_files() {
 /// The example trainer, when `build.sh` has built it, is a mod file the loader accepts.
 #[test]
 fn accepts_the_built_example_mod() {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/examples/trainer/target/x86_64-pc-windows-msvc/release/viper_trainer.dll");
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../mods/examples/trainer/target/x86_64-pc-windows-msvc/release/viper_trainer.dll");
     let Ok(b) = std::fs::read(&p) else {
         eprintln!("note: the example mod is not built ({}); skipping", p.display());
         return;
@@ -371,7 +432,9 @@ fn accepts_the_built_example_mod() {
 #[test]
 fn supported_build_fits() {
     let b = &viper_layout::game::SUPPORTED;
-    let HookKind::Prologue { len } = b.input_dispatch.kind else { panic!("prologue hook") };
+    let HookKind::Prologue { len } = b.input_dispatch.kind else {
+        panic!("prologue hook")
+    };
     let site = b.input_dispatch.site.rva as u64;
     let esite = b.early_dispatch.site.rva as u64;
     assert!((site & 7) + len as u64 <= 8, "the input site's relocated bytes sit in one qword");
@@ -417,7 +480,9 @@ fn real_game_as_the_runtimes_map_it() {
         rewrite_tls(&mut img, o);
     }
     assert_eq!(verify_mapped(b, &img, base), Ok(()), "the runtimes' rewrites are accepted");
-    let HookKind::Prologue { len } = b.input_dispatch.kind else { unreachable!() };
+    let HookKind::Prologue { len } = b.input_dispatch.kind else {
+        unreachable!()
+    };
     let site = base + b.input_dispatch.site.rva as u64;
     let esite = base + b.early_dispatch.site.rva as u64;
     let page = page_candidate(base, b.size_of_image, &[site, esite], 0).unwrap();

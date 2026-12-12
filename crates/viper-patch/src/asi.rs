@@ -67,7 +67,9 @@ fn home_from(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(h) = env("VIPER_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(h));
     }
-    env("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|l| PathBuf::from(l).join("VIper"))
+    env("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(|l| PathBuf::from(l).join("VIper"))
 }
 
 /// Whether the launcher uses loader mode "asi": `VIPER_LOADER=asi`, or [`MODE_FILE`] in the VIper
@@ -97,11 +99,21 @@ pub fn runtime_mod_dirs() -> Vec<PathBuf> {
 fn runtime_mod_dirs_from(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let local = env("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
     let mut out: Vec<PathBuf> = Vec::new();
-    for (home_var, name) in [("VICTORY_HOME", Some("victory")), ("DARNER_HOME", Some("darner")), ("", Some("larp"))] {
-        let root = env(home_var).filter(|v| !home_var.is_empty() && !v.is_empty()).map(PathBuf::from).or_else(|| Some(local.as_ref()?.join(name?)));
+    for (home_var, name) in [
+        ("VICTORY_HOME", Some("victory")),
+        ("DARNER_HOME", Some("darner")),
+        ("", Some("larp")),
+    ] {
+        let root = env(home_var)
+            .filter(|v| !home_var.is_empty() && !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Some(local.as_ref()?.join(name?)));
         let Some(root) = root else { continue };
         let dir = root.join("mods");
-        let same = |a: &Path, b: &Path| match (std::fs::canonicalize(a.parent().unwrap_or(a)), std::fs::canonicalize(b.parent().unwrap_or(b))) {
+        let same = |a: &Path, b: &Path| match (
+            std::fs::canonicalize(a.parent().unwrap_or(a)),
+            std::fs::canonicalize(b.parent().unwrap_or(b)),
+        ) {
             (Ok(x), Ok(y)) => x == y,
             _ => a == b,
         };
@@ -192,7 +204,11 @@ pub struct Installed {
 pub fn install(home: &Path, dirs: &[PathBuf], core: &[u8], stub: &[u8]) -> Result<Installed, String> {
     let core_path = home.join("core").join(CORE_FILE);
     let core_written = put(&core_path, core)?;
-    let mut out = Installed { core: core_path, core_written, ..Default::default() };
+    let mut out = Installed {
+        core: core_path,
+        core_written,
+        ..Default::default()
+    };
     for d in dirs {
         let p = d.join(STUB_FILE);
         match put(&p, stub) {
@@ -250,7 +266,11 @@ pub fn prepare(game_dir: &Path) -> Result<String, String> {
         staged.len(),
         home.join("mods").display(),
         if inst.core_written { "updated" } else { "up to date" },
-        inst.stubs.iter().map(|(p, _)| p.parent().unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ")
+        inst.stubs
+            .iter()
+            .map(|(p, _)| p.parent().unwrap_or(p).display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     for (d, e) in &inst.failed {
         line.push_str(&format!("\nloader         could not put the stub into {}: {e}", d.display()));
@@ -275,8 +295,14 @@ mod tests {
 
     #[test]
     fn home_and_mode() {
-        assert_eq!(home_from(&env_of(&[("LOCALAPPDATA", "C:\\L")])), Some(PathBuf::from("C:\\L").join("VIper")));
-        assert_eq!(home_from(&env_of(&[("LOCALAPPDATA", "C:\\L"), ("VIPER_HOME", "D:\\V")])), Some(PathBuf::from("D:\\V")));
+        assert_eq!(
+            home_from(&env_of(&[("LOCALAPPDATA", "C:\\L")])),
+            Some(PathBuf::from("C:\\L").join("VIper"))
+        );
+        assert_eq!(
+            home_from(&env_of(&[("LOCALAPPDATA", "C:\\L"), ("VIPER_HOME", "D:\\V")])),
+            Some(PathBuf::from("D:\\V"))
+        );
         assert_eq!(home_from(&env_of(&[])), None);
         let d = tmp("mode");
         assert!(!enabled_from(&env_of(&[]), Some(&d)), "off by default");
@@ -348,7 +374,10 @@ mod tests {
         assert_eq!(std::fs::read(d.join("VIper").join("core").join(CORE_FILE)).unwrap(), b"core1");
         assert_eq!(std::fs::read(dirs[1].join(STUB_FILE)).unwrap(), b"stub1");
         let b = install(&d.join("VIper"), &dirs, b"core1", b"stub1").unwrap();
-        assert!(!b.core_written && b.stubs.iter().all(|(_, w)| !*w), "nothing to write the second time");
+        assert!(
+            !b.core_written && b.stubs.iter().all(|(_, w)| !*w),
+            "nothing to write the second time"
+        );
         let c = install(&d.join("VIper"), &dirs, b"core2", b"stub1").unwrap();
         assert!(c.core_written);
         std::fs::remove_dir_all(&d).unwrap();
@@ -362,11 +391,23 @@ mod tests {
         std::fs::write(staged.join("00_gone.dll"), b"old").unwrap();
         std::fs::write(staged.join("00_gone.toml"), b"old").unwrap();
         std::fs::write(staged.join("readme.txt"), b"kept").unwrap();
-        let m = |name: &str, dll: &[u8], config: &str| ModFile { path: PathBuf::from(name), name: name.into(), dll: dll.to_vec(), config: config.into() };
+        let m = |name: &str, dll: &[u8], config: &str| ModFile {
+            path: PathBuf::from(name),
+            name: name.into(),
+            dll: dll.to_vec(),
+            config: config.into(),
+        };
         let names = stage_files(&[m("zeta", b"z", "[keys]\nmenu = \"F5\"\n"), m("alpha", b"a", "")], &staged).unwrap();
         assert_eq!(names, ["zeta", "alpha"]);
-        assert_eq!(std::fs::read(staged.join("00_zeta.dll")).unwrap(), b"z", "the chain order, not the name order");
-        assert_eq!(std::fs::read_to_string(staged.join("00_zeta.toml")).unwrap(), "[keys]\nmenu = \"F5\"\n");
+        assert_eq!(
+            std::fs::read(staged.join("00_zeta.dll")).unwrap(),
+            b"z",
+            "the chain order, not the name order"
+        );
+        assert_eq!(
+            std::fs::read_to_string(staged.join("00_zeta.toml")).unwrap(),
+            "[keys]\nmenu = \"F5\"\n"
+        );
         assert_eq!(std::fs::read(staged.join("01_alpha.dll")).unwrap(), b"a");
         assert!(!staged.join("00_gone.dll").exists() && !staged.join("00_gone.toml").exists());
         assert!(staged.join("readme.txt").exists(), "only dll and toml files are ours");

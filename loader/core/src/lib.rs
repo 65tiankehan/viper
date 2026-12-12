@@ -231,7 +231,17 @@ fn last_error() -> u32 {
 
 fn read_file(path: &str, max: usize) -> Option<Vec<u8>> {
     let p = wide(path);
-    let h = unsafe { CreateFileW(p.as_ptr(), 0x8000_0000, 1 | 2 | 4, core::ptr::null_mut(), 3, 0x80, core::ptr::null_mut()) };
+    let h = unsafe {
+        CreateFileW(
+            p.as_ptr(),
+            0x8000_0000,
+            1 | 2 | 4,
+            core::ptr::null_mut(),
+            3,
+            0x80,
+            core::ptr::null_mut(),
+        )
+    };
     if h as isize == -1 {
         return None;
     }
@@ -306,7 +316,9 @@ static PROC_START_MS: AtomicU64 = AtomicU64::new(0);
 
 fn log(msg: &str) {
     // SAFETY: written once by `viper_core_start` before the thread starts; read-only after.
-    let Some(path) = (unsafe { (*core::ptr::addr_of!(LOG_PATH)).as_ref() }) else { return };
+    let Some(path) = (unsafe { (*core::ptr::addr_of!(LOG_PATH)).as_ref() }) else {
+        return;
+    };
     let line = format!(
         "[pid {} tid {} +{} ms] {msg}\r\n",
         unsafe { GetCurrentProcessId() },
@@ -453,7 +465,10 @@ fn qword(at: u64) -> u64 {
 fn function_unwind(img: &Mapped, rva: u32) -> Option<&[u8]> {
     let nt = u32::from_le_bytes(img.read(0x3C, 4)?.try_into().ok()?);
     let dir = img.read(nt + 24 + 112 + 3 * 8, 8)?;
-    let (prva, psize) = (u32::from_le_bytes(dir[..4].try_into().ok()?), u32::from_le_bytes(dir[4..].try_into().ok()?));
+    let (prva, psize) = (
+        u32::from_le_bytes(dir[..4].try_into().ok()?),
+        u32::from_le_bytes(dir[4..].try_into().ok()?),
+    );
     let t = img.read(prva, psize as usize)?;
     let (mut lo, mut hi) = (0usize, t.len() / 12);
     while lo < hi {
@@ -493,7 +508,11 @@ struct Loaded {
 /// removes the copies there no mod needs any more (those another game has loaded stay).
 fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
     let mut keep: Vec<String> = Vec::new();
-    let mut names: Vec<String> = list(dir).into_iter().filter(|(n, d)| !d && vl::is_mod_name(n)).map(|(n, _)| n).collect();
+    let mut names: Vec<String> = list(dir)
+        .into_iter()
+        .filter(|(n, d)| !d && vl::is_mod_name(n))
+        .map(|(n, _)| n)
+        .collect();
     names.sort_by_key(|n| n.to_ascii_lowercase());
     // A mod that is also in the hot-reload folder next to the mods folder runs from there (the
     // hot-reload host loads it), never twice: as the launcher does for a patched game.
@@ -527,7 +546,11 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
         let config = read_file(&format!("{dir}\\{stem}.toml"), CONFIG_SIZE + 1).unwrap_or_default();
         if config.len() >= CONFIG_SIZE {
-            log!("mod {name}: not loaded: {stem}.toml is {} bytes; at most {} fit", config.len(), CONFIG_SIZE - 1);
+            log!(
+                "mod {name}: not loaded: {stem}.toml is {} bytes; at most {} fit",
+                config.len(),
+                CONFIG_SIZE - 1
+            );
             continue;
         }
         // The copy is named by its content, so an unchanged mod is not written (and scanned)
@@ -568,9 +591,21 @@ fn load_mods(dir: &str, cache: &str) -> Vec<Loaded> {
             "mod {name}: mapped at {base:#x} ({} KB){}{}",
             bytes.len() / 1024,
             if early.is_some() { ", registers early" } else { "" },
-            if config.is_empty() { String::new() } else { format!(", {stem}.toml {} bytes", config.len()) }
+            if config.is_empty() {
+                String::new()
+            } else {
+                format!(", {stem}.toml {} bytes", config.len())
+            }
         );
-        out.push(Loaded { file: name, base, link, entry, early, table_slot, config });
+        out.push(Loaded {
+            file: name,
+            base,
+            link,
+            entry,
+            early,
+            table_slot,
+            config,
+        });
     }
     for (f, d) in list(cache) {
         let path = format!("{cache}\\{f}");
@@ -740,7 +775,10 @@ fn run() -> u32 {
         }
         let waited = now_ms() - t0;
         if waited > WAIT_FOR_GAME_MS {
-            log!("the game was not mapped within {} minutes: nothing to do", WAIT_FOR_GAME_MS / 60_000);
+            log!(
+                "the game was not mapped within {} minutes: nothing to do",
+                WAIT_FOR_GAME_MS / 60_000
+            );
             return 0;
         }
         // Every runtime measured maps the game within 1.3 s of loading its mods; past 10 s
