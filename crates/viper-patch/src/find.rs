@@ -121,6 +121,8 @@ pub enum Resolved {
 const RESOLVE_DEPTH: u32 = 3;
 /// At most this many folder entries are looked at, so a drive root can't stall the launcher.
 const RESOLVE_MAX_ENTRIES: usize = 20_000;
+/// The game executable is over 100 MB; a renamed copy smaller than this is not looked into.
+const MIN_GAME_BYTES: u64 = 64 << 20;
 /// Folders never searched: VIper's own (mods, runtimes, caches) and system folders.
 const RESOLVE_SKIP: &[&str] = &[
     "mods",
@@ -150,7 +152,12 @@ pub fn clean_input(text: &str) -> PathBuf {
 /// VIper's own folders (`skip`, and folders named like `mods` or `runtimes`). `Err` says what was
 /// wrong, in English (the launcher shows its own text for "not found").
 pub fn resolve_game(input: &Path, skip: &[PathBuf]) -> Result<(PathBuf, Resolved), String> {
-    resolve_with(input, skip, &|p| timestamp(p) == Some(SUPPORTED.timestamp), &check)
+    // Another name: only a file the game's size is opened (opening every .exe can mean a virus
+    // scan of each).
+    let looks_like = |p: &Path| {
+        std::fs::metadata(p).is_ok_and(|m| m.len() >= MIN_GAME_BYTES) && timestamp(p) == Some(SUPPORTED.timestamp)
+    };
+    resolve_with(input, skip, &looks_like, &check)
 }
 
 fn resolve_with(
