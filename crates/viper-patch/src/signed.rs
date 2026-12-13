@@ -296,13 +296,17 @@ pub struct StoreMod {
     pub version: String,
     pub author: String,
     pub description: String,
-    /// The DLL's file name in `mods/`.
+    /// The file name (`.dll` in `mods/` for VIper; `.asi`, `.luau`, or `.zip` for VISE).
     pub file: String,
     pub url: String,
     pub sha256: String,
     pub size: u64,
-    /// The link ABI it was built for.
+    /// The link ABI it was built for (`0` for VISE mods).
+    #[serde(default)]
     pub abi: u32,
+    /// `"viper"` (default when omitted) or `"vise"`.
+    #[serde(default = "default_framework", skip_serializing_if = "is_default_framework")]
+    pub framework: String,
     /// Where its source is.
     #[serde(default)]
     pub source: String,
@@ -314,6 +318,14 @@ pub struct StoreMod {
     /// players never see a beta build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beta: Option<BetaBuild>,
+}
+
+fn default_framework() -> String {
+    "viper".into()
+}
+
+fn is_default_framework(s: &str) -> bool {
+    s.is_empty() || s.eq_ignore_ascii_case("viper")
 }
 
 /// The beta build of a store mod ([`StoreMod::beta`]): same id and file, another version and bytes.
@@ -329,6 +341,11 @@ pub struct BetaBuild {
 }
 
 impl StoreMod {
+    /// Whether this entry targets VISE (`.asi` / `.luau` / `.zip`) instead of VIper (`.dll`).
+    pub fn is_vise(&self) -> bool {
+        self.framework.eq_ignore_ascii_case("vise")
+    }
+
     /// The beta build, when there is one newer than the stable build.
     pub fn live_beta(&self) -> Option<&BetaBuild> {
         self.beta.as_ref().filter(|b| is_newer(&b.version, &self.version))
@@ -395,6 +412,11 @@ pub struct StoreIndex {
     pub serial: u64,
     #[serde(default, rename = "mod")]
     pub mods: Vec<StoreMod>,
+    /// VISE mods (`.asi`, `.luau`, `.zip`) kept in a separate array so older VIper launchers
+    /// (`<= v0.3.7`, which require `.dll` in `[[mod]]`) safely ignore them instead of rejecting
+    /// the whole signed index.
+    #[serde(default, rename = "vise_mod", skip_serializing_if = "Vec::is_empty")]
+    pub vise_mods: Vec<StoreMod>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revoked: Vec<Revoked>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -437,7 +459,7 @@ pub fn parse_update(doc: &[u8], sig: &[u8], keys: &[VerifyingKey], now: u64) -> 
 /// Parses and checks a signed store index, at time `now` (Unix seconds).
 pub fn parse_store(doc: &[u8], sig: &[u8], keys: &[VerifyingKey], now: u64) -> Result<StoreIndex, String> {
     verify(doc, sig, keys)?;
-    let s: StoreIndex =
+    let mut s: StoreIndex =
         toml::from_str(std::str::from_utf8(doc).map_err(|_| "store index is not UTF-8")?).map_err(|e| format!("store index: {e}"))?;
     if s.kind != KIND_STORE {
         return Err(format!("store index: kind is `{}`, expected `{KIND_STORE}`", s.kind));
@@ -463,6 +485,22 @@ pub fn parse_store(doc: &[u8], sig: &[u8], keys: &[VerifyingKey], now: u64) -> R
         }
         if !ids.insert(m.id.clone()) || !files.insert(m.file.to_ascii_lowercase()) {
             return Err(format!("store index: {} or its file is listed twice", m.id));
+        }
+    }
+    for m in &mut s.vise_mods {
+        m.framework = "vise".into();
+        if !is_mod_id(&m.id) {
+            return Err(format!("store index: bad VISE mod id `{}`", m.id));
+        }
+        check_vise_mod_file(&m.file)?;
+        semver::Version::parse(&m.version).map_err(|e| format!("store index: {} version {}: {e}", m.id, m.version))?;
+        check_entry(&m.url, &m.sha256)?;
+        if let Some(b) = &m.beta {
+            semver::Version::parse(&b.version).map_err(|e| format!("store index: {} beta version {}: {e}", m.id, b.version))?;
+            check_entry(&b.url, &b.sha256)?;
+        }
+        if !ids.insert(m.id.clone()) || !files.insert(format!("vise:{}", m.file.to_ascii_lowercase())) {
+            return Err(format!("store index: VISE mod {} or its file is listed twice", m.id));
         }
     }
     let mut gone = std::collections::BTreeSet::new();
@@ -529,6 +567,17 @@ pub fn check_mod_file(f: &str) -> Result<(), String> {
     check_rel_path(f)?;
     if f.contains('/') || !f.to_ascii_lowercase().ends_with(".dll") || f.starts_with('.') {
         return Err(format!("`{f}` is not a mod file name (`name.dll`)"));
+    }
+    Ok(())
+}
+
+/// A VISE mod's file name: `<name>.asi`, `<name>.luau`, or `<name>.zip` with no directory part.
+pub fn check_vise_mod_file(f: &str) -> Result<(), String> {
+    check_rel_path(f)?;
+    let lower = f.to_ascii_lowercase();
+    let ok_ext = lower.ends_with(".asi") || lower.ends_with(".luau") || lower.ends_with(".zip");
+    if f.contains('/') || !ok_ext || f.starts_with('.') {
+        return Err(format!("`{f}` is not a VISE mod file name (`.asi`, `.luau`, or `.zip`)"));
     }
     Ok(())
 }

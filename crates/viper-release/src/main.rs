@@ -527,7 +527,10 @@ struct SourceMod {
     size: Option<u64>,
     #[serde(default)]
     path: Option<PathBuf>,
+    #[serde(default)]
     abi: u32,
+    #[serde(default)]
+    framework: String,
     #[serde(default)]
     source: String,
     #[serde(default)]
@@ -541,6 +544,8 @@ struct SourceMod {
 struct Source {
     #[serde(default, rename = "mod")]
     mods: Vec<SourceMod>,
+    #[serde(default, rename = "vise_mod")]
+    vise_mods: Vec<SourceMod>,
     #[serde(default)]
     revoked: Vec<signed::Revoked>,
     /// Mods merged into another one (`[[replaced]]`, see `signed::Replaced`).
@@ -555,36 +560,51 @@ fn store_index(args: &[String]) {
     let text = std::fs::read_to_string(src_path).unwrap_or_else(|e| fail(format!("cannot read {src_path}: {e}")));
     let src: Source = toml::from_str(&text).unwrap_or_else(|e| fail(format!("{src_path}: {e}")));
     let base = Path::new(src_path).parent().unwrap_or(Path::new("."));
-    let mods = src
-        .mods
-        .into_iter()
-        .map(|m| {
-            let (sha256, size) = match (&m.path, m.sha256, m.size) {
-                (Some(p), _, _) => {
-                    let p = if p.is_relative() { base.join("..").join(p) } else { p.clone() };
-                    let data = std::fs::read(&p).unwrap_or_else(|e| fail(format!("{}: cannot read {}: {e}", m.id, p.display())));
-                    (sha256_hex(&data), data.len() as u64)
-                }
-                (None, Some(s), Some(n)) => (s, n),
-                _ => fail(format!("{}: give either `path` or both `sha256` and `size`", m.id)),
-            };
-            StoreMod {
-                id: m.id,
-                name: m.name,
-                version: m.version,
-                author: m.author,
-                description: m.description,
-                file: m.file,
-                url: m.url.replace("{tag}", tag),
-                sha256,
-                size,
-                abi: m.abi,
-                source: m.source,
-                license: m.license,
-                beta: m.beta.map(|b| signed::BetaBuild { url: b.url.replace("{tag}", tag), ..b }),
+    let convert = |m: SourceMod, force_vise: bool| {
+        let (sha256, size) = match (&m.path, m.sha256, m.size) {
+            (Some(p), _, _) => {
+                let p = if p.is_relative() { base.join("..").join(p) } else { p.clone() };
+                let data = std::fs::read(&p).unwrap_or_else(|e| fail(format!("{}: cannot read {}: {e}", m.id, p.display())));
+                (sha256_hex(&data), data.len() as u64)
             }
-        })
-        .collect();
+            (None, Some(s), Some(n)) => (s, n),
+            _ => fail(format!("{}: give either `path` or both `sha256` and `size`", m.id)),
+        };
+        let framework = if force_vise || m.framework.eq_ignore_ascii_case("vise") {
+            "vise".to_string()
+        } else {
+            "viper".to_string()
+        };
+        StoreMod {
+            id: m.id,
+            name: m.name,
+            version: m.version,
+            author: m.author,
+            description: m.description,
+            file: m.file,
+            url: m.url.replace("{tag}", tag),
+            sha256,
+            size,
+            abi: if framework == "vise" { 0 } else { m.abi },
+            framework,
+            source: m.source,
+            license: m.license,
+            beta: m.beta.map(|b| signed::BetaBuild { url: b.url.replace("{tag}", tag), ..b }),
+        }
+    };
+    let mut mods = Vec::new();
+    let mut vise_mods = Vec::new();
+    for m in src.mods {
+        let sm = convert(m, false);
+        if sm.is_vise() {
+            vise_mods.push(sm);
+        } else {
+            mods.push(sm);
+        }
+    }
+    for m in src.vise_mods {
+        vise_mods.push(convert(m, true));
+    }
     write_toml(
         Path::new(need(&opts, "out")),
         &StoreIndex {
@@ -595,6 +615,7 @@ fn store_index(args: &[String]) {
             // would lock out the indexes after it).
             serial: signed::now(),
             mods,
+            vise_mods,
             revoked: src.revoked,
             replaced: src.replaced,
         },

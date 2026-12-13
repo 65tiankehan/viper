@@ -354,6 +354,8 @@ enum Msg {
     FilePicked { target: String, path: String },
     /// Async reply to a sandboxed mod UI RPC (`listFiles` / `readFile` / `importFile`).
     ModReply { req_id: String, ok: bool, payload_json: String },
+    /// Background VISE check / install / update finished.
+    ViseUpdated { latest: Option<String>, toast: Option<String> },
     /// JSON action posted by the React UI via `window.ipc.postMessage`.
     Ipc(String),
 }
@@ -520,6 +522,9 @@ struct UiStoreMod {
     license: String,
     #[serde(default)]
     min_viper_version: Option<String>,
+    /// Mod framework: `"viper"` (default) or `"vise"` (`.asi` / `.luau` / `.zip`).
+    #[serde(default = "default_viper_framework")]
+    framework: String,
     /// Downloads so far (the marketplace counts them; the catalog comes most downloaded first).
     #[serde(default)]
     downloads: u64,
@@ -561,6 +566,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_viper_framework() -> String {
+    "viper".into()
+}
+
 /// One build of a store mod: the stable release or the beta ([`UiStoreMod::beta`]).
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -576,6 +585,10 @@ struct UiBuild {
 }
 
 impl UiStoreMod {
+    fn is_vise(&self) -> bool {
+        self.framework.eq_ignore_ascii_case("vise")
+    }
+
     /// The version of its stable release (the catalog's, also while the beta stands in).
     fn stable_version(&self) -> &str {
         self.stable.as_ref().map_or(&self.version, |b| &b.version)
@@ -658,6 +671,11 @@ struct UiInstalledMod {
     beta_version: Option<String>,
     /// Kept builds of mods the store merged into this one (their DLL is gone): they can be put back.
     retired: Vec<UiRetired>,
+    /// Mod framework: `"viper"` or `"vise"`.
+    framework: String,
+    /// For VISE mods: `"asi"`, `"luau"`, or `"zip"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vise_kind: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -766,6 +784,9 @@ struct UiState<'a> {
     game_find_error: Option<&'a str>,
     /// A path the player gave is being searched for the game.
     game_finding: bool,
+    /// Managed VISE runtime status & external-VISE detection (e.g. VODKA).
+    vise: &'a viper_patch::vise::ViseStatus,
+    vise_busy: bool,
 }
 
 #[derive(Serialize)]
@@ -903,7 +924,14 @@ enum IpcAction {
         /// A new version of this live mod (My Mods); empty for a new mod.
         #[serde(default)]
         updates_mod_id: String,
+        /// `"viper"` (default) or `"vise"`.
+        #[serde(default = "default_viper_framework")]
+        framework: String,
     },
+    ViseUpdate,
+    ViseSetAlwaysLoad { enabled: bool },
+    ViseToggleBundled { file: String, enabled: bool },
+    ViseOpenFolder,
     DevRefresh,
     DevSignIn { token: String },
     DevSignOut,
@@ -1023,6 +1051,9 @@ struct Shared {
     toast: Option<String>,
     game_find_error: Option<String>,
     game_finding: bool,
+    vise: viper_patch::vise::ViseStatus,
+    vise_busy: bool,
+    vise_latest_version: Option<String>,
     failed: bool,
     ready_since: Option<Instant>,
     /// The game's process, whose window closes this one.
@@ -1113,6 +1144,9 @@ impl Shared {
             toast: None,
             game_find_error: None,
             game_finding: false,
+            vise: viper_patch::vise::status(&mods_base(), &[], None, false),
+            vise_busy: false,
+            vise_latest_version: None,
             failed: false,
             ready_since: None,
             game_pid: 0,
@@ -1167,6 +1201,8 @@ impl Shared {
         self.paid_mods = old.paid_mods;
         self.owned_mods = old.owned_mods;
         self.player_drops = old.player_drops;
+        self.vise_latest_version = old.vise_latest_version;
+        refresh_vise_in_state(self);
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
         if let Some(dir) = Some(mods_base()) {
             mark_installed(&dir, &mut self.store_mods);
@@ -1692,16 +1728,66 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             beta_opt_in,
             beta_version,
             retired,
+            framework: "viper".into(),
+            vise_kind: None,
         });
     }
+
+    // Also include VISE mods (`.asi`, `.luau`, `.zip`) managed under `<home>\vise\`.
+    for vm in viper_patch::vise::scan_mods(game_dir) {
+        let catalog_match = store_mods.iter().find(|m| {
+            m.is_vise()
+                && (vm.id.as_deref().is_some_and(|id| id == m.id)
+                    || m.file.eq_ignore_ascii_case(&vm.file))
+        });
+        let store_id = catalog_match.map(|m| m.id.clone()).or(vm.id.clone());
+        let display_name = catalog_match
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| default_display_name(mod_stem(&vm.file)));
+        let latest_version = catalog_match.map(|m| m.version.clone());
+        let installed_version = catalog_match
+            .and_then(|m| m.installed.clone())
+            .or(vm.version.clone());
+        let has_update = match (catalog_match, installed_version.as_deref()) {
+            (Some(c), Some(inst)) => viper_patch::signed::wants_update(inst, &c.version) && c.compatible,
+            _ => false,
+        };
+        let key = store_id.as_deref().unwrap_or(&vm.file);
+        out.push(UiInstalledMod {
+            name: format!("vise:{key}"),
+            display_name,
+            file: vm.file,
+            size: vm.size,
+            enabled: vm.enabled,
+            store_id,
+            store_version: installed_version,
+            latest_version,
+            has_update,
+            replaced_by: None,
+            native: false,
+            config_text: String::new(),
+            custom_ui_html: None,
+            pinned: None,
+            rollback: Vec::new(),
+            beta_opt_in: false,
+            beta_version: None,
+            retired: Vec::new(),
+            framework: "vise".into(),
+            vise_kind: Some(vm.kind.as_str().into()),
+        });
+    }
+
     out.sort_by(|a, b| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()));
     out
 }
 
 fn mod_stem(file: &str) -> &str {
-    file.strip_suffix(".dll")
-        .or_else(|| file.strip_suffix(".DLL"))
-        .unwrap_or(file)
+    for ext in [".dll", ".DLL", ".asi", ".ASI", ".luau", ".LUAU", ".zip", ".ZIP"] {
+        if let Some(s) = file.strip_suffix(ext) {
+            return s;
+        }
+    }
+    file
 }
 
 fn is_safe_mod_file(file: &str) -> bool {
@@ -1859,12 +1945,14 @@ fn catalog_from_index(index: &viper_patch::signed::StoreIndex) -> Vec<UiStoreMod
     index
         .mods
         .iter()
+        .chain(index.vise_mods.iter())
         .filter(|m| !index.revoked.iter().any(|r| r.sha256.eq_ignore_ascii_case(&m.sha256)))
         .filter_map(|m| {
             let v = serde_json::json!({
                 "id": m.id, "name": m.name, "version": m.version, "author": {"name": m.author},
                 "description": m.description, "file": m.file, "size": m.size, "url": m.url,
                 "sha256": m.sha256, "source": m.source, "license": m.license,
+                "framework": m.framework,
                 "compatible": viper_patch::store::runs_here(m),
                 "beta": m.beta.as_ref().filter(|b| b.abi.is_none_or(|a| a == m.abi)).map(|b| serde_json::json!({
                     "version": b.version, "url": b.url, "sha256": b.sha256, "size": b.size,
@@ -1925,7 +2013,10 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
     // Always fetch the live catalog first so Update/Reinstall never installs a stale cached build.
     let m = fresh_catalog_mod(game_dir, id, cached)?;
     let validate_mod = |m: &UiStoreMod| -> Result<(), String> {
-        if !is_safe_mod_file(&m.file) {
+        if m.is_vise() {
+            viper_patch::signed::check_vise_mod_file(&m.file)
+                .map_err(|_| tr!("native.mods.invalidFileName", file = m.file))?;
+        } else if !is_safe_mod_file(&m.file) {
             return Err(tr!("native.mods.invalidFileName", file = m.file));
         }
         if let Some(min_v) = m.min_viper_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1945,6 +2036,15 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
     };
     validate_mod(&m)?;
     let data = get_store_dll(&m, paid)?;
+    if m.is_vise() {
+        let exts = detect_external_vise_for_home(game_dir);
+        if viper_patch::vise::installed_version(game_dir).is_none() {
+            // Auto-install built-in VISE on first VISE mod install so everyone with VIper can run it.
+            let _ = viper_patch::vise::install_or_update(game_dir, &exts, false);
+        }
+        viper_patch::vise::install_store_mod(game_dir, &m.id, &m.version, &m.file, &data, &exts)?;
+        return Ok(tr!("native.store.installed", name = m.name, version = m.version));
+    }
     let mods_dir = viper_patch::mods::dir(game_dir);
     // Assets first: the DLL only goes in once everything it needs is there.
     let assets = install_mod_assets(&mods_dir, &m)?;
@@ -1987,6 +2087,11 @@ fn remove_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>)
             .find(|m| m.id == id)
             .ok_or_else(|| tr!("native.store.noSuchMod", id = id))?,
     };
+    if m.is_vise() {
+        let exts = detect_external_vise_for_home(game_dir);
+        viper_patch::vise::remove_mod(game_dir, &m.id, &exts)?;
+        return Ok(tr!("native.store.removed", name = m.name));
+    }
     if !is_safe_mod_file(&m.file) {
         return Err(tr!("native.mods.invalidFileName", file = m.file));
     }
@@ -2274,12 +2379,25 @@ fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
     let mods_dir = viper_patch::mods::dir(game_dir);
     let mp_state = MarketplaceState::load(&mods_dir);
     let store_state = viper_patch::store::State::load(game_dir).unwrap_or_default();
+    let vise_state = viper_patch::vise::StoreState::load(game_dir);
     for m in mods.iter_mut() {
         m.installed = None;
         if let Some(min_v) = m.min_viper_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             if viper_patch::signed::is_newer(min_v, env!("CARGO_PKG_VERSION")) {
                 m.compatible = false;
             }
+        }
+        if m.is_vise() {
+            if let Some(inst) = vise_state.installed.get(&m.id) {
+                if !m.sha256.is_empty() && inst.sha256.eq_ignore_ascii_case(&m.sha256) {
+                    m.installed = Some(m.version.clone());
+                } else if inst.version != m.version {
+                    m.installed = Some(inst.version.clone());
+                } else {
+                    m.installed = Some(format!("{}-old", inst.version));
+                }
+            }
+            continue;
         }
         let active = mods_dir.join(&m.file);
         let disabled = mods_dir.join(format!("{}.disabled", m.file));
@@ -2344,6 +2462,121 @@ fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
             }
         }
     }
+}
+
+fn detect_external_vise_for_home(home: &Path) -> Vec<viper_patch::vise::ExternalVise> {
+    let mut extra: Vec<(String, PathBuf)> = Vec::new();
+    if let Ok(s) = STATE.get().map(|m| m.lock().unwrap_or_else(|e| e.into_inner())).ok_or(()) {
+        return external_vise_from_state(&s, home);
+    }
+    // Fallback if STATE is not initialized yet.
+    if let Some(cfg) = crate::vodka::this_launcher_base(home).map(|b| b.join("launcher-config.json")) {
+        if let Some(exe) = viper_patch::loader::vodka_launcher_config_exe(&cfg) {
+            if let Some(dir) = exe.parent() {
+                extra.push(("VODKA".into(), dir.to_path_buf()));
+            }
+        }
+    }
+    let cands = viper_patch::vise::candidate_runtime_dirs(home, &extra);
+    viper_patch::vise::detect_external_vise(home, &cands)
+}
+
+fn external_vise_from_state(s: &Shared, home: &Path) -> Vec<viper_patch::vise::ExternalVise> {
+    let mut extra: Vec<(String, PathBuf)> = Vec::new();
+    for rt in &s.your_runtimes {
+        let p = PathBuf::from(&rt.place);
+        if p.is_file() {
+            if let Some(dir) = p.parent() {
+                extra.push((rt.name.clone(), dir.to_path_buf()));
+            }
+        } else if p.is_dir() {
+            // For VODKA/LARP mods folder `<rt>/mods`, also check parent `<rt>`.
+            if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods")) {
+                if let Some(parent) = p.parent() {
+                    extra.push((rt.name.clone(), parent.to_path_buf()));
+                }
+            }
+            extra.push((rt.name.clone(), p));
+        }
+    }
+    for rt in &s.runtimes {
+        let raw = match &rt.kind {
+            RuntimeKind::Victory { path } => path.as_str(),
+            RuntimeKind::Custom { command } => command.trim().trim_matches('"'),
+        };
+        let p = PathBuf::from(raw);
+        if let Some(dir) = p.parent().filter(|d| d.is_dir()) {
+            extra.push((rt.name.clone(), dir.to_path_buf()));
+        }
+    }
+    if let Some(ref run) = s.running {
+        if !run.runtime_exe.is_empty() {
+            if let Some(dir) = Path::new(&run.runtime_exe).parent() {
+                let label = Path::new(&run.runtime_exe)
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Runtime")
+                    .to_string();
+                extra.push((label, dir.to_path_buf()));
+            }
+        }
+    }
+    let cands = viper_patch::vise::candidate_runtime_dirs(home, &extra);
+    viper_patch::vise::detect_external_vise(home, &cands)
+}
+
+fn refresh_vise_in_state(s: &mut Shared) {
+    let home = mods_base();
+    let exts = external_vise_from_state(s, &home);
+    viper_patch::vise::sync_all_external(&home, &exts);
+    viper_patch::vise::refresh_boot_marker(&home);
+    let running_external = s
+        .running
+        .as_ref()
+        .is_some_and(|r| r.live && r.vise_state.as_deref() == Some("external"));
+    s.vise = viper_patch::vise::status(&home, &exts, s.vise_latest_version.clone(), running_external);
+}
+
+fn spawn_vise_sync(hwnd: HWND, force: bool) {
+    let (home, exts) = {
+        let mut s = state();
+        if s.vise_busy {
+            return;
+        }
+        s.vise_busy = true;
+        let home = mods_base();
+        let exts = external_vise_from_state(&s, &home);
+        (home, exts)
+    };
+    redraw_state();
+    let hwnd_raw = hwnd as isize;
+    std::thread::spawn(move || {
+        let auto = viper_patch::vise::Settings::load(&home).auto_update;
+        let (latest, toast) = if force || auto {
+            match viper_patch::vise::install_or_update(&home, &exts, force) {
+                Ok((ver, updated)) => {
+                    let msg = if updated {
+                        Some(format!("VISE v{ver} installed and ready"))
+                    } else if force {
+                        Some(format!("VISE v{ver} is up to date"))
+                    } else {
+                        None
+                    };
+                    (Some(ver), msg)
+                }
+                Err(e) => {
+                    let msg = force.then(|| format!("VISE update failed: {e}"));
+                    (None, msg)
+                }
+            }
+        } else {
+            match viper_patch::vise::fetch_latest_release() {
+                Ok(r) => (Some(r.version), None),
+                Err(_) => (None, None),
+            }
+        };
+        post_msg(hwnd_raw as HWND, Msg::ViseUpdated { latest, toast });
+    });
 }
 
 /// Fetches the store version of the built-in F4 trainer (`default-mod`) when it is newer than VIper's
@@ -3144,6 +3377,8 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         toast: s.toast.as_deref(),
         game_find_error: s.game_find_error.as_deref(),
         game_finding: s.game_finding,
+        vise: &s.vise,
+        vise_busy: s.vise_busy,
     };
     serde_json::to_string(&ui_state)
         .ok()
@@ -3267,6 +3502,11 @@ fn spawn_file_picker(hwnd: HWND, target: String) {
             tr!("native.picker.selectModDll"),
             format!("{}\0*.dll\0{all}\0*.*\0\0", tr!("native.picker.modDll")),
             "dll",
+        ),
+        "suggestion_vise" => (
+            "Select VISE Mod (.asi, .luau, or .zip)".into(),
+            format!("VISE Mods (*.asi;*.luau;*.zip)\0*.asi;*.luau;*.zip\0{all}\0*.*\0\0"),
+            "asi",
         ),
         "suggestion_ui" => (
             tr!("native.picker.selectModUi"),
@@ -3741,13 +3981,19 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 println!("launcher page rendered in {ms} ms (WebView2 {})", webview2_version());
                 unsafe { KillTimer(hwnd, TIMER_UI_READY) };
             }
-            let sync = {
-                let s = state();
-                s.account_token.is_some() && s.account.is_none() && !s.account_loading
+            let (sync, start_vise) = {
+                let mut s = state();
+                refresh_vise_in_state(&mut s);
+                let sync = s.account_token.is_some() && s.account.is_none() && !s.account_loading;
+                let start_vise = !s.offline_mode && !s.vise_busy && s.vise_latest_version.is_none();
+                (sync, start_vise)
             };
             redraw_state();
             if sync {
                 spawn_account_sync(hwnd);
+            }
+            if start_vise {
+                spawn_vise_sync(hwnd, false);
             }
         }
         IpcAction::AccountRefresh | IpcAction::PurchasesRefresh => spawn_account_sync(hwnd),
@@ -4626,23 +4872,33 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let changed = {
                 let mut s = state();
                 if let Some(dir) = Some(mods_base()) {
-                    let mods_dir = viper_patch::mods::dir(&dir);
-                    let active = mods_dir.join(format!("{name}.dll"));
-                    let disabled = mods_dir.join(format!("{name}.dll.disabled"));
-                    let res = if enabled {
-                        std::fs::rename(&disabled, &active)
+                    if let Some(vise_key) = name.strip_prefix("vise:") {
+                        let exts = external_vise_from_state(&s, &dir);
+                        if let Err(e) = viper_patch::vise::set_mod_enabled(&dir, vise_key, enabled, &exts) {
+                            s.toast = Some(e);
+                        }
+                        refresh_vise_in_state(&mut s);
+                        s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                        true
                     } else {
-                        std::fs::rename(&active, &disabled)
-                    };
-                    if let Err(e) = res {
-                        let target = if enabled { &active } else { &disabled };
-                        s.toast = Some(io_failed(
-                            tr!("native.mods.toggleFailed", name = name, path = target.display(), error = e),
-                            &e,
-                        ));
+                        let mods_dir = viper_patch::mods::dir(&dir);
+                        let active = mods_dir.join(format!("{name}.dll"));
+                        let disabled = mods_dir.join(format!("{name}.dll.disabled"));
+                        let res = if enabled {
+                            std::fs::rename(&disabled, &active)
+                        } else {
+                            std::fs::rename(&active, &disabled)
+                        };
+                        if let Err(e) = res {
+                            let target = if enabled { &active } else { &disabled };
+                            s.toast = Some(io_failed(
+                                tr!("native.mods.toggleFailed", name = name, path = target.display(), error = e),
+                                &e,
+                            ));
+                        }
+                        s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                        true
                     }
-                    s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
-                    true
                 } else {
                     false
                 }
@@ -4655,37 +4911,53 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let changed = {
                 let mut s = state();
                 if let Some(dir) = Some(mods_base()) {
-                    let mods_dir = viper_patch::mods::dir(&dir);
-                    let dll_name = format!("{name}.dll");
-                    let active = mods_dir.join(&dll_name);
-                    let disabled = mods_dir.join(format!("{name}.dll.disabled"));
-                    let ui_path = mods_dir.join(format!("{name}.ui.html"));
-                    let _ = std::fs::remove_file(&active);
-                    let _ = std::fs::remove_file(&disabled);
-                    let _ = std::fs::remove_file(&ui_path);
-                    let _ = viper_patch::rollback::unpin(&dir, &dll_name);
-                    let mut mp_state = MarketplaceState::load(&mods_dir);
-                    for r in mp_state.installed.values().filter(|r| r.file.eq_ignore_ascii_case(&dll_name)) {
-                        remove_mod_assets(&mods_dir, &r.assets);
-                    }
-                    mp_state.installed.retain(|_, r| !r.file.eq_ignore_ascii_case(&dll_name));
-                    mp_state.save(&mods_dir);
-                    if let Some(id) = s
-                        .store_mods
-                        .iter()
-                        .find(|m| m.file.eq_ignore_ascii_case(&dll_name))
-                        .map(|m| m.id.clone())
-                    {
-                        let _ = viper_patch::store::remove(&dir, &id);
-                    }
-                    for m in &mut s.store_mods {
-                        if m.file.eq_ignore_ascii_case(&dll_name) {
-                            m.installed = None;
+                    if let Some(vise_key) = name.strip_prefix("vise:") {
+                        let exts = external_vise_from_state(&s, &dir);
+                        match viper_patch::vise::remove_mod(&dir, vise_key, &exts) {
+                            Ok(()) => {
+                                s.toast = Some(tr!("native.mods.uninstalled", name = default_display_name(mod_stem(vise_key))));
+                                let mut catalog = std::mem::take(&mut s.store_mods);
+                                mark_installed(&dir, &mut catalog);
+                                s.store_mods = catalog;
+                            }
+                            Err(e) => s.toast = Some(e),
                         }
+                        refresh_vise_in_state(&mut s);
+                        s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                        true
+                    } else {
+                        let mods_dir = viper_patch::mods::dir(&dir);
+                        let dll_name = format!("{name}.dll");
+                        let active = mods_dir.join(&dll_name);
+                        let disabled = mods_dir.join(format!("{name}.dll.disabled"));
+                        let ui_path = mods_dir.join(format!("{name}.ui.html"));
+                        let _ = std::fs::remove_file(&active);
+                        let _ = std::fs::remove_file(&disabled);
+                        let _ = std::fs::remove_file(&ui_path);
+                        let _ = viper_patch::rollback::unpin(&dir, &dll_name);
+                        let mut mp_state = MarketplaceState::load(&mods_dir);
+                        for r in mp_state.installed.values().filter(|r| r.file.eq_ignore_ascii_case(&dll_name)) {
+                            remove_mod_assets(&mods_dir, &r.assets);
+                        }
+                        mp_state.installed.retain(|_, r| !r.file.eq_ignore_ascii_case(&dll_name));
+                        mp_state.save(&mods_dir);
+                        if let Some(id) = s
+                            .store_mods
+                            .iter()
+                            .find(|m| m.file.eq_ignore_ascii_case(&dll_name))
+                            .map(|m| m.id.clone())
+                        {
+                            let _ = viper_patch::store::remove(&dir, &id);
+                        }
+                        for m in &mut s.store_mods {
+                            if m.file.eq_ignore_ascii_case(&dll_name) {
+                                m.installed = None;
+                            }
+                        }
+                        s.toast = Some(tr!("native.mods.uninstalled", name = default_display_name(&name)));
+                        s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                        true
                     }
-                    s.toast = Some(tr!("native.mods.uninstalled", name = default_display_name(&name)));
-                    s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
-                    true
                 } else {
                     false
                 }
@@ -4977,6 +5249,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             ui_path,
             thumbnail_path,
             updates_mod_id,
+            framework,
         } => {
             let dev_token = {
                 let mut s = state();
@@ -5015,6 +5288,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                         Field::Text("authorName", author_name.trim().into()),
                         Field::Text("authorSocials", socials_json),
                         Field::Text("closedSource", if closed_source { "true" } else { "false" }.into()),
+                        Field::Text(
+                            "framework",
+                            if framework.eq_ignore_ascii_case("vise") { "vise" } else { "viper" }.into(),
+                        ),
                         Field::File("dll", dll),
                     ];
                     let effective_source = if closed_source { String::new() } else { source };
@@ -5047,6 +5324,38 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 })();
                 post_msg(hwnd_raw as HWND, Msg::SuggestionDone(res));
             });
+        }
+        IpcAction::ViseUpdate => {
+            spawn_vise_sync(hwnd, true);
+        }
+        IpcAction::ViseSetAlwaysLoad { enabled } => {
+            {
+                let mut s = state();
+                let dir = mods_base();
+                let mut settings = viper_patch::vise::Settings::load(&dir);
+                settings.always_load = enabled;
+                if let Err(e) = settings.save(&dir) {
+                    s.toast = Some(e);
+                }
+                refresh_vise_in_state(&mut s);
+            }
+            redraw_state();
+        }
+        IpcAction::ViseToggleBundled { file, enabled } => {
+            {
+                let mut s = state();
+                let dir = mods_base();
+                if let Err(e) = viper_patch::vise::set_bundled_plugin_enabled(&dir, &file, enabled) {
+                    s.toast = Some(e);
+                }
+                refresh_vise_in_state(&mut s);
+            }
+            redraw_state();
+        }
+        IpcAction::ViseOpenFolder => {
+            let dir = viper_patch::vise::root_dir(&mods_base());
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
         }
     }
 }
@@ -5343,6 +5652,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     sync_live_surface(running.as_ref(), s.game_dir.as_deref(), s.offline_mode);
                     s.running = running;
                     s.saves_import = saves_import;
+                    refresh_vise_in_state(&mut s);
                 }
                 Msg::SavesScanned { active_path, sources } => {
                     s.active_saves_path = active_path;
@@ -5381,9 +5691,22 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         mark_installed(&dir, &mut catalog);
                         s.store_mods = catalog;
                         s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                        refresh_vise_in_state(&mut s);
                         s.store_loading = true;
                         spawn_store_refresh(hwnd, Some(dir));
                     }
+                }
+                Msg::ViseUpdated { latest, toast } => {
+                    s.vise_busy = false;
+                    if let Some(v) = latest {
+                        s.vise_latest_version = Some(v);
+                    }
+                    if let Some(t) = toast {
+                        s.toast = Some(t);
+                    }
+                    let dir = mods_base();
+                    refresh_vise_in_state(&mut s);
+                    s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                 }
                 Msg::ClearShadersDone(toast) | Msg::BakeShadersDone(toast) => {
                     s.toast = Some(toast);

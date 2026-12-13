@@ -58,6 +58,8 @@ export interface StoreModItem {
   closedSource?: boolean;
   license: string;
   minViperVersion?: string | null;
+  /** Mod framework: "viper" (default) or "vise" (.asi / .luau / .zip). */
+  framework?: "viper" | "vise" | string;
   downloads?: number;
   tags?: string[];
   installed: string | null;
@@ -121,6 +123,40 @@ export interface InstalledModItem {
   betaVersion?: string | null;
   /** Kept builds of mods merged into this one, which can be put back. */
   retired?: RetiredBackup[];
+  /** Mod framework: "viper" or "vise". */
+  framework?: "viper" | "vise" | string;
+  /** VISE mod format: "asi", "luau", or "zip". */
+  viseKind?: "asi" | "luau" | "zip" | string | null;
+}
+
+export interface BundledVisePlugin {
+  file: string;
+  enabled: boolean;
+  present: boolean;
+  core: boolean;
+}
+
+export interface ExternalViseInfo {
+  runtimeName: string;
+  dir: string;
+  version?: string | null;
+  active: boolean;
+  pluginsDir: string;
+  scriptsDir: string;
+}
+
+export interface ViseStatus {
+  installed: boolean;
+  version?: string | null;
+  latestVersion?: string | null;
+  updateAvailable: boolean;
+  dir: string;
+  alwaysLoad: boolean;
+  autoUpdate: boolean;
+  willBoot: boolean;
+  bundledPlugins: BundledVisePlugin[];
+  externalActive: ExternalViseInfo[];
+  externalDetected: boolean;
 }
 
 export interface RuntimeItem {
@@ -202,6 +238,8 @@ type RuntimeStatus = {
   launcherStarted?: boolean;
   /** The title waits at its start until Play here. */
   held?: boolean;
+  /** VISE runtime state reported by viper_core ("builtin" | "external" | "disabled" | "failed"). */
+  viseState?: string | null;
 };
 
 /** A row of "Your runtimes" (`viper_patch::loader::RuntimeView`). */
@@ -362,6 +400,9 @@ export interface LauncherState {
   /** Targeted test/hotfix mod builds sent specifically to this player's account. */
   playerDrops?: PlayerDropItem[];
   playerDropBusyId?: string | null;
+  /** Managed VISE runtime status & external-VISE detection (e.g. VODKA). */
+  vise?: ViseStatus | null;
+  viseBusy?: boolean;
   toast: string | null;
 }
 
@@ -1668,6 +1709,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<MarketplaceStatusFilter>("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<MarketplaceSort>("default");
+  const [frameworkFilter, setFrameworkFilter] = useState<"all" | "viper" | "vise">("all");
+  const [viseExpanded, setViseExpanded] = useState(false);
   const [favoriteMods, setFavoriteMods] = useState<Set<string>>(() => loadFavoriteMods());
   const toggleFavoriteMod = (id: string) => {
     setFavoriteMods((prev) => {
@@ -1687,6 +1730,7 @@ export default function App() {
   const clearMarketplaceFilters = () => {
     setSearch("");
     setCreatorFilter("all");
+    setFrameworkFilter("all");
     setStatusFilter("all");
     setSelectedTag(null);
   };
@@ -1735,6 +1779,7 @@ export default function App() {
   const [sugVideo, setSugVideo] = useState("");
   const [sugSource, setSugSource] = useState("");
   const [sugClosedSource, setSugClosedSource] = useState(false);
+  const [sugFramework, setSugFramework] = useState<"viper" | "vise">("viper");
   const [sugDll, setSugDll] = useState("");
   const [sugUi, setSugUi] = useState("");
   const [sugThumb, setSugThumb] = useState("");
@@ -1789,7 +1834,7 @@ export default function App() {
       setState(next);
     };
     window.__viperFilePicked = (target: string, path: string) => {
-      if (target === "suggestion_dll") setSugDll(path);
+      if (target === "suggestion_dll" || target === "suggestion_vise") setSugDll(path);
       else if (target === "suggestion_ui") setSugUi(path);
       else if (target === "suggestion_thumb") setSugThumb(path);
       else if (target === "dev_thumb") setDevThumb(path);
@@ -2575,6 +2620,7 @@ export default function App() {
         video_url: sugVideo.trim(),
         source: sugClosedSource ? "" : sugSource.trim(),
         closed_source: sugClosedSource,
+        framework: sugFramework,
         dll_path: sugDll.trim(),
         ui_path: sugUi.trim(),
         thumbnail_path: sugThumb.trim(),
@@ -2757,10 +2803,28 @@ export default function App() {
   }, [searchMatchedStore]);
 
   const creatorMatchedStore = useMemo(() => {
-    if (creatorFilter === "all") return searchMatchedStore;
-    if (creatorFilter === "official") return searchMatchedStore.filter(isOfficialViperMod);
-    return searchMatchedStore.filter((m) => !isOfficialViperMod(m));
-  }, [searchMatchedStore, creatorFilter]);
+    const byCreator =
+      creatorFilter === "all"
+        ? searchMatchedStore
+        : creatorFilter === "official"
+          ? searchMatchedStore.filter(isOfficialViperMod)
+          : searchMatchedStore.filter((m) => !isOfficialViperMod(m));
+    if (frameworkFilter === "all") return byCreator;
+    return byCreator.filter((m) => {
+      const isVise = (m.framework || "viper").toLowerCase() === "vise";
+      return frameworkFilter === "vise" ? isVise : !isVise;
+    });
+  }, [searchMatchedStore, creatorFilter, frameworkFilter]);
+
+  const frameworkCounts = useMemo(() => {
+    let viper = 0;
+    let vise = 0;
+    for (const m of searchMatchedStore) {
+      if ((m.framework || "viper").toLowerCase() === "vise") vise++;
+      else viper++;
+    }
+    return { all: searchMatchedStore.length, viper, vise };
+  }, [searchMatchedStore]);
 
   const statusCounts = useMemo(() => {
     let favorites = 0;
@@ -3057,6 +3121,28 @@ export default function App() {
             {drawerOpen && (
               <>
                 <span className="nav-label">{t("app.nav.marketplace")}</span>
+                <div className="cl-filter-group marketplace-framework-filter" role="tablist" aria-label="Mod Framework">
+                  {(
+                    [
+                      { id: "all", label: "All", count: frameworkCounts.all },
+                      { id: "viper", label: "VIper", count: frameworkCounts.viper },
+                      { id: "vise", label: "VISE", count: frameworkCounts.vise },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={frameworkFilter === opt.id}
+                      className={`cl-filter-pill ${frameworkFilter === opt.id ? "active" : ""}`}
+                      onClick={() => setFrameworkFilter(opt.id)}
+                    >
+                      {opt.label}
+                      <span className="cl-filter-count">{opt.count}</span>
+                    </button>
+                  ))}
+                </div>
+
                 {visibleStoreMods.length > 0 && (
                   <span className="nav-badge">{visibleStoreMods.length}</span>
                 )}
@@ -3325,6 +3411,29 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="content">
+        {(state.vise?.externalDetected || state.running?.viseState === "external") && (
+          <div className="external-vise-banner" role="alert">
+            <svg className="external-vise-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+              <path
+                d="M12 3.2L21.6 19.8C22 20.5 21.5 21.3 20.7 21.3H3.3C2.5 21.3 2 20.5 2.4 19.8L12 3.2Z"
+                fill="rgba(250, 204, 21, 0.16)"
+                stroke="#facc15"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path d="M12 9.4V14.2" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" />
+              <circle cx="12" cy="17.6" r="1.2" fill="#facc15" />
+            </svg>
+            <div className="external-vise-text">
+              <strong>External VISE detected — built-in VISE disabled.</strong>
+              <span>
+                {state.vise?.externalActive && state.vise.externalActive.length > 0
+                  ? `Active in ${state.vise.externalActive.map((e) => `${e.runtimeName}${e.version ? ` (v${e.version})` : ""}`).join(", ")}. VIper yields at runtime, mirrors your VIper-installed VISE mods there, and keeps it updated.`
+                  : "An external VISE proxy is active in this runtime. VIper yields at runtime to avoid double-hooking."}
+              </span>
+            </div>
+          </div>
+        )}
         {(state.playerDrops?.length ?? 0) > 0 && (
           <section className="player-drops-banner" aria-label="Private builds sent to you">
             <div className="player-drops-head">
@@ -4564,6 +4673,28 @@ export default function App() {
                   ))}
                 </div>
 
+                <div className="cl-filter-group marketplace-framework-filter" role="tablist" aria-label="Mod Framework">
+                  {(
+                    [
+                      { id: "all", label: "All", count: frameworkCounts.all },
+                      { id: "viper", label: "VIper", count: frameworkCounts.viper },
+                      { id: "vise", label: "VISE", count: frameworkCounts.vise },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={frameworkFilter === opt.id}
+                      className={`cl-filter-pill ${frameworkFilter === opt.id ? "active" : ""}`}
+                      onClick={() => setFrameworkFilter(opt.id)}
+                    >
+                      {opt.label}
+                      <span className="cl-filter-count">{opt.count}</span>
+                    </button>
+                  ))}
+                </div>
+
                 {visibleStoreMods.length > 0 && (
                   <div className="marketplace-results-meta">
                     <span className="marketplace-results-count">
@@ -4801,6 +4932,11 @@ export default function App() {
                             {isOfficialViperMod(m) && (
                               <span className="official-badge" title={t("app.marketplace.official.title")}>
                                 {t("app.marketplace.official")}
+                              </span>
+                            )}
+                            {(m.framework || "viper").toLowerCase() === "vise" && (
+                              <span className="vise-framework-badge" title="VISE mod (managed automatically by VIper)">
+                                VISE
                               </span>
                             )}
                           </div>
@@ -5390,6 +5526,95 @@ export default function App() {
                   </div>
                 </div>
 
+                {state.vise && (
+                  <section className="vise-runtime-card" aria-label="VISE Runtime">
+                    <div className="vise-runtime-head">
+                      <div className="vise-runtime-title-row">
+                        <span className="vise-framework-badge">VISE</span>
+                        <strong>VI Script Extender</strong>
+                        <span className={`step-tag ${state.vise.installed ? "done" : "muted"}`}>
+                          {state.vise.version ? `v${state.vise.version}` : "Not installed yet"}
+                        </span>
+                        {state.vise.updateAvailable && state.vise.latestVersion && (
+                          <span className="step-tag warn">v{state.vise.latestVersion} available</span>
+                        )}
+                        <span className="vise-runtime-sub">
+                          {state.vise.externalDetected
+                            ? "External VISE active (built-in disabled)"
+                            : state.vise.willBoot
+                              ? "Active (auto-loads with game)"
+                              : "Standby (boots automatically when a VISE mod is enabled)"}
+                        </span>
+                      </div>
+                      <div className="vise-runtime-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          disabled={Boolean(state.viseBusy)}
+                          onClick={() => send({ type: "vise_update" })}
+                        >
+                          {state.viseBusy
+                            ? "Updating…"
+                            : state.vise.installed
+                              ? state.vise.updateAvailable
+                                ? `Update to v${state.vise.latestVersion}`
+                                : "Check VISE Update"
+                              : "Install VISE"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => send({ type: "vise_open_folder" })}
+                        >
+                          Open VISE Folder
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => setViseExpanded((v) => !v)}
+                        >
+                          {viseExpanded ? "Hide Options" : "Options"}
+                        </button>
+                      </div>
+                    </div>
+                    {viseExpanded && (
+                      <div className="vise-runtime-options">
+                        <label className="vise-opt-row">
+                          <input
+                            type="checkbox"
+                            checked={state.vise.alwaysLoad}
+                            onChange={(e) => send({ type: "vise_set_always_load", enabled: e.target.checked })}
+                          />
+                          <span>
+                            <strong>Always load VISE on game launch</strong>
+                            <small>Even when no user VISE mods are enabled.</small>
+                          </span>
+                        </label>
+                        {state.vise.bundledPlugins.length > 0 && (
+                          <div className="vise-bundled-list">
+                            <span className="vise-bundled-label">Bundled VISE plugins</span>
+                            <div className="vise-bundled-grid">
+                              {state.vise.bundledPlugins.map((bp) => (
+                                <label key={bp.file} className="vise-bundled-chip" title={bp.file === "vise-menu.asi" ? "VISE F4 trainer menu (may overlap VIper's F4 trainer)" : bp.file}>
+                                  <input
+                                    type="checkbox"
+                                    checked={bp.enabled}
+                                    disabled={!bp.present}
+                                    onChange={(e) => send({ type: "vise_toggle_bundled", file: bp.file, enabled: e.target.checked })}
+                                  />
+                                  <span>{bp.file}</span>
+                                  {bp.core && <small>core</small>}
+                                  {bp.file === "vise-menu.asi" && <small>F4</small>}
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {state.installedMods.length === 0 ? (
                   <div className="empty-state">
                     {tx("app.installed.empty", { dll: <code>.dll</code>, folder: <code>mods/</code> })}
@@ -5497,9 +5722,16 @@ export default function App() {
                           <div className="mod-poster-footer">
                             <div className="mod-poster-title-wrap">
                               <h3>{title}</h3>
-                              <span className="mod-poster-author">
-                                {m.file} · {formatSize(m.size)}
-                              </span>
+                              <div className="mod-poster-author-row">
+                                <span className="mod-poster-author">
+                                  {m.file} · {formatSize(m.size)}
+                                </span>
+                                {(m.framework || "viper").toLowerCase() === "vise" && (
+                                  <span className="vise-framework-badge">
+                                    VISE{m.viseKind ? ` · .${m.viseKind}` : ""}
+                                  </span>
+                                )}
+                              </div>
                               {m.native && (
                                 <span className="mod-native-note">{nativeNote()}</span>
                               )}
@@ -5711,12 +5943,40 @@ export default function App() {
                     </span>
                   )}
                 </div>
+                <div className="modal-field full">
+                  <label>Mod Framework *</label>
+                  <div className="source-mode-toggle" role="radiogroup" aria-label="Mod Framework">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={sugFramework === "viper"}
+                      className={`source-mode-btn ${sugFramework === "viper" ? "active" : ""}`}
+                      onClick={() => setSugFramework("viper")}
+                    >
+                      VIper (.dll)
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={sugFramework === "vise"}
+                      className={`source-mode-btn ${sugFramework === "vise" ? "active" : ""}`}
+                      onClick={() => setSugFramework("vise")}
+                    >
+                      VISE (.asi / .luau / .zip)
+                    </button>
+                  </div>
+                  <span className="field-hint">
+                    {sugFramework === "vise"
+                      ? "VISE mods are managed and auto-loaded by VIper's built-in VISE runtime (or mirrored into external VISE such as VODKA)."
+                      : "Standard no_std VIper Rust/C++ mod DLL exporting VIPER_LINK."}
+                  </span>
+                </div>
                 <FilePickerField
-                  label={t("app.upload.field.dll")}
-                  target="suggestion_dll"
-                  accept=".dll"
-                  emptyLabel={t("app.upload.field.dll.empty")}
-                  hint={t("app.upload.field.dll.hint")}
+                  label={sugFramework === "vise" ? "VISE Mod File (.asi, .luau, or .zip) *" : t("app.upload.field.dll")}
+                  target={sugFramework === "vise" ? "suggestion_vise" : "suggestion_dll"}
+                  accept={sugFramework === "vise" ? ".asi,.luau,.zip" : ".dll"}
+                  emptyLabel={sugFramework === "vise" ? "Choose .asi, .luau, or .zip file…" : t("app.upload.field.dll.empty")}
+                  hint={sugFramework === "vise" ? "Single .asi plugin, .luau script, or .zip bundle (plugins/, scripts/, mods/stream/)." : t("app.upload.field.dll.hint")}
                   value={sugDll}
                   isNative={isNative}
                   onChange={setSugDll}

@@ -776,6 +776,8 @@ struct Status {
     launcher_started: bool,
     /// The title was held at its entry point until Play ([`attach`]).
     held: bool,
+    /// VISE runtime state: `"disabled"`, `"builtin"`, `"external"`, or `"failed"`.
+    vise_state: &'static str,
     heartbeat: u64,
 }
 
@@ -813,6 +815,10 @@ impl Status {
         }
         o.push_str(",\"state\":");
         json_str(&mut o, self.state);
+        if !self.vise_state.is_empty() {
+            o.push_str(",\"vise_state\":");
+            json_str(&mut o, self.vise_state);
+        }
         o.push_str(&format!(
             ",\"game_build_ok\":{},\"early_registration\":{},\"hooked_after_imports\":{},\"from_viper\":{},\"launcher_started\":{},\"held\":{}",
             self.game_build_ok, self.early_registration, self.hooked_after_imports, self.from_viper, self.launcher_started, self.held
@@ -1042,9 +1048,11 @@ fn run() -> u32 {
     // The mods first: the runtime maps the game after it has loaded its mods, and every moment
     // between that and the hooks lets the title run further without them.
     let mods = load_mods(&s.mods, &cache, &mut st.mods_refused);
-    if mods.is_empty() {
+    let vise_wanted = vise::boot_marker_present(&s.home) || vise::detect_external_vise();
+    if mods.is_empty() && !vise_wanted {
         log!("no mods in {}: nothing to do", s.mods);
         st.state = "no-mods";
+        st.vise_state = "disabled";
         st.write(&status_dir);
         return 0;
     }
@@ -1137,6 +1145,22 @@ fn run() -> u32 {
         }
     };
     log!("{} checked: every signature matches ({} ms)", b.name, now_ms() - t1);
+
+    // Boot built-in VISE (or detect & yield to an external VISE like VODKA) right as the
+    // verified game image is ready, before the title executes.
+    st.vise_state = vise::maybe_boot_on_start(&s.home);
+    if mods.is_empty() {
+        st.state = "running";
+        st.detail.clear();
+        st.game_build_ok = true;
+        st.game_exe = attach::game_exe(base, &st.runtime_exe);
+        st.from_viper = attach::started_by_viper();
+        st.write(&status_dir);
+        loop {
+            unsafe { Sleep(5000) };
+            st.write(&status_dir);
+        }
+    }
 
     // 4. The code page.
     let site = (base + b.input_dispatch.site.rva as usize) as u64;
@@ -1338,6 +1362,7 @@ fn run() -> u32 {
 }
 
 mod attach;
+mod vise;
 
 /// The entry point: nothing happens before `viper_core_start`.
 #[no_mangle]
