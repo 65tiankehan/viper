@@ -3406,6 +3406,25 @@ button {
   border-radius: 8px;
   font-size: 13px;
 }
+.dev-warning-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #fcd34d;
+  background: rgba(217, 119, 6, 0.12);
+  border-top: 1px solid rgba(245, 158, 11, 0.45);
+  cursor: default;
+}
+.dev-warning-banner.in-modal {
+  margin: 0 0 14px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 8px;
+  font-size: 13px;
+}
 
 /* Key Bindings Tab */
 .keybinds-view {

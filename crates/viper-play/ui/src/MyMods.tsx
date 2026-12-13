@@ -234,6 +234,16 @@ export function MyMods(p: Props) {
                     <span className="mod-poster-author">{t("mymods.card.clickToEdit")}</span>
                   </div>
                 </div>
+                {m.warning && m.warning.trim() && (
+                  <div className="dev-warning-banner" role="status" onClick={(e) => e.stopPropagation()}>
+                    <span>
+                      {tx("app.marketplace.securityNotice", {
+                        label: <strong>{t("app.marketplace.securityNotice.label")}</strong>,
+                        warning: m.warning,
+                      })}
+                    </span>
+                  </div>
+                )}
                 {m.needsGithubSource && (
                   <div className="dev-source-banner" role="alert" onClick={(e) => e.stopPropagation()}>
                     <span>{githubSourceRequiredNotice()}</span>
@@ -384,6 +394,16 @@ export function MyMods(p: Props) {
                 </div>
               </div>
             </div>
+            {editing.warning && editing.warning.trim() && (
+              <div className="dev-warning-banner in-modal" role="status">
+                <span>
+                  {tx("app.marketplace.securityNotice", {
+                    label: <strong>{t("app.marketplace.securityNotice.label")}</strong>,
+                    warning: editing.warning,
+                  })}
+                </span>
+              </div>
+            )}
             {editing.needsGithubSource && (
               <div className="dev-source-banner in-modal" role="alert">
                 <span>{t("mymods.source.requiredNoticeInModal")}</span>

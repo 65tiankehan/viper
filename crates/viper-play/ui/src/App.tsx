@@ -4467,21 +4467,6 @@ export default function App() {
                         })}
                       </div>
                     )}
-                    {m.warning && m.warning.trim() && (
-                      <div
-                        className="needs-game-notice"
-                        style={{
-                          background: "rgba(217, 119, 6, 0.12)",
-                          borderColor: "rgba(245, 158, 11, 0.45)",
-                          color: "#fcd34d",
-                        }}
-                      >
-                        {tx("app.marketplace.securityNotice", {
-                          label: <strong>{t("app.marketplace.securityNotice.label")}</strong>,
-                          warning: m.warning,
-                        })}
-                      </div>
-                    )}
                     {author.socials.length > 0 && (
                       <div className="author-socials">
                         {author.socials.map(([label, url]) => (
