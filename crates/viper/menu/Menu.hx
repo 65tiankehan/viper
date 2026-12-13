@@ -2,9 +2,10 @@
 // view (or the footer's key hints) changes and `root.viper_hide()` when the menu closes; the game
 // draws the movie every frame by itself.
 //
-// Look: the viper-mods.com banner (banner.jpg + banner.alpha.z, a JPEG with an alpha channel), a
-// title bar, the "HOME > PLAYER" path line, translucent rows with a cyan-to-magenta
-// highlight, a description box and key hints at the bottom.
+// Look: the viper-mods.com banner (banner.jpg + banner.alpha.z, packed as DefineBitsLossless2 by
+// banner_lossless.py because the game's Scaleform strips JPEG/PNG decoders), a title bar, the
+// "HOME > PLAYER" path line, translucent rows with a cyan-to-magenta highlight, a description box
+// and key hints at the bottom.
 //
 // Build: ./build.sh (needs Haxe 4); the output is committed as menu.gfx / menu.swf. Preview with
 // sample data: ./build.sh -D viper_preview_main (or _spawn), then open menu.swf in any SWF player.
@@ -35,7 +36,7 @@ class MenuFont extends Font {}
 @:font("Tektur-Bold.ttf", " -~ -ſƒƠ-ơƯ-ưȘ-țˆ-ˇ˘-˝̀-̣́̃̉΄-ώЀ-џҐ-ґẠ-ỹ‐-‧‰‹-›€₴₽№™←-↓")
 class MenuFontBold extends Font {}
 
-/** The banner (build.sh gives it its alpha channel). */
+/** The banner (build.sh rewrites its SWF tag to DefineBitsLossless2 with its alpha channel). */
 @:bitmap("banner.jpg")
 class BannerData extends BitmapData {}
 
@@ -128,6 +129,9 @@ class Texts {
 		t.embedFonts = true;
 		t.selectable = false;
 		t.defaultTextFormat = new TextFormat(isBold ? bold : medium, size, color, null, null, null, null, null, align);
+		// Set height here and never read `t.defaultTextFormat`: in the game's Scaleform,
+		// TextField::defaultTextFormatGet dereferences a null ClassTextFormat pointer.
+		t.height = size * 1.6;
 		parent.addChild(t);
 		return t;
 	}
@@ -137,7 +141,6 @@ class Texts {
 		t.x = x;
 		t.y = y;
 		t.width = w;
-		t.height = (t.defaultTextFormat.size : Float) * 1.6;
 		t.text = s;
 		t.textColor = color;
 		t.visible = true;
