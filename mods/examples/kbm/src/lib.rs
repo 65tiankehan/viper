@@ -110,4 +110,33 @@ fn register(m: &mut Mod) {
     } else {
         viper::log!("kbm prompts    disabled");
     }
+
+    // Live in-place config reload (key bindings, layout, trace, enabled) without touching hooks.
+    m.on_config_reload(|cfg| {
+        let get = |k: &str| cfg.get(&alloc::format!("mod.{k}"));
+        let env_kbm = viper::host::env_var("VIPER_KBM");
+        let env_layout = viper::host::env_var("VIPER_KBM_LAYOUT");
+        let env_trace = viper::host::env_var("VIPER_KBM_TRACE");
+        let disabled = env_kbm.as_deref().is_some_and(is_disabled_str)
+            || get("enabled").is_some_and(is_disabled_str);
+        kbm::set_runtime_enabled(!disabled);
+        let layout = env_layout
+            .as_deref()
+            .or_else(|| get("layout"))
+            .map(kbm::Layout::parse)
+            .unwrap_or_default();
+        let mut b = kbm::KeyBindings::for_layout(layout);
+        b.apply_settings(get);
+        kbm::set_active_bindings(b);
+        let tr = env_trace.as_deref().is_some_and(is_enabled_str)
+            || get("trace").is_some_and(is_enabled_str);
+        kbm::set_trace(tr);
+        viper::log!("kbm            reloaded config in place (enabled={})", !disabled);
+    });
+
+    // Cleanly disable K&M input injection if hot-unloaded mid-session.
+    m.on_unload(|_| {
+        kbm::set_runtime_enabled(false);
+        Ok(())
+    });
 }

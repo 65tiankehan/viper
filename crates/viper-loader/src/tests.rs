@@ -527,3 +527,29 @@ fn code_page_holds_only_code() {
     let code_end = (0..CODE_SIZE).rev().find(|&i| out[i] != 0xCC).unwrap() + 1;
     assert!(code_end < 0x400, "code only at the start: {code_end:#x}");
 }
+
+#[test]
+fn root_key_detector_triggers_on_f10_ctrl_r_and_meta_r() {
+    let mut d = RootKeyDetector::new();
+    let down = |keys: &'static [u8]| move |vk: u8| keys.contains(&vk);
+
+    // Nothing pressed.
+    assert_eq!(d.poll(1000, down(&[])), None);
+    // Plain R does not fire.
+    assert_eq!(d.poll(1020, down(&[0x52])), None);
+    // F10 fires on rising edge only.
+    assert_eq!(d.poll(1100, down(&[0x79])), Some(RootKey::F10));
+    assert_eq!(d.poll(1120, down(&[0x79])), None);
+    // Shift+F10 does not fire.
+    assert_eq!(d.poll(1500, down(&[0x10, 0x79])), None);
+    // Release, then Ctrl+R fires after cooldown.
+    assert_eq!(d.poll(1550, down(&[])), None);
+    assert_eq!(d.poll(1600, down(&[0xA2, 0x52])), Some(RootKey::CtrlR));
+    assert_eq!(d.poll(1620, down(&[0xA2, 0x52])), None);
+    // Cooldown suppresses rapid re-trigger.
+    assert_eq!(d.poll(1650, down(&[])), None);
+    assert_eq!(d.poll(1700, down(&[0x79])), None);
+    // After cooldown, Meta/Cmd+R fires.
+    assert_eq!(d.poll(1900, down(&[])), None);
+    assert_eq!(d.poll(2000, down(&[0x5B, 0x52])), Some(RootKey::MetaR));
+}

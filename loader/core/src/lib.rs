@@ -37,10 +37,12 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use viper_layout::{
-    game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOME_DIR_EXPORT, HOME_DIR_LEN, NOTICE_EXPORT, NOTICE_LEN, HOOK_EXPORT, LINK_EXPORT,
+    game, GameTable, Image, CONFIG_SIZE, EARLY_EXPORT, GAME_TABLE_EXPORT, HOME_DIR_EXPORT,
+    HOME_DIR_LEN, HOOK_EXPORT, LINK_EXPORT, NOTICE_EXPORT, NOTICE_LEN, RELOAD_CONFIG_EXPORT,
+    UNLOAD_EXPORT,
 };
 use viper_loader as vl;
-use viper_rt::hot::{self as hot, LinkValues};
+use viper_rt::hot::{self as rthot, LinkValues};
 
 type H = *mut c_void;
 
@@ -554,19 +556,22 @@ fn function_unwind(img: &Mapped, rva: u32) -> Option<&[u8]> {
 /// mod that exports `VIPER_GAME_TABLE` gets its address.
 static TABLE: GameTable = GameTable::for_supported();
 
-struct Loaded {
-    file: String,
-    base: usize,
-    link: usize,
-    entry: usize,
-    early: Option<usize>,
-    table_slot: Option<usize>,
+pub struct Loaded {
+    pub file: String,
+    pub base: usize,
+    pub link: usize,
+    pub entry: usize,
+    pub unload: Option<usize>,
+    pub reload_config: Option<usize>,
+    pub early: Option<usize>,
+    pub table_slot: Option<usize>,
     /// `VIPER_HOME_DIR`, when the mod has it (SDK 0.3 and later): the VIper folder, where the mod
     /// keeps `viper.toml`, its settings, storage and log. Older mods use the game folder.
-    home_slot: Option<usize>,
+    pub home_slot: Option<usize>,
     /// `VIPER_NOTICE` (`[u16; NOTICE_LEN]`), the built-in host mod's: the startup notice it shows.
-    notice_slot: Option<usize>,
-    config: Vec<u8>,
+    pub notice_slot: Option<usize>,
+    pub dll_hash: u64,
+    pub config: Vec<u8>,
 }
 
 /// Loads every mod in `dir` (file-name order, case-insensitive) from a copy in `cache`, and
@@ -595,12 +600,12 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
             log!("mod {name}: left out, the hot-reload folder has it");
             continue;
         }
-        if out.len() >= vl::MAX_EARLY {
-            log!("more than {} mods: {name} and later ones are left out", vl::MAX_EARLY);
+        if out.len() >= vl::MAX_MODS {
+            log!("more than {} mods: {name} and later ones are left out", vl::MAX_MODS);
             break;
         }
         let path = format!("{dir}\\{name}");
-        let Some(bytes) = read_file(&path, hot::MAX_DLL) else {
+        let Some(bytes) = read_file(&path, rthot::MAX_DLL) else {
             log!("mod {name}: cannot read it (error {})", last_error());
             continue;
         };
@@ -635,7 +640,8 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
         }
         // The copy is named by its content, so an unchanged mod is not written (and scanned)
         // again at every start, and two games never fight over one copy.
-        let copy = format!("{cache}\\{:016x}_{name}", hot::fnv1a(&bytes));
+        let dll_hash = rthot::fnv1a(&bytes);
+        let copy = format!("{cache}\\{:016x}_{name}", dll_hash);
         if file_size(&copy) != Some(bytes.len() as u64) {
             let tmp = format!("{copy}.{}.tmp", unsafe { GetCurrentProcessId() });
             let (t, c) = (wide(&tmp), wide(&copy));
@@ -657,16 +663,18 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
             continue;
         }
         // SAFETY: an image the system loader just mapped.
-        let (link, entry, early, table_slot, home_slot) = unsafe {
+        let (link, entry, unload, reload_config, early, table_slot, home_slot) = unsafe {
             (
-                hot::find_export(base, LINK_EXPORT),
-                hot::find_export(base, HOOK_EXPORT),
-                hot::find_export(base, EARLY_EXPORT),
-                hot::find_export(base, GAME_TABLE_EXPORT),
-                hot::find_export(base, HOME_DIR_EXPORT),
+                rthot::find_export(base, LINK_EXPORT),
+                rthot::find_export(base, HOOK_EXPORT),
+                rthot::find_export(base, UNLOAD_EXPORT),
+                rthot::find_export(base, RELOAD_CONFIG_EXPORT),
+                rthot::find_export(base, EARLY_EXPORT),
+                rthot::find_export(base, GAME_TABLE_EXPORT),
+                rthot::find_export(base, HOME_DIR_EXPORT),
             )
         };
-        let notice_slot = unsafe { hot::find_export(base, NOTICE_EXPORT) };
+        let notice_slot = unsafe { rthot::find_export(base, NOTICE_EXPORT) };
         let (Some(link), Some(entry)) = (link, entry) else {
             log!("mod {name}: not a VIper mod (no {LINK_EXPORT} and {HOOK_EXPORT} exports); left mapped, never called");
             refused.push((name.clone(), "not a VIper mod".into()));
@@ -687,10 +695,13 @@ fn load_mods(dir: &str, cache: &str, refused: &mut Vec<(String, String)>) -> Vec
             base,
             link,
             entry,
+            unload,
+            reload_config,
             early,
             table_slot,
             home_slot,
             notice_slot,
+            dll_hash,
             config,
         });
     }
@@ -1040,13 +1051,12 @@ fn run() -> u32 {
     st.write(&status_dir);
 
     // The mods first: the runtime maps the game after it has loaded its mods, and every moment
-    // between that and the hooks lets the title run further without them.
+    // between that and the hooks lets the title run further without them. Even with 0 mods on
+    // disk, viper_core still hooks the game so the player can press F10 / Ctrl+R and install mods
+    // live in-game.
     let mods = load_mods(&s.mods, &cache, &mut st.mods_refused);
     if mods.is_empty() {
-        log!("no mods in {}: nothing to do", s.mods);
-        st.state = "no-mods";
-        st.write(&status_dir);
-        return 0;
+        log!("0 mods in {} at boot; hooking anyway for in-game overlay & live install", s.mods);
     }
 
     // 1. The game, and 2. whether it is complete and the supported build. A header that never
@@ -1155,7 +1165,6 @@ fn run() -> u32 {
     let input_bytes = img.read(b.input_dispatch.site.rva, relocated).unwrap_or(&[]).to_vec();
     let early_target = img.read(b.early_dispatch.site.rva, 5).and_then(|e| vl::branch_target(esite, e));
     let early_calls: Vec<u64> = mods.iter().filter_map(|m| m.early.map(|e| e as u64)).collect();
-    let entries: Vec<u64> = mods.iter().map(|m| m.entry as u64).collect();
     let unwind = function_unwind(&img, b.input_dispatch.site.rva);
     let mut code = alloc::vec![0u8; vl::PAGE_SIZE];
     let layout = match vl::build_page(
@@ -1163,7 +1172,7 @@ fn run() -> u32 {
             page: page as u64,
             input_site: site,
             input_bytes: &input_bytes,
-            first_entry: entries[0],
+            first_entry: hot::viper_core_input_hook as *const () as usize as u64,
             input_unwind: unwind,
             early_target,
             early_calls: &early_calls,
@@ -1177,25 +1186,28 @@ fn run() -> u32 {
         }
     };
 
-    // Link blocks: each mod continues into the next, the last into the trampoline.
+    // Link blocks: every mod returns to `hot::core_mod_resume` so viper_core can hot-add,
+    // hot-unload, hot-replace, and config-reload any mod dynamically at runtime.
     let imports = vl::link_imports(base as u64, &game::IMPORT_SLOTS);
-    let count = mods.len() as u16;
+    let count = (mods.len() as u16).max(2);
     let mut linked = 0;
-    for (k, m) in mods.iter().enumerate() {
+    let mut boot_ok: Vec<Loaded> = Vec::with_capacity(mods.len());
+    for (k, m) in mods.into_iter().enumerate() {
         let v = LinkValues {
             game_base: base as u64,
             game_timestamp: game::TIMESTAMP,
             slot: (k as u16, count),
             imports,
-            hook_resume: vl::hook_resume(&entries, k, layout.trampoline),
+            hook_resume: hot::core_mod_resume as *const () as usize as u64,
             config: &m.config,
         };
         // SAFETY: the mod's exported link block, in its writable data.
-        match unsafe { hot::fill_link(m.link as *mut u8, &v) } {
+        match unsafe { rthot::fill_link(m.link as *mut u8, &v) } {
             Ok(()) => linked += 1,
             Err(e) => {
-                log!("mod {}: {e}; VIper does not run (the chain would be broken)", m.file);
-                return 0;
+                log!("mod {}: {e}; skipping it", m.file);
+                st.mods_refused.push((m.file.clone(), e.into()));
+                continue;
             }
         }
         if let Some(slot) = m.table_slot {
@@ -1212,7 +1224,18 @@ fn run() -> u32 {
             }
             None => st.legacy_paths.push(m.file.clone()),
         }
+        boot_ok.push(m);
     }
+    let notice = attach::notice(&s.home, &boot_ok.iter().map(|m| m.file.clone()).collect::<Vec<_>>());
+    for m in &boot_ok {
+        if let Some(slot) = m.notice_slot {
+            let w: Vec<u16> = notice.encode_utf16().take(NOTICE_LEN - 1).chain([0]).collect();
+            // SAFETY: the host mod's exported `[u16; NOTICE_LEN]`; it reads it once in the game.
+            unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), slot as *mut u16, w.len()) };
+        }
+    }
+    st.mods_loaded = boot_ok.iter().map(|m| m.file.clone()).collect();
+    hot::init_host(base, imports, layout.trampoline, &s.home, boot_ok);
     unsafe {
         core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, vl::PAGE_SIZE);
         // Code read + execute, its unwind data and function table read-only on the next page:
@@ -1245,16 +1268,15 @@ fn run() -> u32 {
     }
     let bound = vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE);
     log!(
-        "{linked} mod(s) linked and hooked: code page at {page:#x} ({} MB {} the game), input hook -> {}, early registration {} ({} mod(s)), imports {} bound yet",
+        "{linked} mod(s) linked and hooked: code page at {page:#x} ({} MB {} the game), dynamic dispatcher active, early registration {} ({} mod(s)), imports {} bound yet",
         (page as i64 - base as i64).unsigned_abs() >> 20,
         if page < base { "below" } else { "above" },
-        mods[0].file,
         if layout.early_stub.is_some() && patches.1.is_some() { "on" } else { "off" },
         early_calls.len(),
         if bound { "already" } else { "not" }
     );
-    for m in &mods {
-        log!("  {} at {:#x}", m.file, m.base);
+    for m in &hot::live_mods_snapshot() {
+        log!("  {} at {:#x} (unload={}, reload_cfg={})", m.file, m.base, m.unload.is_some(), m.reload_config.is_some());
     }
     if !st.legacy_paths.is_empty() {
         log!(
@@ -1265,32 +1287,19 @@ fn run() -> u32 {
     st.state = "running";
     st.detail.clear();
     st.game_build_ok = true;
-    st.mods_loaded = mods.iter().map(|m| m.file.clone()).collect();
     st.early_registration = layout.early_stub.is_some() && patches.1.is_some();
     st.hooked_after_imports = bound;
-    // A game the player started without viper.exe: the launcher beside it, the title held until
-    // Play where that is proven safe (see `attach`).
-    let notice = attach::notice(&s.home, &st.mods_loaded);
-    for m in &mods {
-        if let Some(slot) = m.notice_slot {
-            let w: Vec<u16> = notice.encode_utf16().take(NOTICE_LEN - 1).chain([0]).collect();
-            // SAFETY: the host mod's exported `[u16; NOTICE_LEN]`; it reads it once in the game.
-            unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), slot as *mut u16, w.len()) };
-        }
-    }
     st.game_exe = attach::game_exe(base, &st.runtime_exe);
     if !st.game_exe.is_empty() {
         log!("the game: {}", st.game_exe);
     }
     st.from_viper = attach::started_by_viper();
-    if !st.from_viper {
-        st.held = !bound && attach::hold_wanted(&st.runtime_exe, &st.via) && attach::arm_hold(base, &s.home);
-        st.launcher_started = attach::start_launcher(&s.home);
-        if st.held && !st.launcher_started {
-            attach::release();
-            st.held = false;
-        }
-    }
+    // Start named-pipe IPC server first so the overlay process connects immediately.
+    ipc::start(&s.home, &s.mods, &cache, &status_dir);
+    // Launch viper.exe silently in in-game overlay mode (no desktop window, no entry hold;
+    // shows the top-right badge and opens on F10 / Ctrl+R).
+    st.held = false;
+    st.launcher_started = attach::start_overlay(&s.home, hot::active_user_mod_count());
     st.write(&status_dir);
 
     // 6. Watch the sites for a while: a runtime that writes over them gets them written again.
@@ -1301,6 +1310,7 @@ fn run() -> u32 {
         unsafe { Sleep(20) };
         if now_ms() >= next_beat {
             next_beat = now_ms() + 5000;
+            st.mods_loaded = hot::live_mods_snapshot().into_iter().map(|m| m.file).collect();
             st.write(&status_dir);
         }
         if !bound_logged && vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE) {
@@ -1333,11 +1343,14 @@ fn run() -> u32 {
     log!("hook sites unchanged for {} s; heartbeat every 5 s from now on", WATCH_MS / 1000);
     loop {
         unsafe { Sleep(5000) };
+        st.mods_loaded = hot::live_mods_snapshot().into_iter().map(|m| m.file).collect();
         st.write(&status_dir);
     }
 }
 
 mod attach;
+mod hot;
+mod ipc;
 
 /// The entry point: nothing happens before `viper_core_start`.
 #[no_mangle]

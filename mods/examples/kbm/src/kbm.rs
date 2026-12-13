@@ -1861,7 +1861,9 @@ struct SyncBindings(UnsafeCell<KeyBindings>);
 unsafe impl Sync for SyncBindings {}
 
 static ACTIVE_BINDINGS: SyncBindings = SyncBindings(UnsafeCell::new(KeyBindings::for_layout(Layout::Default)));
+static BINDINGS_LOCK: AtomicBool = AtomicBool::new(false);
 static BINDINGS_READY: AtomicBool = AtomicBool::new(false);
+static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
 static LAYOUT: AtomicU8 = AtomicU8::new(1);
 static TRACE: AtomicBool = AtomicBool::new(false);
 static KBM_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -1870,19 +1872,38 @@ static CURRENT_PROMPTS: AtomicU8 = AtomicU8::new(0);
 
 #[allow(dead_code)]
 pub(crate) fn set_active_bindings(bindings: KeyBindings) {
-    // SAFETY: written once during single-threaded mod initialization before hooks are patched.
+    while BINDINGS_LOCK.swap(true, Ordering::Acquire) {
+        core::hint::spin_loop();
+    }
+    // SAFETY: guarded by `BINDINGS_LOCK`.
     unsafe {
         *ACTIVE_BINDINGS.0.get() = bindings;
     }
     LAYOUT.store(bindings.layout.encode(), Ordering::Relaxed);
     BINDINGS_READY.store(true, Ordering::Release);
+    BINDINGS_LOCK.store(false, Ordering::Release);
+}
+
+#[allow(dead_code)]
+pub(crate) fn set_runtime_enabled(on: bool) {
+    RUNTIME_ENABLED.store(on, Ordering::Release);
+}
+
+#[allow(dead_code)]
+pub(crate) fn set_trace(on: bool) {
+    TRACE.store(on, Ordering::Release);
 }
 
 #[allow(dead_code)]
 pub(crate) fn active_bindings() -> KeyBindings {
     if BINDINGS_READY.load(Ordering::Acquire) {
-        // SAFETY: `ACTIVE_BINDINGS` is immutable once `BINDINGS_READY` is true.
-        unsafe { *ACTIVE_BINDINGS.0.get() }
+        while BINDINGS_LOCK.swap(true, Ordering::Acquire) {
+            core::hint::spin_loop();
+        }
+        // SAFETY: guarded by `BINDINGS_LOCK`.
+        let b = unsafe { *ACTIVE_BINDINGS.0.get() };
+        BINDINGS_LOCK.store(false, Ordering::Release);
+        b
     } else {
         KeyBindings::for_layout(Layout::decode(LAYOUT.load(Ordering::Relaxed)))
     }
@@ -2517,6 +2538,14 @@ pub(crate) mod runtime {
             .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
             .is_err_and(|owner| owner != id)
         {
+            return;
+        }
+
+        if !RUNTIME_ENABLED.load(Ordering::Acquire) || host::any_overlay_open() {
+            PREV_MASK.store(0, Ordering::Relaxed);
+            CUR_MASK.store(0, Ordering::Release);
+            TICK_PAD_BUTTONS.store(0, Ordering::Release);
+            TICK_FLAGS.store(0, Ordering::Relaxed);
             return;
         }
 

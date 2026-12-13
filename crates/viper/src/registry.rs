@@ -31,6 +31,7 @@ pub struct ModInfo {
 }
 
 pub(crate) type StartFn = Box<dyn FnMut(&Game<'_>) -> Result<()>>;
+pub(crate) type ConfigReloadFn = Box<dyn FnMut(&Config)>;
 
 /// The registration handle `viper::register!` passes to the mod.
 pub struct Mod {
@@ -39,6 +40,8 @@ pub struct Mod {
     pub(crate) on_start: Vec<StartFn>,
     /// Run when this copy of the mod is stopped for a rebuilt one (hot reload).
     pub(crate) on_unload: Vec<StartFn>,
+    /// Run when the mod's config/keybinds are reloaded in place without remapping the DLL.
+    pub(crate) on_config_reload: Vec<ConfigReloadFn>,
     pub(crate) actions: Vec<Action>,
     /// The mod's menus: the index of each one's open/close action, and its handler.
     pub(crate) menus: Vec<(usize, Box<dyn MenuHandler>)>,
@@ -57,6 +60,7 @@ impl Mod {
             info: ModInfo::default(),
             on_start: Vec::new(),
             on_unload: Vec::new(),
+            on_config_reload: Vec::new(),
             actions: Vec::new(),
             menus: Vec::new(),
             config,
@@ -216,6 +220,23 @@ impl Mod {
     {
         self.on_unload.push(Box::new(f));
         self
+    }
+
+    /// Runs `f` when the player edits this mod's config or key bindings from the in-game VIper
+    /// overlay and clicks Apply Changes (`viper_reload_config`). `cfg` is the freshly merged
+    /// `[mod]` / `[keys]` / `[viper]` config. Using this avoids a full DLL remap when only
+    /// settings changed.
+    pub fn on_config_reload<F>(&mut self, f: F) -> &mut Self
+    where
+        F: FnMut(&Config) + 'static,
+    {
+        self.on_config_reload.push(Box::new(f));
+        self
+    }
+
+    /// Replaces the stored config (used by `viper_reload_config` before recomputing hotkeys).
+    pub(crate) fn set_config(&mut self, config: Config) {
+        self.config = config;
     }
 
     /// A free-form setting from the config's `[mod]` section.

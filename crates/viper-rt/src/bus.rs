@@ -385,6 +385,70 @@ pub fn cheats_denied(now_ms: u64) -> bool {
     unpack_cheats_policy(packed, now_ms) == Some(CHEATS_DENIED)
 }
 
+/// Where the lock-free overlay coordination word sits in the bus block (`base + SIZE - 16`):
+/// low 8 bits = owner ([`OVERLAY_NONE`], [`OVERLAY_LAUNCHER`], [`OVERLAY_MP_UI`]), high 48 bits =
+/// monotonic timestamp (`now_ms`). Zero or older than [`OVERLAY_STALE_MS`] = no overlay open.
+/// Mods built before it never touch this slot, so bus [`VERSION`] stays 1.
+pub const OVERLAY_STATE_OFFSET: usize = SIZE - 16;
+pub const OVERLAY_NONE: u8 = 0;
+pub const OVERLAY_LAUNCHER: u8 = 1;
+pub const OVERLAY_MP_UI: u8 = 2;
+pub const OVERLAY_STALE_MS: u64 = 1500;
+
+/// Packs `(owner, now_ms)` into the lock-free overlay state word.
+#[inline]
+pub const fn pack_overlay_state(owner: u8, now_ms: u64) -> u64 {
+    if owner == OVERLAY_NONE {
+        0
+    } else {
+        ((now_ms & 0x0000_FFFF_FFFF_FFFF) << 16) | (owner as u64)
+    }
+}
+
+/// Decodes the active overlay owner if the state word is fresh at `now_ms`.
+#[inline]
+pub const fn unpack_overlay_state(packed: u64, now_ms: u64) -> u8 {
+    let owner = (packed & 0xFF) as u8;
+    if owner == OVERLAY_NONE {
+        return OVERLAY_NONE;
+    }
+    let ts = packed >> 16;
+    let age = (now_ms & 0x0000_FFFF_FFFF_FFFF).wrapping_sub(ts);
+    if age <= OVERLAY_STALE_MS {
+        owner
+    } else {
+        OVERLAY_NONE
+    }
+}
+
+/// Publishes which in-game overlay currently owns focus/input (lock-free). Pass [`OVERLAY_NONE`]
+/// to release. Refresh at least once per second while open so a crashed overlay never locks input.
+pub fn publish_overlay_state(owner: u8, now_ms: u64) {
+    if let Some(b) = cached_block() {
+        let packed = pack_overlay_state(owner, now_ms);
+        // SAFETY: `OVERLAY_STATE_OFFSET` is an aligned `u64` inside the committed bus block.
+        unsafe {
+            let slot = AtomicU64::from_ptr((b as usize + OVERLAY_STATE_OFFSET) as *mut u64);
+            slot.store(packed, Ordering::Release);
+        }
+    }
+}
+
+/// Returns the active in-game overlay owner ([`OVERLAY_NONE`] when closed or stale).
+pub fn overlay_owner(now_ms: u64) -> u8 {
+    let Some(b) = cached_block() else { return OVERLAY_NONE };
+    // SAFETY: `OVERLAY_STATE_OFFSET` is an aligned `u64` inside the committed bus block.
+    let packed = unsafe {
+        AtomicU64::from_ptr((b as usize + OVERLAY_STATE_OFFSET) as *mut u64).load(Ordering::Acquire)
+    };
+    unpack_overlay_state(packed, now_ms)
+}
+
+/// Returns `true` if any in-game overlay (VIper launcher or mp-ui) is currently open.
+pub fn any_overlay_open(now_ms: u64) -> bool {
+    overlay_owner(now_ms) != OVERLAY_NONE
+}
+
 /// Publishes whether the local player is currently inside a vehicle into the tail of the shared
 /// bus block (`base + SIZE - 8`) so the host input layer can switch W/S cleanly between walking
 /// and driving without fighting Xbox controls.
@@ -866,7 +930,8 @@ pub struct ChordTable {
 const _: () = {
     assert!(core::mem::size_of::<ChordRow>() == 64);
     assert!(PROMPT_TABLE_OFFSET + core::mem::size_of::<PromptTable>() <= CHORD_TABLE_OFFSET);
-    assert!(CHORD_TABLE_OFFSET + core::mem::size_of::<ChordTable>() <= SIZE - 8);
+    assert!(CHORD_TABLE_OFFSET + core::mem::size_of::<ChordTable>() <= OVERLAY_STATE_OFFSET);
+    assert!(OVERLAY_STATE_OFFSET + 8 <= SIZE - 8);
     assert!(CHORD_TABLE_OFFSET.is_multiple_of(64));
 };
 
@@ -1443,6 +1508,18 @@ mod tests {
         assert_eq!(unpack_cheats_policy(pack_cheats_policy(9, 7), 8), None, "an unknown policy is none");
         // The word sits where the reserved one was: the header keeps its size.
         assert_eq!(core::mem::size_of::<Header>(), 64);
+    }
+
+    #[test]
+    fn overlay_state_packing() {
+        assert_eq!(unpack_overlay_state(0, 1000), OVERLAY_NONE);
+        assert_eq!(pack_overlay_state(OVERLAY_NONE, 5000), 0);
+        let p = pack_overlay_state(OVERLAY_LAUNCHER, 5000);
+        assert_eq!(unpack_overlay_state(p, 5000), OVERLAY_LAUNCHER);
+        assert_eq!(unpack_overlay_state(p, 5000 + OVERLAY_STALE_MS), OVERLAY_LAUNCHER);
+        assert_eq!(unpack_overlay_state(p, 5000 + OVERLAY_STALE_MS + 1), OVERLAY_NONE);
+        let p2 = pack_overlay_state(OVERLAY_MP_UI, 8000);
+        assert_eq!(unpack_overlay_state(p2, 8500), OVERLAY_MP_UI);
     }
 
     fn claim<'a>(owner: u16, button: u8, priority: u8, label: &'a str, key: &'a str, until_ms: u64) -> PromptClaim<'a> {

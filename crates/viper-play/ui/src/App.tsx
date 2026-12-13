@@ -286,6 +286,28 @@ export interface PlayerDropItem {
   downloadedAt?: string | null;
 }
 
+export interface LiveModInfo {
+  file: string;
+  generation: number;
+  hasUnload: boolean;
+  hasReloadConfig: boolean;
+  hasEarlyInit: boolean;
+  legacyPaths: boolean;
+  needsRestart: boolean;
+}
+
+export interface ApplyResult {
+  ok: boolean;
+  loaded: string[];
+  reloaded: string[];
+  configReloaded: string[];
+  unloaded: string[];
+  failed: { file: string; error: string }[];
+  needsRestart: { file: string; reason: string }[];
+  modsCount: number;
+  mods: LiveModInfo[];
+}
+
 export interface LauncherState {
   version: string;
   steps: StepItem[];
@@ -363,6 +385,14 @@ export interface LauncherState {
   playerDrops?: PlayerDropItem[];
   playerDropBusyId?: string | null;
   toast: string | null;
+  /** Running as the in-game transparent overlay (`viper.exe --overlay`). */
+  overlayMode?: boolean;
+  overlayOpen?: boolean;
+  overlayConnected?: boolean;
+  pendingChanges?: string[];
+  applyingChanges?: boolean;
+  applyResult?: ApplyResult | null;
+  liveMods?: LiveModInfo[];
 }
 
 declare global {
@@ -1802,6 +1832,36 @@ export default function App() {
     };
   }, []);
 
+  // Transparent viewport background + F10 / Ctrl+R / Cmd+R / Escape close shortcut in in-game overlay mode.
+  const overlayInitializedTabRef = useRef(false);
+  useEffect(() => {
+    const isOv = Boolean(state.overlayMode);
+    document.documentElement.classList.toggle("viper-overlay-mode", isOv);
+    if (isOv && !overlayInitializedTabRef.current) {
+      overlayInitializedTabRef.current = true;
+      setTab("installed");
+    }
+    if (!isOv) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const keyLower = e.key.toLowerCase();
+      if (e.key === "F10" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyLower === "r")) {
+        e.preventDefault();
+        e.stopPropagation();
+        send({ type: "close_overlay" });
+        return;
+      }
+      if (e.key === "Escape") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (addModal || accountOpen || runtimeModalOpen || confirmRemove) return;
+        e.preventDefault();
+        send({ type: "close_overlay" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [state.overlayMode, addModal, accountOpen, runtimeModalOpen, confirmRemove]);
+
   // Currently open mod settings page on the Mod Settings tab (null = show poster grid).
   const activeMod = useMemo(() => {
     if (!selectedMod) return null;
@@ -2860,8 +2920,35 @@ export default function App() {
     visibleStoreMods.some((m) => isModUpdateAvailable(m)) ||
     state.installedMods.some((m) => Boolean(m.replacedBy));
 
+  const isOverlay = Boolean(state.overlayMode);
+  const pendingChanges = state.pendingChanges ?? [];
+  const applyingChanges = Boolean(state.applyingChanges);
+  const applyResult = state.applyResult ?? null;
+  const liveUserModsCount = (state.liveMods ?? []).filter(
+    (m) => m.file.toLowerCase() !== "viper_hotload.dll",
+  ).length;
+
+  const handleApplyChanges = () => {
+    if (applyingChanges) return;
+    send({ type: "apply_changes" });
+  };
+
+  const handleCloseOverlay = () => {
+    send({ type: "close_overlay" });
+  };
+
   return (
-    <div className="app">
+    <div
+      className={`app ${isOverlay ? "is-overlay" : ""}`}
+      onMouseDown={
+        isOverlay
+          ? (e) => {
+              if (e.target === e.currentTarget) handleCloseOverlay();
+            }
+          : undefined
+      }
+    >
+      <div className={isOverlay ? "overlay-shell" : "desktop-shell"}>
       <div className="bg-glow bg-glow-1" />
       <div className="bg-glow bg-glow-2" />
       {/* At the root: inside <main> (z-index 1) the drawer (z-index 2) covered it. */}
@@ -3325,6 +3412,119 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="content">
+        {isOverlay && (
+          <div className="overlay-topbar">
+            <div className="overlay-topbar-left">
+              <span className={`overlay-status-dot ${state.overlayConnected ? "ok" : "wait"}`} />
+              <span className="overlay-status-title">VIper In-Game</span>
+              <span className="overlay-status-meta">
+                {state.overlayConnected
+                  ? `${liveUserModsCount} live mod${liveUserModsCount === 1 ? "" : "s"}`
+                  : "Connecting to game…"}
+              </span>
+              <span className="overlay-shortcut-pill">F10 / Ctrl+R · Esc</span>
+            </div>
+            <div className="overlay-topbar-right">
+              <button
+                type="button"
+                className="overlay-resume-btn"
+                onClick={handleCloseOverlay}
+                title="Close VIper overlay and return to the game (F10, Ctrl+R, or Esc)"
+              >
+                Resume Game
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isOverlay && (
+          <section
+            className={`hotreload-bar ${pendingChanges.length > 0 ? "has-pending" : ""}`}
+            aria-label="Hot reload changes"
+          >
+            <div className="hotreload-bar-row">
+              <div className="hotreload-bar-copy">
+                <strong>
+                  {pendingChanges.length > 0
+                    ? `${pendingChanges.length} pending change${pendingChanges.length === 1 ? "" : "s"} ready to hot reload`
+                    : "Hot Reload Ready"}
+                </strong>
+                <span>
+                  {pendingChanges.length > 0
+                    ? pendingChanges.slice(-3).join(" · ")
+                    : "Install, toggle, update, or reconfigure mods, then apply live without restarting."}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`hotreload-apply-btn ${pendingChanges.length > 0 ? "primary" : ""}`}
+                disabled={applyingChanges || !state.overlayConnected}
+                onClick={handleApplyChanges}
+              >
+                {applyingChanges ? (
+                  <>
+                    <span className="btn-spinner" aria-hidden="true" />
+                    Applying…
+                  </>
+                ) : pendingChanges.length > 0 ? (
+                  `Apply Changes (${pendingChanges.length})`
+                ) : (
+                  "Apply Changes"
+                )}
+              </button>
+            </div>
+            <div className="hotreload-warning" role="note">
+              <span className="hotreload-warning-icon" aria-hidden="true">⚠</span>
+              <span>
+                The game might crash if some mods don&apos;t support hot reloading.
+              </span>
+            </div>
+            {applyResult && (
+              <div className={`hotreload-report ${applyResult.ok ? "ok" : "err"}`}>
+                <div className="hotreload-report-summary">
+                  {applyResult.loaded.length > 0 && (
+                    <span className="hr-chip ok">+{applyResult.loaded.length} loaded</span>
+                  )}
+                  {applyResult.reloaded.length > 0 && (
+                    <span className="hr-chip ok">↻ {applyResult.reloaded.length} reloaded</span>
+                  )}
+                  {applyResult.configReloaded.length > 0 && (
+                    <span className="hr-chip ok">⚙ {applyResult.configReloaded.length} config updated</span>
+                  )}
+                  {applyResult.unloaded.length > 0 && (
+                    <span className="hr-chip">−{applyResult.unloaded.length} unloaded</span>
+                  )}
+                  {applyResult.failed.length > 0 && (
+                    <span className="hr-chip err">✕ {applyResult.failed.length} failed</span>
+                  )}
+                </div>
+                {applyResult.needsRestart.length > 0 && (
+                  <div className="hotreload-notes">
+                    {applyResult.needsRestart.map((n, idx) => (
+                      <div key={idx} className="hotreload-note warn">
+                        <strong>{n.file}:</strong> {n.reason}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {applyResult.failed.length > 0 && (
+                  <div className="hotreload-notes">
+                    {applyResult.failed.map((f, idx) => (
+                      <div key={idx} className="hotreload-note err">
+                        <strong>{f.file}:</strong> {f.error}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Seam for external framework warnings (e.g. external VISE detected) */}
+        <div className="overlay-banner-slot" />
+
         {(state.playerDrops?.length ?? 0) > 0 && (
           <section className="player-drops-banner" aria-label="Private builds sent to you">
             <div className="player-drops-head">
@@ -5846,6 +6046,7 @@ export default function App() {
           </div>
         )}
       </main>
+      </div>
     </div>
   );
 }

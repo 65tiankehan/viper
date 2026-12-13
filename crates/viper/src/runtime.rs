@@ -141,6 +141,8 @@ struct Runtime {
     on_start: Vec<crate::registry::StartFn>,
     /// The mod's unload hooks (hot reload, see [`unload`]).
     on_unload: Vec<crate::registry::StartFn>,
+    /// The mod's in-place config reload hooks (`viper_reload_config`).
+    on_config_reload: Vec<crate::registry::ConfigReloadFn>,
     menus: Vec<MenuRuntime>,
     images: ImageRuntime,
     /// The mod's name on the bus (the controller menu picker lists it).
@@ -350,6 +352,35 @@ pub fn unload() -> i32 {
     code
 }
 
+/// Reloads this mod's config (`VIPER_LINK.config`, `viper.toml`, and saved settings) in place
+/// without remapping the DLL or resetting mod state: updates hotkeys, language, pad chord,
+/// speech settings, storage defaults, and invokes any [`Mod::on_config_reload`] callbacks.
+/// Returns 0 on success, 1 if the mod is not running, -1 if busy.
+pub fn reload_config() -> i32 {
+    if !link::is_linked() {
+        return 1;
+    }
+    let mut waited = 0;
+    while BUSY.swap(true, Ordering::Acquire) {
+        if waited >= UNLOAD_WAIT_MS {
+            return -1;
+        }
+        sys::sleep_ms(1);
+        waited += 1;
+    }
+    // SAFETY: BUSY is held.
+    let phase = unsafe { &mut *PHASE.0.get() };
+    let code = match phase {
+        Phase::Running(rt) => {
+            rt.reload_config();
+            0
+        }
+        Phase::Uninit | Phase::Off => 1,
+    };
+    BUSY.store(false, Ordering::Release);
+    code
+}
+
 /// What a hot-reload host ([`crate::hot`]) runs on every hook call, after the mod's own dispatch:
 /// an `fn()` as `usize` (0: none).
 static HOST_STEP: AtomicUsize = AtomicUsize::new(0);
@@ -537,6 +568,7 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
     state.profiler.actions = settings.profile_actions;
     let on_start = core::mem::take(&mut m.on_start);
     let on_unload = core::mem::take(&mut m.on_unload);
+    let on_config_reload = core::mem::take(&mut m.on_config_reload);
     state.events.zones = core::mem::take(&mut m.zones);
     state.button_prompts = crate::button_prompt::Prompts::new(core::mem::take(&mut m.prompts), &hotkeys);
     let handlers = core::mem::take(&mut m.handlers);
@@ -586,6 +618,7 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
         retries: Vec::new(),
         on_start,
         on_unload,
+        on_config_reload,
         menus: menus
             .into_iter()
             .enumerate()
@@ -614,6 +647,55 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
 }
 
 impl Runtime {
+    /// Re-reads `VIPER_LINK.config`, `viper.toml`, and `mods\<name>\settings.toml` in place and
+    /// applies updated hotkeys, language, pad chord, speech settings, and `on_config_reload` hooks.
+    fn reload_config(&mut self) {
+        let mut problems: Vec<String> = Vec::new();
+        let (mut cfg, p) = Config::parse(core::str::from_utf8(link::config_text()).unwrap_or(""));
+        problems.extend(p.iter().map(|p| alloc::format!("embedded config {p}")));
+        let dir = sys::viper_dir();
+        if let Some(text) = sys::read_file(&sys::WidePath::join(&[&dir], CONFIG_FILE), MAX_CONFIG_FILE) {
+            let (c, p) = Config::parse(&String::from_utf8_lossy(&text));
+            problems.extend(p.iter().map(|p| alloc::format!("{CONFIG_FILE} {p}")));
+            cfg.merge(c);
+        }
+        let (settings, bad) = Settings::from_config(&cfg);
+        problems.extend(bad);
+        crate::i18n::configure(&cfg);
+        crate::pad_menu::set_active_chord(settings.pad_menu_chord);
+        self.pad_chord = (settings.pad_menu_chord, settings.pad_menu_hold_ms);
+        let (speech_cfg, bad) = viper_rt::config::SpeechSettings::from_config(&cfg);
+        problems.extend(bad);
+        self.speech_cfg = speech_cfg;
+        self.language.reset(settings.game_language.clone());
+
+        let name = self.bus_name.clone();
+        let (saved, bad) = crate::storage::load_saved(&name);
+        problems.extend(bad);
+        cfg.merge(saved.clone());
+        let merged = cfg.clone();
+
+        self.m.set_config(cfg);
+        let (_, count) = link::slot();
+        let (hotkeys, bad) = self.m.bindings(count == 1);
+        problems.extend(bad);
+        self.hotkeys = hotkeys;
+        self.settings = settings;
+        {
+            let mut st = self.state.borrow_mut();
+            st.storage = crate::storage::Storage::new(&name, merged.clone(), saved);
+            st.profiler.report_ms = self.settings.profile_ms;
+            st.profiler.actions = self.settings.profile_actions;
+        }
+        for f in &mut self.on_config_reload {
+            f(&merged);
+        }
+        for p in &problems {
+            crate::log!("config reload: {p}");
+        }
+        crate::log!("config reloaded in place ({} action(s))", self.m.actions.len());
+    }
+
     /// Stops the mod ([`unload`]): its unload hooks, then everything it shows on screen.
     fn unload(&mut self, now: u64) {
         crate::log!("unloading: a hot-reload host stops this copy of the mod");

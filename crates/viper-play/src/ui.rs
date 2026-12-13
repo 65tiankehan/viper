@@ -80,6 +80,7 @@ fn build_launcher_webview(
     parent: HWND,
     w: i32,
     h: i32,
+    transparent: bool,
     context: Option<&mut wry::WebContext>,
     ipc: impl Fn(String) + 'static,
 ) -> Result<WebView, String> {
@@ -94,7 +95,8 @@ fn build_launcher_webview(
         // than 2 MB and leaves a blank window (0.2.26-beta.3's 2.2 MB bundle).
         .with_custom_protocol("viper".into(), |_id, _req| ui_page_response())
         .with_url(UI_URL)
-        .with_background_color((10, 12, 19, 255))
+        .with_transparent(transparent)
+        .with_background_color(if transparent { (0, 0, 0, 0) } else { (10, 12, 19, 255) })
         .with_devtools(false)
         .with_bounds(WryRect {
             position: PhysicalPosition::new(0, 0).into(),
@@ -172,7 +174,7 @@ pub fn self_test_ui(timeout: Duration) -> Result<String, String> {
         let ready = std::rc::Rc::new(std::cell::Cell::new(false));
         let seen = ready.clone();
         let started = Instant::now();
-        let webview = build_launcher_webview(hwnd, 1060, 700, Some(&mut context), move |body| {
+        let webview = build_launcher_webview(hwnd, 1060, 700, false, Some(&mut context), move |body| {
             if is_ready_message(&body) {
                 seen.set(true);
             }
@@ -356,6 +358,22 @@ enum Msg {
     ModReply { req_id: String, ok: bool, payload_json: String },
     /// JSON action posted by the React UI via `window.ipc.postMessage`.
     Ipc(String),
+    /// In-game overlay: root key (`F10`, `Ctrl+R`, `Cmd+R`) pressed in game.
+    OverlayToggle(String),
+    /// In-game overlay: named pipe connection state to `viper_core.dll`.
+    OverlayConnected(bool),
+    /// In-game overlay: initial welcome handshake from `viper_core.dll`.
+    OverlayWelcome {
+        mods_count: usize,
+        mods: Vec<crate::core_ipc::LiveModInfo>,
+    },
+    /// In-game overlay: hot-reload `apply_changes` result from `viper_core.dll`.
+    OverlayApplyResult(crate::core_ipc::ApplyResult),
+    /// In-game overlay: refreshed live mods snapshot from `viper_core.dll`.
+    OverlayModsList {
+        mods_count: usize,
+        mods: Vec<crate::core_ipc::LiveModInfo>,
+    },
 }
 
 /// Switching to the other installed version (the one an update replaced, or the one left).
@@ -383,6 +401,8 @@ const WM_VIPER: u32 = WM_APP + 1;
 const TIMER_GAME_WINDOW: usize = 1;
 /// The launcher page's first-render deadline ([`UI_READY_TIMEOUT`]).
 const TIMER_UI_READY: usize = 2;
+/// In-game overlay sync timer (follows game window, badge visibility, game exit, overlay root key).
+const TIMER_OVERLAY_SYNC: usize = 3;
 const ID_CLOSE: usize = 100;
 const ID_LOG: usize = 101;
 const ID_PLAY: usize = 102;
@@ -766,6 +786,20 @@ struct UiState<'a> {
     game_find_error: Option<&'a str>,
     /// A path the player gave is being searched for the game.
     game_finding: bool,
+    /// Running as the in-game transparent overlay (`viper.exe --overlay`).
+    overlay_mode: bool,
+    /// Whether the in-game overlay panel is currently open over the game.
+    overlay_open: bool,
+    /// Whether the overlay host is connected to `viper_core.dll` over the named pipe.
+    overlay_connected: bool,
+    /// Pending changes waiting for the player to click "Apply Changes" (hot reload).
+    pending_changes: &'a [String],
+    /// Whether an "Apply Changes" hot-reload pass is currently running in `viper_core.dll`.
+    applying_changes: bool,
+    /// Outcome of the most recent "Apply Changes" hot-reload pass.
+    apply_result: Option<&'a crate::core_ipc::ApplyResult>,
+    /// Currently loaded live mods reported by `viper_core.dll`.
+    live_mods: &'a [crate::core_ipc::LiveModInfo],
 }
 
 #[derive(Serialize)]
@@ -925,6 +959,10 @@ enum IpcAction {
     },
     DevWithdraw { id: String },
     DevDismissRejected { id: String },
+    /// In-game overlay: hot-reload pending mod / config / keybind changes via `viper_core.dll`.
+    ApplyChanges,
+    /// In-game overlay: hide the overlay and return focus/controls to the game.
+    CloseOverlay,
 }
 
 /// Fallback Win32 child controls (used only if WebView2 fails to initialize).
@@ -1035,6 +1073,13 @@ struct Shared {
     /// Told when the window is gone.
     closed: Option<Sender<()>>,
     log: PathBuf,
+    overlay_mode: bool,
+    overlay_open: bool,
+    overlay_connected: bool,
+    pending_changes: Vec<String>,
+    applying_changes: bool,
+    apply_result: Option<crate::core_ipc::ApplyResult>,
+    live_mods: Vec<crate::core_ipc::LiveModInfo>,
 }
 
 // SAFETY: the handles are only used on the window's thread; the rest is plain data.
@@ -1120,6 +1165,13 @@ impl Shared {
             game_tree: crate::system::Tree::default(),
             closed: Some(closed),
             log,
+            overlay_mode: false,
+            overlay_open: false,
+            overlay_connected: false,
+            pending_changes: Vec::new(),
+            applying_changes: false,
+            apply_result: None,
+            live_mods: Vec::new(),
         }
     }
 
@@ -1181,8 +1233,39 @@ impl Shared {
 
 static STATE: OnceLock<Mutex<Shared>> = OnceLock::new();
 
+struct OverlayHostState {
+    game_pid: u32,
+    game_proc: Option<windows_sys::Win32::Foundation::HANDLE>,
+    game_hwnd: HWND,
+    backdrop: HWND,
+    badge: Option<crate::overlay::win::BadgeWindow>,
+    core_ipc: crate::core_ipc::CoreIpc,
+    open: bool,
+    webview_tried: bool,
+    root_key: viper_loader::RootKeyDetector,
+    started: Instant,
+    last_rect: RECT,
+    esc_was_down: bool,
+    mods_count: usize,
+}
+
 thread_local! {
     static WEBVIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
+    static OVERLAY_HOST: RefCell<Option<OverlayHostState>> = const { RefCell::new(None) };
+}
+
+/// Marks a pending live change in overlay mode so the "Apply Changes" button appears.
+/// Exposed as `pub(crate)` so sibling features (e.g. VISE mod toggles/installs) can use the same
+/// hot-reload queue.
+fn mark_pending_change(s: &mut Shared, label: impl Into<String>) {
+    if !s.overlay_mode {
+        return;
+    }
+    let label = label.into();
+    if s.pending_changes.last().map(String::as_str) != Some(label.as_str()) {
+        s.pending_changes.push(label);
+    }
+    s.apply_result = None;
 }
 
 /// What painting and re-entrant window messages need, kept outside the `STATE` lock so COM STA
@@ -2409,6 +2492,22 @@ impl Progress {
         Progress { hwnd, closed: closed_rx }
     }
 
+    /// Starts the in-game overlay host silently beside `game_pid`: shows the top-right
+    /// discoverability pill until the first menu open, lazily creates transparent WebView2 on
+    /// `F10` / `Ctrl+R`, and exits cleanly when the game process ends.
+    pub fn open_overlay(title: &str, game_pid: u32, initial_mods_count: usize, log: &Path) -> Progress {
+        let (ready_tx, ready_rx) = channel();
+        let (closed_tx, closed_rx) = channel();
+        let title = title.to_owned();
+        let log = log.to_owned();
+        std::thread::spawn(move || {
+            overlay_window_thread(&title, game_pid, initial_mods_count, log, ready_tx, closed_tx)
+        });
+        let hwnd = ready_rx.recv().unwrap_or(0);
+        viper_patch::owner::set(hwnd);
+        Progress { hwnd, closed: closed_rx }
+    }
+
     fn post(&self, m: Msg) {
         if self.hwnd != 0 {
             post_msg(self.hwnd as HWND, m);
@@ -2463,6 +2562,11 @@ impl Progress {
     /// Returns a validated game `.exe` picked from the drawer before pressing Play, if any.
     pub fn picked_game_exe(&self) -> Option<PathBuf> {
         state().selected_game_exe.clone()
+    }
+
+    /// Waits until the window closes (used by overlay mode to live as long as the game process).
+    pub fn wait_closed(&self) {
+        let _ = self.closed.recv();
     }
 
     /// Sets the detected game folder so the Marketplace and Installed Mods tabs can inspect `mods/`.
@@ -2688,6 +2792,394 @@ fn post_msg(hwnd: HWND, m: Msg) {
     }
 }
 
+fn overlay_window_thread(
+    title: &str,
+    game_pid: u32,
+    initial_mods_count: usize,
+    log: PathBuf,
+    ready: Sender<isize>,
+    closed: Sender<()>,
+) {
+    use crate::core_ipc::{CoreEvent, CoreIpc};
+    use crate::overlay::win::{
+        find_game_window, make_transparent, open_game_process, set_blur, BadgeWindow,
+    };
+
+    init_com_sta();
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let dpi = GetDpiForSystem().max(96) as i32;
+        WINDOW_DPI.store(dpi, Ordering::Relaxed);
+        let instance = GetModuleHandleW(null());
+
+        // Main transparent overlay class.
+        let class = wide("VIperInGameOverlay");
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: class.as_ptr(),
+            hIconSm: null_mut(),
+        };
+        RegisterClassExW(&wc);
+
+        // Frosted blur-behind backdrop window (click-through, sits immediately below overlay).
+        let bd_class = wide("VIperOverlayBackdrop");
+        unsafe extern "system" fn bd_proc(
+            h: HWND,
+            m: u32,
+            w: WPARAM,
+            l: LPARAM,
+        ) -> LRESULT {
+            if m == WM_NCHITTEST {
+                return HTTRANSPARENT as LRESULT;
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        let bd_wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(bd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: null_mut(),
+            hCursor: null_mut(),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: bd_class.as_ptr(),
+            hIconSm: null_mut(),
+        };
+        RegisterClassExW(&bd_wc);
+
+        let title_w = wide(title);
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            title_w.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1280,
+            720,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        make_transparent(hwnd);
+
+        let backdrop = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            bd_class.as_ptr(),
+            wide("VIper Backdrop").as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1280,
+            720,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if !backdrop.is_null() {
+            let _ = set_blur(backdrop, true);
+        }
+
+        let mut fresh = Shared::blank(Vec::new(), None, log, closed);
+        fresh.overlay_mode = true;
+        fresh.overlay_open = false;
+        fresh.game_pid = game_pid;
+        PAINT_FAILED.store(false, Ordering::Relaxed);
+        HAS_WEBVIEW.store(false, Ordering::Relaxed);
+        UI_READY.store(false, Ordering::Relaxed);
+        if let Err(m) = STATE.set(Mutex::new(fresh)) {
+            let fresh = m.into_inner().unwrap_or_else(|e| e.into_inner());
+            let mut s = state();
+            let old = std::mem::replace(&mut *s, fresh);
+            s.keep_from(old);
+            s.overlay_mode = true;
+            s.game_pid = game_pid;
+        }
+
+        let hwnd_raw = hwnd as isize;
+        let core_ipc = CoreIpc::start(game_pid, move |ev| match ev {
+            CoreEvent::Connected(ok) => post_msg(hwnd_raw as HWND, Msg::OverlayConnected(ok)),
+            CoreEvent::Welcome { mods_count, mods, .. } => {
+                post_msg(hwnd_raw as HWND, Msg::OverlayWelcome { mods_count, mods });
+            }
+            CoreEvent::ToggleOverlay { key } => {
+                post_msg(hwnd_raw as HWND, Msg::OverlayToggle(key));
+            }
+            CoreEvent::ApplyResult(res) => {
+                post_msg(hwnd_raw as HWND, Msg::OverlayApplyResult(res));
+            }
+            CoreEvent::ModsList { mods_count, mods } => {
+                post_msg(hwnd_raw as HWND, Msg::OverlayModsList { mods_count, mods });
+            }
+        });
+        core_ipc.set_overlay_state(false, 0, hwnd as u64);
+
+        let badge = BadgeWindow::new(crate::overlay::badge_text(initial_mods_count), dpi);
+        let game_proc = open_game_process(game_pid);
+        let game_hwnd = find_game_window(game_pid);
+
+        OVERLAY_HOST.with(|slot| {
+            *slot.borrow_mut() = Some(OverlayHostState {
+                game_pid,
+                game_proc,
+                game_hwnd,
+                backdrop,
+                badge,
+                core_ipc,
+                open: false,
+                webview_tried: false,
+                root_key: viper_loader::RootKeyDetector::new(),
+                started: Instant::now(),
+                last_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+                esc_was_down: false,
+                mods_count: initial_mods_count,
+            });
+        });
+
+        SetTimer(hwnd, TIMER_OVERLAY_SYNC, 50, None);
+        let _ = ready.send(hwnd as isize);
+
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        // Cleanup overlay resources.
+        OVERLAY_HOST.with(|slot| {
+            if let Some(mut host) = slot.borrow_mut().take() {
+                host.core_ipc.stop();
+                if let Some(mut b) = host.badge.take() {
+                    b.dismiss_forever();
+                }
+                if !host.backdrop.is_null() {
+                    DestroyWindow(host.backdrop);
+                }
+                if let Some(h) = host.game_proc.take() {
+                    crate::overlay::win::close_handle(h);
+                }
+            }
+        });
+        if let Some(tx) = state().closed.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+fn overlay_target_rect(host: &OverlayHostState) -> RECT {
+    if let Some(r) = crate::overlay::win::game_client_rect(host.game_hwnd) {
+        return r;
+    }
+    let mut r = RECT { left: 0, top: 0, right: 1280, bottom: 720 };
+    unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut RECT as *mut _, 0);
+    }
+    r
+}
+
+fn overlay_place(hwnd: HWND, host: &mut OverlayHostState, r: RECT) {
+    let changed = r.left != host.last_rect.left
+        || r.top != host.last_rect.top
+        || r.right != host.last_rect.right
+        || r.bottom != host.last_rect.bottom;
+    host.last_rect = r;
+    let w = (r.right - r.left).max(320);
+    let h = (r.bottom - r.top).max(240);
+    unsafe {
+        if !host.backdrop.is_null() {
+            SetWindowPos(host.backdrop, HWND_TOPMOST, r.left, r.top, w, h, SWP_NOACTIVATE);
+        }
+        SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, w, h, SWP_NOACTIVATE);
+    }
+    if changed {
+        WEBVIEW.with(|slot| {
+            if let Some(wv) = slot.borrow().as_ref() {
+                let _ = wv.set_bounds(WryRect {
+                    position: PhysicalPosition::new(0, 0).into(),
+                    size: PhysicalSize::new(w as u32, h as u32).into(),
+                });
+            }
+        });
+    }
+}
+
+fn overlay_set_open(hwnd: HWND, want_open: bool) {
+    let mut need_webview = false;
+    let mut target_w = 1280;
+    let mut target_h = 720;
+    let mut restore_game: HWND = null_mut();
+
+    let changed = OVERLAY_HOST.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let Some(host) = guard.as_mut() else { return false };
+        if host.open == want_open {
+            return false;
+        }
+        host.open = want_open;
+
+        if want_open {
+            // Permanently dismiss the top-right discoverability badge on the very first open.
+            if let Some(badge) = host.badge.as_mut() {
+                badge.dismiss_forever();
+            }
+            if host.game_hwnd.is_null() || unsafe { IsWindow(host.game_hwnd) == 0 } {
+                host.game_hwnd = crate::overlay::win::find_game_window(host.game_pid);
+            }
+            let r = overlay_target_rect(host);
+            target_w = (r.right - r.left).max(320);
+            target_h = (r.bottom - r.top).max(240);
+            overlay_place(hwnd, host, r);
+            host.esc_was_down = true;
+            if !host.webview_tried {
+                host.webview_tried = true;
+                need_webview = true;
+            }
+            host.core_ipc.set_overlay_state(true, 1, hwnd as u64);
+            unsafe {
+                if !host.backdrop.is_null() {
+                    ShowWindow(host.backdrop, SW_SHOWNOACTIVATE);
+                }
+                ShowWindow(hwnd, SW_SHOW);
+                SetForegroundWindow(hwnd);
+                windows_sys::Win32::UI::WindowsAndMessaging::ClipCursor(null());
+            }
+        } else {
+            host.core_ipc.set_overlay_state(false, 0, hwnd as u64);
+            unsafe {
+                ShowWindow(hwnd, SW_HIDE);
+                if !host.backdrop.is_null() {
+                    ShowWindow(host.backdrop, SW_HIDE);
+                }
+            }
+            restore_game = host.game_hwnd;
+        }
+        true
+    });
+
+    if !changed {
+        return;
+    }
+
+    if need_webview {
+        let hwnd_raw = hwnd as isize;
+        UI_READY.store(false, Ordering::Relaxed);
+        match build_launcher_webview(hwnd, target_w, target_h, true, None, move |body| {
+            post_msg(hwnd_raw as HWND, Msg::Ipc(body));
+        }) {
+            Ok(wv) => {
+                let _ = wv.focus();
+                WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+                HAS_WEBVIEW.store(true, Ordering::Relaxed);
+            }
+            Err(e) => {
+                eprintln!("VIper overlay: {e}");
+                HAS_WEBVIEW.store(false, Ordering::Relaxed);
+            }
+        }
+    } else if want_open {
+        WEBVIEW.with(|slot| {
+            if let Some(wv) = slot.borrow().as_ref() {
+                let _ = wv.focus();
+            }
+        });
+    } else if !restore_game.is_null() {
+        unsafe { SetForegroundWindow(restore_game) };
+    }
+
+    {
+        let mut s = state();
+        s.overlay_open = want_open;
+    }
+    redraw_state();
+}
+
+fn overlay_sync_tick(hwnd: HWND) {
+    let mut should_quit = false;
+    let mut should_close = false;
+
+    OVERLAY_HOST.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let Some(host) = guard.as_mut() else { return };
+
+        if !crate::overlay::win::game_alive(host.game_proc) {
+            should_quit = true;
+            return;
+        }
+
+        if host.game_hwnd.is_null() || unsafe { IsWindow(host.game_hwnd) == 0 } {
+            host.game_hwnd = crate::overlay::win::find_game_window(host.game_pid);
+        }
+
+        let game_rect = crate::overlay::win::game_client_rect(host.game_hwnd);
+        let game_fg = crate::overlay::win::game_is_foreground(host.game_pid);
+        let dpi = WINDOW_DPI.load(Ordering::Relaxed).max(96);
+
+        if let Some(badge) = host.badge.as_mut() {
+            badge.sync(game_rect, game_fg, host.open, dpi);
+        }
+
+        if host.open {
+            if let Some(r) = game_rect {
+                overlay_place(hwnd, host, r);
+            }
+            // While our overlay has focus, poll F10 / Ctrl+R / Cmd+R to toggle closed cleanly.
+            let fg = unsafe { GetForegroundWindow() };
+            let my_fg = fg == hwnd || (!fg.is_null() && unsafe { GetAncestor(fg, GA_ROOT) } == hwnd);
+            let now = host.started.elapsed().as_millis() as u64;
+            if my_fg {
+                let down = |vk: u8| {
+                    (unsafe {
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
+                    } as u16)
+                        & 0x8000
+                        != 0
+                };
+                if host.root_key.poll(now, down).is_some() {
+                    should_close = true;
+                }
+                // Fallback Escape if WebView hasn't loaded yet.
+                let esc = down(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as u8);
+                if esc && !host.esc_was_down && !UI_READY.load(Ordering::Relaxed) {
+                    should_close = true;
+                }
+                host.esc_was_down = esc;
+            } else {
+                let _ = host.root_key.poll(now, |_| false);
+                host.esc_was_down = false;
+            }
+        }
+    });
+
+    if should_quit {
+        unsafe {
+            KillTimer(hwnd, TIMER_OVERLAY_SYNC);
+            DestroyWindow(hwnd);
+        }
+    } else if should_close {
+        overlay_set_open(hwnd, false);
+    }
+}
+
+fn overlay_hide_for_external(hwnd: HWND) {
+    if state().overlay_mode {
+        overlay_set_open(hwnd, false);
+    }
+}
+
 fn window_thread(title: &str, steps: Vec<(String, State)>, log: PathBuf, ready: Sender<isize>, closed: Sender<()>) {
     init_com_sta();
     // SAFETY: plain Win32 calls on this thread's own window.
@@ -2750,7 +3242,7 @@ fn window_thread(title: &str, steps: Vec<(String, State)>, log: PathBuf, ready: 
         // Try hosting the React UI in WebView2; fall back to plain Win32 controls if unavailable.
         let hwnd_raw = hwnd as isize;
         UI_READY.store(false, Ordering::Relaxed);
-        let webview = build_launcher_webview(hwnd, w, h_client, None, move |body| {
+        let webview = build_launcher_webview(hwnd, w, h_client, false, None, move |body| {
             post_msg(hwnd_raw as HWND, Msg::Ipc(body));
         });
         let fallback = match webview {
@@ -3144,6 +3636,13 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         toast: s.toast.as_deref(),
         game_find_error: s.game_find_error.as_deref(),
         game_finding: s.game_finding,
+        overlay_mode: s.overlay_mode,
+        overlay_open: s.overlay_open,
+        overlay_connected: s.overlay_connected,
+        pending_changes: &s.pending_changes,
+        applying_changes: s.applying_changes,
+        apply_result: s.apply_result.as_ref(),
+        live_mods: &s.live_mods,
     };
     serde_json::to_string(&ui_state)
         .ok()
@@ -3792,6 +4291,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             };
             redraw_state();
             if let Some(link) = link {
+                overlay_hide_for_external(hwnd);
                 let _ = std::process::Command::new("explorer.exe").arg(link).spawn();
             }
         }
@@ -3891,6 +4391,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         }
         IpcAction::ModsFolder => {
             if let Some(dir) = state().mods_dir.clone() {
+                overlay_hide_for_external(hwnd);
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
             }
@@ -3946,7 +4447,11 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         IpcAction::SetGameLanguage { code } => {
             let dir = state().program_dir.clone();
             match crate::i18n::choose_game(dir.as_deref(), &code) {
-                Ok(g) => println!("game language: {} ({})", crate::i18n::game_choice(), g.unwrap_or("the game's own")),
+                Ok(g) => {
+                    println!("game language: {} ({})", crate::i18n::game_choice(), g.unwrap_or("the game's own"));
+                    let mut s = state();
+                    mark_pending_change(&mut s, format!("Game language: {}", g.unwrap_or("game default")));
+                }
                 Err(e) => eprintln!("VIper: could not save the game language: {e}"),
             }
             redraw_state();
@@ -4417,6 +4922,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let allowed = url.starts_with("https://")
                 && !url.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
             if allowed {
+                overlay_hide_for_external(hwnd);
                 let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
             }
         }
@@ -4640,6 +5146,12 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                             tr!("native.mods.toggleFailed", name = name, path = target.display(), error = e),
                             &e,
                         ));
+                    } else {
+                        let label = default_display_name(&name);
+                        mark_pending_change(
+                            &mut s,
+                            if enabled { format!("Enabled {label}") } else { format!("Disabled {label}") },
+                        );
                     }
                     s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                     true
@@ -4684,6 +5196,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                         }
                     }
                     s.toast = Some(tr!("native.mods.uninstalled", name = default_display_name(&name)));
+                    mark_pending_change(&mut s, format!("Uninstalled {}", default_display_name(&name)));
                     s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                     true
                 } else {
@@ -4702,7 +5215,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                     let _ = std::fs::create_dir_all(&mods_dir);
                     let path = mods_dir.join(format!("{name}.toml"));
                     match std::fs::write(&path, config.as_bytes()) {
-                        Ok(()) => s.toast = Some(tr!("native.mods.configSaved", file = format!("mods/{name}.toml"))),
+                        Ok(()) => {
+                            s.toast = Some(tr!("native.mods.configSaved", file = format!("mods/{name}.toml")));
+                            mark_pending_change(&mut s, format!("Config saved: {}", default_display_name(&name)));
+                        }
                         Err(e) => s.toast = Some(io_failed(tr!("native.mods.saveConfigFailed", path = path.display(), error = e), &e)),
                     }
                     s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
@@ -4728,6 +5244,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                             } else {
                                 s.toast = Some(tr!("native.keys.bound", name = label, action = action, key = norm));
                             }
+                            mark_pending_change(&mut s, format!("Keybind updated: {label}"));
                         }
                         Err(e) => s.toast = Some(e),
                     }
@@ -4754,6 +5271,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                             } else {
                                 s.toast = Some(tr!("native.keys.reset", name = label, action = action, key = norm));
                             }
+                            mark_pending_change(&mut s, format!("Keybind reset: {label}"));
                         }
                         Err(e) => s.toast = Some(e),
                     }
@@ -4781,6 +5299,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                             .map(|(stem, k)| format!("{} -> {k}", default_display_name(stem)))
                             .collect();
                         s.toast = Some(tr!("native.keys.autoAssigned", list = summary.join(", ")));
+                        mark_pending_change(&mut s, "Auto-assigned key bindings");
                     }
                     s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                     true
@@ -5047,6 +5566,25 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 })();
                 post_msg(hwnd_raw as HWND, Msg::SuggestionDone(res));
             });
+        }
+        IpcAction::ApplyChanges => {
+            {
+                let mut s = state();
+                if !s.overlay_mode || s.applying_changes {
+                    return;
+                }
+                s.applying_changes = true;
+                s.apply_result = None;
+            }
+            redraw_state();
+            OVERLAY_HOST.with(|slot| {
+                if let Some(host) = slot.borrow().as_ref() {
+                    host.core_ipc.apply_changes();
+                }
+            });
+        }
+        IpcAction::CloseOverlay => {
+            overlay_set_open(hwnd, false);
         }
     }
 }
@@ -5375,6 +5913,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 Msg::StoreActionDone(toast) => {
                     s.store_busy_id = None;
                     s.store_loading = false;
+                    if let Some(ref t) = toast {
+                        mark_pending_change(&mut s, t.clone());
+                    }
                     s.toast = toast;
                     if let Some(dir) = Some(mods_base()) {
                         let mut catalog = std::mem::take(&mut s.store_mods);
@@ -5563,6 +6104,66 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     redraw_state();
                     return 0;
                 }
+                Msg::OverlayToggle(_key) => {
+                    drop(s);
+                    let currently_open = OVERLAY_HOST.with(|slot| slot.borrow().as_ref().is_some_and(|h| h.open));
+                    overlay_set_open(hwnd, !currently_open);
+                    return 0;
+                }
+                Msg::OverlayConnected(ok) => {
+                    s.overlay_connected = ok;
+                }
+                Msg::OverlayWelcome { mods_count, mods } => {
+                    s.overlay_connected = true;
+                    s.live_mods = mods;
+                    let dpi = WINDOW_DPI.load(Ordering::Relaxed).max(96);
+                    OVERLAY_HOST.with(|slot| {
+                        if let Some(host) = slot.borrow_mut().as_mut() {
+                            host.mods_count = mods_count;
+                            if let Some(badge) = host.badge.as_mut() {
+                                badge.set_text(crate::overlay::badge_text(mods_count), dpi);
+                            }
+                        }
+                    });
+                }
+                Msg::OverlayModsList { mods_count, mods } => {
+                    s.live_mods = mods;
+                    OVERLAY_HOST.with(|slot| {
+                        if let Some(host) = slot.borrow_mut().as_mut() {
+                            host.mods_count = mods_count;
+                        }
+                    });
+                }
+                Msg::OverlayApplyResult(res) => {
+                    s.applying_changes = false;
+                    let mut parts: Vec<String> = Vec::new();
+                    if !res.loaded.is_empty() {
+                        parts.push(format!("{} loaded", res.loaded.len()));
+                    }
+                    if !res.reloaded.is_empty() {
+                        parts.push(format!("{} reloaded", res.reloaded.len()));
+                    }
+                    if !res.config_reloaded.is_empty() {
+                        parts.push(format!("{} config updated", res.config_reloaded.len()));
+                    }
+                    if !res.unloaded.is_empty() {
+                        parts.push(format!("{} unloaded", res.unloaded.len()));
+                    }
+                    if !res.failed.is_empty() {
+                        parts.push(format!("{} failed", res.failed.len()));
+                    }
+                    let summary = if parts.is_empty() {
+                        "No live mod changes needed.".to_string()
+                    } else {
+                        format!("Hot reload complete: {}.", parts.join(", "))
+                    };
+                    s.toast = Some(summary);
+                    if res.ok {
+                        s.pending_changes.clear();
+                    }
+                    s.live_mods = res.mods.clone();
+                    s.apply_result = Some(res);
+                }
                 Msg::FilePicked { .. } | Msg::ModReply { .. } | Msg::Ipc(_) | Msg::Dropped(_) => unreachable!(),
             }
             drop(s);
@@ -5583,6 +6184,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     }
                 });
             }
+            0
+        }
+        WM_TIMER if w == TIMER_OVERLAY_SYNC => {
+            overlay_sync_tick(hwnd);
             0
         }
         WM_TIMER if w == TIMER_UI_READY => {
@@ -5713,6 +6318,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             PAINT_BG.load(Ordering::Relaxed) as LRESULT
         }
         WM_CLOSE => {
+            if state().overlay_mode {
+                overlay_set_open(hwnd, false);
+                return 0;
+            }
             stop_live_surface();
             if PAINT_FAILED.load(Ordering::Relaxed) {
                 unsafe { DestroyWindow(hwnd) };

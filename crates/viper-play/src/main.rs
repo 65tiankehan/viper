@@ -43,6 +43,7 @@ mod i18n;
 mod account;
 mod attach;
 mod beta_logs;
+mod core_ipc;
 #[cfg(windows)]
 mod d3d12;
 #[cfg(windows)]
@@ -53,6 +54,7 @@ mod foxhound_profile;
 mod install_funnel;
 mod keybinds;
 mod leila;
+mod overlay;
 mod runtime;
 mod runtime_detect;
 mod saves;
@@ -251,6 +253,14 @@ fn main() {
             exit(code);
         }
     }
+    // In-game overlay host (`viper.exe --overlay --pid <game_pid> [--mods <count>]`), spawned
+    // silently by `viper_core.dll` when the game starts: shows the top-right discoverability badge
+    // until first open, opens the transparent in-game launcher on F10 / Ctrl+R, supervises phone
+    // surfaces + mp-link, and exits cleanly when the game ends.
+    if let Some(ov) = overlay::OverlayArgs::from_args(&args) {
+        exit(run_overlay_session(ov));
+    }
+
     // Started by the core beside a game the player started without viper.exe: an open launcher
     // takes that game over; else this one shows it.
     let attach_pid = attach::pid_from_args(&args);
@@ -271,6 +281,87 @@ fn main() {
     let code = launcher(&args);
     attach::let_go();
     exit(code)
+}
+
+/// Runs the silent in-game overlay host for `ov.pid` until that game process exits.
+#[cfg(windows)]
+fn run_overlay_session(ov: overlay::OverlayArgs) -> i32 {
+    let Some(_guard) = overlay::win::acquire_overlay_mutex(ov.pid) else {
+        return 0;
+    };
+    let program_dir = viper_patch::cli::program_dir();
+    i18n::init(&program_dir);
+    let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
+    let log_path = viper_home.join("logs").join("overlay.log");
+    let _ = std::fs::create_dir_all(log_path.parent().unwrap_or(&viper_home));
+
+    let was_beta = viper_patch::update::is_beta_tester(&program_dir);
+    let offline_mode = viper_patch::update::offline_mode(&program_dir);
+
+    let progress = ui::Progress::open_overlay("VIper", ov.pid, ov.mods_count, &log_path);
+    progress.set_beta(was_beta, &program_dir);
+    progress.set_show_console(viper_patch::update::show_console(&program_dir));
+    progress.set_offline_mode(offline_mode);
+    progress.set_custom_runtime(
+        &viper_patch::update::custom_env_vars(&program_dir),
+        &viper_patch::update::custom_launch_args(&program_dir),
+    );
+    progress.set_share_saves(viper_patch::update::share_saves(&program_dir));
+    progress.watch_runtimes();
+
+    let recommendation = runtime_detect::recommend_runtime(&system::system_profile());
+    let saved_runtimes = viper_patch::update::saved_runtimes(&program_dir);
+    let initial_selected = viper_patch::update::selected_runtime_id(&program_dir);
+    progress.set_runtimes(
+        initial_selected.as_deref(),
+        &saved_runtimes,
+        &program_dir,
+        recommendation,
+    );
+
+    let st = viper_patch::loader::status_of(&viper_home, ov.pid);
+    let game_dir = attach::game_exe(ov.pid, std::time::Duration::from_secs(3))
+        .and_then(|p| p.parent().map(PathBuf::from))
+        .or_else(|| {
+            viper_patch::update::saved_game_exe(&program_dir)
+                .and_then(|p| p.parent().map(PathBuf::from))
+        })
+        .unwrap_or_else(|| program_dir.clone());
+    i18n::set_game_dir(&game_dir);
+    progress.set_game_dir(&game_dir);
+
+    let runtime_dir = st
+        .as_ref()
+        .filter(|s| !s.runtime_exe.is_empty())
+        .and_then(|s| std::path::Path::new(&s.runtime_exe).parent().map(PathBuf::from));
+
+    // Supervise companion `mp-link` and 3D web phone `surface_host` for the whole game session
+    // even if the player never opens the VIper overlay window.
+    let mut companion_link = start_companion_mp_link(&viper_home, &game_dir, &program_dir);
+    let surface = surface_host::SurfaceSupervisor::start(
+        game_dir,
+        program_dir.clone(),
+        viper_home,
+        runtime_dir,
+        offline_mode,
+    );
+
+    if !offline_mode {
+        progress.check_update_async(&program_dir);
+    }
+    Report::offer_switch(&progress, switch_offer());
+
+    // Block until the game exits (the overlay window timer detects game exit and destroys itself).
+    progress.wait_closed();
+    surface.stop();
+    companion_link.stop();
+    0
+}
+
+#[cfg(not(windows))]
+fn run_overlay_session(_ov: overlay::OverlayArgs) -> i32 {
+    eprintln!("VIper: --overlay is Windows only");
+    1
 }
 
 /// What the install pass leaves to the launcher (it needs the player's language or the save

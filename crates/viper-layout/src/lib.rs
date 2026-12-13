@@ -47,6 +47,11 @@ pub const ACTION_EXPORT: &str = "viper_queue_action";
 /// mod with a rebuilt one (optional: mods built before it existed lack it, and are just stopped).
 /// `extern "C" fn() -> i32`, see `viper::__private::unload` for the result codes.
 pub const UNLOAD_EXPORT: &str = "viper_unload";
+/// Export name of the function a hot-reload host calls when only a mod's config/keybinds changed
+/// (optional: mods built before it existed fall back to full reload). Re-reads `VIPER_LINK.config`
+/// and `viper.toml` in place without remapping the DLL or resetting mod state.
+/// `extern "C" fn() -> i32`: 0 reloaded, 1 not running, -1 busy.
+pub const RELOAD_CONFIG_EXPORT: &str = "viper_reload_config";
 /// Export name of an optional `[u16; HOME_DIR_LEN]` in a mod DLL (mods built before it existed
 /// lack it): the VIper folder (`%LOCALAPPDATA%\VIper\`, NUL-terminated, with a trailing
 /// separator), filled by the loader before the mod runs. A mod keeps `viper.toml`, its log, its

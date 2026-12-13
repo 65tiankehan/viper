@@ -157,8 +157,102 @@ pub fn slot_is_bound(value: u64, size_of_image: u32) -> bool {
 pub const PAGE_SIZE: usize = 0x2000;
 /// The code page: the first 4 KiB of [`PAGE_SIZE`].
 pub const CODE_SIZE: usize = 0x1000;
-/// Most mods the early stub calls.
-pub const MAX_EARLY: usize = 64;
+/// Most mods `viper_core` dispatches dynamically (at boot and via hot reload).
+pub const MAX_MODS: usize = 128;
+/// Most mods the early stub calls (each call is 12 bytes inside the 4 KiB code page).
+pub const MAX_EARLY: usize = 128;
+/// Named pipe prefix for `viper_core.dll` <-> `viper.exe --overlay` IPC (`\\.\pipe\VIperCore-<pid>`).
+pub const CORE_PIPE_PREFIX: &str = r"\\.\pipe\VIperCore-";
+
+/// Which root key shortcut triggered the in-game VIper overlay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootKey {
+    F10,
+    CtrlR,
+    MetaR,
+}
+
+impl RootKey {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            RootKey::F10 => "F10",
+            RootKey::CtrlR => "Ctrl+R",
+            RootKey::MetaR => "Cmd+R",
+        }
+    }
+}
+
+/// Edge-triggered root key detector for the in-game VIper overlay (`F10` or `Ctrl+R` or `Cmd/Win+R`).
+/// Allocation-free so both `viper_core.dll` (in-game hook) and `viper.exe --overlay` can share it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RootKeyDetector {
+    f10_down: bool,
+    ctrl_r_down: bool,
+    meta_r_down: bool,
+    last_trigger_ms: u64,
+}
+
+impl RootKeyDetector {
+    /// Minimum time between two consecutive triggers (prevents double-toggle on rapid polls).
+    pub const COOLDOWN_MS: u64 = 250;
+
+    pub const fn new() -> Self {
+        Self {
+            f10_down: false,
+            ctrl_r_down: false,
+            meta_r_down: false,
+            last_trigger_ms: 0,
+        }
+    }
+
+    /// Polls key state via `is_down(vk)` at monotonic timestamp `now_ms`.
+    /// Returns `Some(RootKey)` on the rising edge of `F10`, `Ctrl+R`, or `Win/Cmd+R`.
+    pub fn poll(&mut self, now_ms: u64, is_down: impl Fn(u8) -> bool) -> Option<RootKey> {
+        const VK_SHIFT: u8 = 0x10;
+        const VK_LSHIFT: u8 = 0xA0;
+        const VK_RSHIFT: u8 = 0xA1;
+        const VK_CONTROL: u8 = 0x11;
+        const VK_LCONTROL: u8 = 0xA2;
+        const VK_RCONTROL: u8 = 0xA3;
+        const VK_MENU: u8 = 0x12;
+        const VK_LMENU: u8 = 0xA4;
+        const VK_RMENU: u8 = 0xA5;
+        const VK_LWIN: u8 = 0x5B;
+        const VK_RWIN: u8 = 0x5C;
+        const VK_R: u8 = 0x52;
+        const VK_F10: u8 = 0x79;
+
+        let shift = is_down(VK_SHIFT) || is_down(VK_LSHIFT) || is_down(VK_RSHIFT);
+        let ctrl = is_down(VK_CONTROL) || is_down(VK_LCONTROL) || is_down(VK_RCONTROL);
+        let alt = is_down(VK_MENU) || is_down(VK_LMENU) || is_down(VK_RMENU);
+        let meta = is_down(VK_LWIN) || is_down(VK_RWIN);
+
+        let f10_now = is_down(VK_F10) && !ctrl && !alt && !shift && !meta;
+        let ctrl_r_now = ctrl && is_down(VK_R) && !alt && !shift && !meta;
+        let meta_r_now = meta && is_down(VK_R) && !alt && !shift && !ctrl;
+
+        let mut fired = None;
+        if f10_now && !self.f10_down {
+            fired = Some(RootKey::F10);
+        } else if ctrl_r_now && !self.ctrl_r_down {
+            fired = Some(RootKey::CtrlR);
+        } else if meta_r_now && !self.meta_r_down {
+            fired = Some(RootKey::MetaR);
+        }
+
+        self.f10_down = f10_now;
+        self.ctrl_r_down = ctrl_r_now;
+        self.meta_r_down = meta_r_now;
+
+        if let Some(k) = fired {
+            if self.last_trigger_ms == 0 || now_ms.saturating_sub(self.last_trigger_ms) >= Self::COOLDOWN_MS {
+                self.last_trigger_ms = now_ms;
+                return Some(k);
+            }
+        }
+        None
+    }
+}
 
 const TRAMP_OFF: usize = 0x000;
 const THUNK_OFF: usize = 0x040;

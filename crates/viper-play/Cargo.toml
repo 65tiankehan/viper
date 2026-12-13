@@ -14,6 +14,7 @@ path = "src/main.rs"
 blake3 = { version = "1", features = ["pure"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+viper-loader = { path = "../viper-loader" }
 viper-patch = { path = "../viper-patch" }
 viper-rt = { path = "../viper-rt" }
 
@@ -21,6 +22,7 @@ viper-rt = { path = "../viper-rt" }
 # The launcher's window (plain Win32).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security_Credentials",
     "Win32_System_Console",
@@ -31,6 +33,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
 ] }

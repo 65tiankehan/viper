@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! A game the player started from their own runtime or launcher (not from `viper.exe`):
 //!
 //! - the VIper launcher comes up beside it (`viper.exe --attach <game pid>`, the `viper.exe` the
@@ -91,7 +92,7 @@ pub fn notice(home: &str, mods: &[String]) -> String {
     let count = mods.iter().filter(|m| !m.eq_ignore_ascii_case(HOST_MOD)).count();
     read_file(&format!("{home}\\notice.txt"), 64 * 1024)
         .and_then(|b| notice_for(&String::from_utf8_lossy(&b), count))
-        .unwrap_or_else(|| format!("VIper loaded \u{b7} {count} mods \u{b7} F4 for the menu"))
+        .unwrap_or_else(|| format!("VIper loaded \u{b7} {count} mods \u{b7} F10 or Ctrl+R for VIper"))
 }
 
 /// Whether to hold this runtime's title until Play. `VIPER_HOLD=0` / `1` decides; otherwise only
@@ -248,8 +249,63 @@ pub fn release() {
     }
 }
 
+/// Starts `viper.exe --overlay --pid <pid> --mods <count>` silently in the background (no desktop
+/// launcher window pops up; the top-right badge shows over the game and F10 / Ctrl+R opens the
+/// in-game overlay). Falls back out of the runtime's job when allowed.
+pub fn start_overlay(home: &str, mods_count: usize) -> bool {
+    let pid = unsafe { GetCurrentProcessId() };
+    let Some(exe) = read_file(&format!("{home}\\launcher.txt"), 4096)
+        .map(|b| String::from(String::from_utf8_lossy(&b).trim()))
+        .filter(|p| !p.is_empty())
+    else {
+        log!("no launcher.txt in the VIper folder: the in-game overlay is not started");
+        return false;
+    };
+    let dir = exe.rsplit_once('\\').map(|(d, _)| String::from(d)).unwrap_or_default();
+    let app = wide(&exe);
+    let cwd = wide(&dir);
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    for flags in [CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW, CREATE_NO_WINDOW] {
+        let mut cmd = wide(&format!("\"{exe}\" --overlay --pid {pid} --mods {mods_count}"));
+        let mut si = StartupInfo { cb: 104, rest: [0; 100] };
+        si.cb = core::mem::size_of::<StartupInfo>() as u32;
+        let mut pi = ProcessInfo {
+            process: core::ptr::null_mut(),
+            thread: core::ptr::null_mut(),
+            pid: 0,
+            tid: 0,
+        };
+        let ok = unsafe {
+            CreateProcessW(
+                app.as_ptr(),
+                cmd.as_mut_ptr(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                0,
+                flags,
+                core::ptr::null_mut(),
+                if dir.is_empty() { core::ptr::null() } else { cwd.as_ptr() },
+                &si,
+                &mut pi,
+            )
+        } != 0;
+        if ok {
+            unsafe {
+                CloseHandle(pi.thread);
+                CloseHandle(pi.process);
+            }
+            log!("started the in-game VIper overlay host: {exe} (process {})", pi.pid);
+            return true;
+        }
+        log!("could not start overlay host {exe} (flags {flags:#x}, error {})", last_error());
+    }
+    false
+}
+
 /// Starts `viper.exe --attach <pid>` (the path in `<home>\launcher.txt`), out of the runtime's
 /// job when the job allows it.
+#[allow(dead_code)]
 pub fn start_launcher(home: &str) -> bool {
     let pid = unsafe { GetCurrentProcessId() };
     let Some(exe) = read_file(&format!("{home}\\launcher.txt"), 4096)

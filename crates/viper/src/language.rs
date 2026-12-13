@@ -113,6 +113,16 @@ impl Apply {
         Self { want, ..Self::default() }
     }
 
+    /// Schedules a live language switch if `want` changed (config hot-reload).
+    pub(crate) fn reset(&mut self, want: Option<String>) {
+        if self.want != want {
+            self.want = want;
+            self.done = false;
+            self.next_ms = 0;
+            self.tries = 0;
+        }
+    }
+
     /// Run on the home thread, every hook call (cheap: it looks at most twice a second).
     pub(crate) fn tick(&mut self, now: u64) {
         let Some(want) = self.want.as_deref() else { return };

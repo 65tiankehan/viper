@@ -513,6 +513,104 @@ mod imp {
 
         Ok(HookStatus::Installed)
     }
+
+    /// Restores direct `call rel32` / `jmp rel32` branch sites back to their stock targets
+    /// (`original_rva`). Sites that already point to `original_rva` are skipped cleanly.
+    /// Returns the number of sites restored.
+    ///
+    /// # Safety
+    /// `image_base..image_base + image_size` must be the mapped game image, and the caller must
+    /// ensure any relay pages stay mapped (which VIper's hot-reload loader guarantees).
+    pub unsafe fn restore_branch_sites(
+        image_base: usize,
+        image_size: usize,
+        calls: &[CallSite],
+        jumps: &[TailJumpSite],
+    ) -> Result<usize, String> {
+        let api = win32::api().ok_or_else(|| String::from("host Win32 APIs unavailable"))?;
+        let mut restored = 0usize;
+        let specs = calls
+            .iter()
+            .map(|c| (c.call_rva, c.original_rva, Opcode::Call))
+            .chain(jumps.iter().map(|j| (j.jump_rva, j.original_rva, Opcode::TailJump)));
+        for (site_rva, original_rva, opcode) in specs {
+            let Some(site_end) = (site_rva as usize).checked_add(BRANCH_LEN) else {
+                continue;
+            };
+            if site_end > image_size || (original_rva as usize) >= image_size {
+                continue;
+            }
+            let from = image_base + site_rva as usize;
+            let Some(stock) = encode_branch(from, image_base + original_rva as usize, opcode) else {
+                continue;
+            };
+            let actual = core::slice::from_raw_parts(from as *const u8, BRANCH_LEN);
+            if actual == stock {
+                continue;
+            }
+            if actual[0] != 0xE8 && actual[0] != 0xE9 {
+                continue;
+            }
+            let mut old = 0u32;
+            if (api.virtual_protect)(
+                from as *const c_void,
+                BRANCH_LEN,
+                PAGE_EXECUTE_READWRITE,
+                &mut old,
+            ) == 0
+            {
+                return Err(format!("VirtualProtect(RWX) restore at {from:#x} failed"));
+            }
+            core::ptr::copy_nonoverlapping(stock.as_ptr(), from as *mut u8, BRANCH_LEN);
+            let mut unused = 0u32;
+            (api.virtual_protect)(from as *const c_void, BRANCH_LEN, old, &mut unused);
+            (api.flush_instruction_cache)((api.get_current_process)(), from as *const c_void, BRANCH_LEN);
+            restored += 1;
+        }
+        Ok(restored)
+    }
+
+    /// Restores a detoured function prologue back to `original_prologue` if currently detoured.
+    /// Returns `true` if bytes were restored, `false` if already stock.
+    ///
+    /// # Safety
+    /// `image_base..image_base + image_size` must be the mapped game image, and the trampoline
+    /// must remain mapped for any in-flight thread.
+    pub unsafe fn restore_prologue(
+        image_base: usize,
+        image_size: usize,
+        func_rva: u32,
+        original_prologue: &[u8],
+    ) -> Result<bool, String> {
+        let api = win32::api().ok_or_else(|| String::from("host Win32 APIs unavailable"))?;
+        let len = original_prologue.len();
+        let Some(end) = (func_rva as usize).checked_add(len) else {
+            return Err(String::from("restore_prologue: RVA overflow"));
+        };
+        if len < 5 || end > image_size {
+            return Err(format!("restore_prologue: invalid range {func_rva:#x}+{len}"));
+        }
+        let target = image_base + func_rva as usize;
+        let actual = core::slice::from_raw_parts(target as *const u8, len);
+        if actual == original_prologue {
+            return Ok(false);
+        }
+        let mut old = 0u32;
+        if (api.virtual_protect)(
+            target as *const c_void,
+            len,
+            PAGE_EXECUTE_READWRITE,
+            &mut old,
+        ) == 0
+        {
+            return Err(format!("VirtualProtect(RWX) restore at {target:#x} failed"));
+        }
+        core::ptr::copy_nonoverlapping(original_prologue.as_ptr(), target as *mut u8, len);
+        let mut unused = 0u32;
+        (api.virtual_protect)(target as *const c_void, len, old, &mut unused);
+        (api.flush_instruction_cache)((api.get_current_process)(), target as *const c_void, len);
+        Ok(true)
+    }
 }
 
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
@@ -568,8 +666,27 @@ mod imp {
     ) -> Result<HookStatus, String> {
         Err(String::from("runtime hooks are only supported on Windows x86_64"))
     }
+
+    pub unsafe fn restore_branch_sites(
+        _image_base: usize,
+        _image_size: usize,
+        _calls: &[CallSite],
+        _jumps: &[TailJumpSite],
+    ) -> Result<usize, String> {
+        Err(String::from("runtime hooks are only supported on Windows x86_64"))
+    }
+
+    pub unsafe fn restore_prologue(
+        _image_base: usize,
+        _image_size: usize,
+        _func_rva: u32,
+        _original_prologue: &[u8],
+    ) -> Result<bool, String> {
+        Err(String::from("runtime hooks are only supported on Windows x86_64"))
+    }
 }
 
 pub use imp::{
     detour_prologue, is_branch_patched, is_prologue_patched, patch_bytes, redirect_with_tail_jumps,
+    restore_branch_sites, restore_prologue,
 };

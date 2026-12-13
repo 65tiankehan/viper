@@ -164,6 +164,22 @@ pub mod host {
     pub fn publish_cheats_policy(allowed: Option<bool>) {
         viper_rt::bus::publish_cheats_policy(allowed, viper_rt::sys::now_ms());
     }
+
+    /// Publishes which in-game overlay currently owns focus/input (`OVERLAY_NONE`,
+    /// `OVERLAY_LAUNCHER`, or `OVERLAY_MP_UI`). Lock-free.
+    pub fn publish_overlay_state(owner: u8) {
+        viper_rt::bus::publish_overlay_state(owner, viper_rt::sys::now_ms());
+    }
+
+    /// Returns the currently active in-game overlay owner (`OVERLAY_NONE` if closed or stale).
+    pub fn overlay_owner() -> u8 {
+        viper_rt::bus::overlay_owner(viper_rt::sys::now_ms())
+    }
+
+    /// Returns `true` if any in-game overlay (VIper launcher or mp-ui) is currently open.
+    pub fn any_overlay_open() -> bool {
+        viper_rt::bus::any_overlay_open(viper_rt::sys::now_ms())
+    }
 }
 
 /// Debug switch for diagnostic logging and tools (off by default). A mod turns it on from its
@@ -202,7 +218,7 @@ pub use runtime::log_file_name;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::game::State as GameState;
-    pub use crate::runtime::{dispatch, dispatch_early, queue_action, unload};
+    pub use crate::runtime::{dispatch, dispatch_early, queue_action, reload_config, unload};
     pub use viper_rt as rt;
 
     /// Lends a [`Game`](crate::Game) backed by `state` to `f`. For a hook other than the input
@@ -338,6 +354,13 @@ macro_rules! register {
         #[unsafe(no_mangle)]
         pub extern "C" fn viper_unload() -> i32 {
             $crate::__private::unload()
+        }
+
+        /// Reloads this mod's config and key bindings in place without remapping the DLL.
+        /// See `viper::__private::reload_config` for the result.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn viper_reload_config() -> i32 {
+            $crate::__private::reload_config()
         }
 
         // Stack probe for frames over a page (the MSVC `__chkstk` contract: probe `rax` bytes below
