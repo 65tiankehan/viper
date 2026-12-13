@@ -751,13 +751,11 @@ impl Runtime {
             if let Some(phone) = self.phone.as_mut() {
                 let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
                 if phone.wants_control_block(&table, &pad_state, now) {
-                    // Block game controls directly without setting bus::set_menu_blocking_until,
-                    // so another mod's pad_host carry_block never swallows Circle/B/Esc when the
-                    // player closes the 3D phone. Keep phone cancel controls enabled on every frame
-                    // so Circle/B/Backspace/Right-Click closes the 3D phone on the very first tap.
-                    viper_rt::engine::controls::disable_all_for(90);
-                    crate::controls::enable_any_thread(crate::controls::Control::named("INPUT_CELLPHONE_CANCEL"));
-                    crate::controls::enable_any_thread(crate::controls::Control::named("INPUT_FRONTEND_CANCEL"));
+                    // Disable stock phone nav & conflicting gameplay buttons individually
+                    // (disable_related = false, NO disable_all_for deadline, NO bus menu block)
+                    // so Circle/B/Backspace/Right-Click cancel controls stay 100% native on
+                    // every frame and close the 3D phone on the very first tap.
+                    block_phone_game_controls();
                     phone_blocked = true;
                 }
             }
@@ -1686,6 +1684,48 @@ fn block_menu_game_controls() {
     }
 }
 
+/// Controls kept enabled while the 3D Web Phone is active: phone-cancel actions (so Circle/B /
+/// Backspace / Right-Click closes the 3D phone natively on the first tap) plus walking/camera/
+/// driving sticks so holding the 3D phone feels like GTA VI's native phone.
+const PHONE_ALLOWED_CONTROLS: &[crate::controls::Control] = &[
+    crate::controls::Control::named("INPUT_CELLPHONE_CANCEL"),
+    crate::controls::Control::named("INPUT_PHONE_CANCEL"),
+    crate::controls::Control::named("INPUT_GAME_MENU_CANCEL"),
+    crate::controls::Control::named("INPUT_FRONTEND_CANCEL"),
+    crate::controls::Control::named("INPUT_SCRIPT_RRIGHT"),
+    crate::controls::MOVE_LR,
+    crate::controls::MOVE_UD,
+    crate::controls::Control::named("INPUT_MOVE_UP_ONLY"),
+    crate::controls::Control::named("INPUT_MOVE_DOWN_ONLY"),
+    crate::controls::Control::named("INPUT_MOVE_LEFT_ONLY"),
+    crate::controls::Control::named("INPUT_MOVE_RIGHT_ONLY"),
+    crate::controls::LOOK_LR,
+    crate::controls::LOOK_UD,
+    crate::controls::VEH_ACCELERATE,
+    crate::controls::Control::named("INPUT_VEH_BRAKE"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_LR"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_UD"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_UP_ONLY"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_DOWN_ONLY"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_LEFT_ONLY"),
+    crate::controls::Control::named("INPUT_VEH_MOVE_RIGHT_ONLY"),
+];
+
+fn should_block_for_phone(ctrl: crate::controls::Control) -> bool {
+    !PHONE_ALLOWED_CONTROLS.contains(&ctrl)
+}
+
+fn block_phone_game_controls() {
+    // Use `disable_any_thread` (disable_related = false) and never `disable_all_for`, because
+    // `disable_all_for`'s global deadline cannot be overridden by `ENABLE_CONTROL_ACTION` and
+    // `disable_with_related_raw` on Circle/B combat actions would also suppress phone cancel.
+    for &ctrl in MENU_BLOCKED_CONTROLS {
+        if should_block_for_phone(ctrl) {
+            crate::controls::disable_raw(ctrl);
+        }
+    }
+}
+
 /// The rows as the movie takes them: one per line, `kind \t label \t detail`.
 fn encode_rows(rows: &[Row]) -> String {
     let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
@@ -1762,5 +1802,35 @@ mod tests {
             .filter(|&t| g.admit(t, 0, vec![]).0 == Admit::Defer { new_thread: true })
             .count();
         assert_eq!(new, FOREIGN_THREADS_LOGGED);
+    }
+
+    #[test]
+    fn phone_block_never_disables_cancel_or_movement() {
+        for name in [
+            "INPUT_CELLPHONE_CANCEL",
+            "INPUT_PHONE_CANCEL",
+            "INPUT_GAME_MENU_CANCEL",
+            "INPUT_FRONTEND_CANCEL",
+            "INPUT_SCRIPT_RRIGHT",
+        ] {
+            assert!(
+                !should_block_for_phone(crate::controls::Control::named(name)),
+                "{name} must stay enabled so B/Circle/Esc closes the 3D phone natively"
+            );
+        }
+        for name in [
+            "INPUT_CELLPHONE_SELECT",
+            "INPUT_CELLPHONE_UP",
+            "INPUT_CELLPHONE_DOWN",
+            "INPUT_PHONE_SELECT",
+            "INPUT_FRONTEND_ACCEPT",
+            "INPUT_ENTER",
+            "INPUT_JUMP",
+        ] {
+            assert!(
+                should_block_for_phone(crate::controls::Control::named(name)),
+                "{name} must be blocked while the 3D web phone is active"
+            );
+        }
     }
 }
