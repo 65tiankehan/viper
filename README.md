@@ -212,14 +212,17 @@ The game runs on [**VIctory-NVIDIA**](https://github.com/trustno1-coder/VIctory-
 RTX fixes, 1440p output, DLSS and frame generation support. `viper.exe` carries it under the
 GPL-3.0; `viper --license` says where the exact source is.
 
+### Main Contributors
+
+- **□ΞnCrypTΞD□** (`@.encryptedstudios`) — Encrypted GTA VI Trainer, Vehicle Tracker Remover, Max Fitness Stats, GTA VI native & mod research (VISE / VIduty / Hot Coffee)
+- **Anna (𝕯𝖗𝖆𝖞𝖙𝖍𝖎)** (`@draythianna.com`, [GitHub](https://github.com/Draythianna)) — Model Replacement maintainer, Keyboard and Mouse Settings, Local Music Player (Auto-Bridge), Discord Rich Presence
+
 ### Community Mod Creators, Maintainers & Contributors
 
 Full clickable Discord & GitHub profile links for every mod live on [viper-mods.com](https://viper-mods.com) and in each mod's repository under [github.com/viper-mods](https://github.com/viper-mods).
 
-- **□ΞnCrypTΞD□** (`@.encryptedstudios`) — Encrypted GTA VI Trainer, Vehicle Tracker Remover, Max Fitness Stats
 - **Kexscracker II** (`@kexscracker2`) — Remove Flight Ceiling / Aircraft Tools prototype
 - **KucaMeow** (`@kucameow`, [GitHub](https://github.com/KucaMeow)) — Appearance Menu maintainer, custom-model research, VODKA `.viper` RWX/RW split & `RETAIL_BUILD` fix
-- **Anna (𝕯𝖗𝖆𝖞𝖙𝖍𝖎)** (`@draythianna.com`, [GitHub](https://github.com/Draythianna)) — Model Replacement maintainer, Keyboard and Mouse Settings, Local Music Player (Auto-Bridge), Discord Rich Presence
 - **DrTai** (`@dr.tai`, [GitHub](https://github.com/whovswho802-lang)) — Spotify Radio, Local Music Player
 - **NoclipFPV (NoClip)** (`@noclip2993`) — First Person View, FPV Drone, Wheel Support
 - **Squirtles** ([GitHub](https://github.com/Squirtles), [Discord](https://discord.gg/squirtles), [Website](https://squirtles.org)) — Viper FPS, Squirtles VIper Trainer
