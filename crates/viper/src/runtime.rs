@@ -1693,6 +1693,7 @@ const PHONE_ALLOWED_CONTROLS: &[crate::controls::Control] = &[
     crate::controls::Control::named("INPUT_GAME_MENU_CANCEL"),
     crate::controls::Control::named("INPUT_FRONTEND_CANCEL"),
     crate::controls::Control::named("INPUT_SCRIPT_RRIGHT"),
+    crate::controls::Control::named("INPUT_FRONTEND_RRIGHT"),
     crate::controls::MOVE_LR,
     crate::controls::MOVE_UD,
     crate::controls::Control::named("INPUT_MOVE_UP_ONLY"),

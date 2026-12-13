@@ -355,13 +355,15 @@ impl PhoneRuntime {
         let close_down = table.is_down(Key::Backspace)
             || table.is_down(Key::Escape)
             || (pad_state.buttons & pad::BTN_B) != 0;
+        // NOTE: Do NOT call `controls::disable_all_for(0)` here!
+        // `Controls_DisableAllFor` unconditionally calls `Controls_DisableEveryAction`
+        // for the current frame, which would black out Circle/B/Backspace/Escape and
+        // prevent GTA VI's native phone UI / TaskT354 from closing the 3D phone.
         if close_down {
             self.closing_until = now.saturating_add(500);
-            viper_rt::engine::controls::disable_all_for(0);
             return false;
         }
         if now < self.closing_until {
-            viper_rt::engine::controls::disable_all_for(0);
             return false;
         }
         true
@@ -461,14 +463,8 @@ impl PhoneRuntime {
                 Key::Left | Key::Numpad4 => push_nav(nav::LEFT),
                 Key::Right | Key::Numpad6 => push_nav(nav::RIGHT),
                 Key::Enter | Key::Numpad5 => push_nav(nav::SELECT),
-                Key::Q => {
-                    push_nav(nav::TAB_PREV);
-                    let _ = surface::send_message(br#"{"type":"tab","dir":-1}"#);
-                }
-                Key::E => {
-                    push_nav(nav::TAB_NEXT);
-                    let _ = surface::send_message(br#"{"type":"tab","dir":1}"#);
-                }
+                Key::Q => push_nav(nav::TAB_PREV),
+                Key::E => push_nav(nav::TAB_NEXT),
                 _ => {}
             }
         }
@@ -479,14 +475,8 @@ impl PhoneRuntime {
                 PadButton::Left => push_nav(nav::LEFT),
                 PadButton::Right => push_nav(nav::RIGHT),
                 PadButton::A => push_nav(nav::SELECT),
-                PadButton::Lb => {
-                    push_nav(nav::TAB_PREV);
-                    let _ = surface::send_message(br#"{"type":"tab","dir":-1}"#);
-                }
-                PadButton::Rb => {
-                    push_nav(nav::TAB_NEXT);
-                    let _ = surface::send_message(br#"{"type":"tab","dir":1}"#);
-                }
+                PadButton::Lb => push_nav(nav::TAB_PREV),
+                PadButton::Rb => push_nav(nav::TAB_NEXT),
                 _ => {}
             }
         }
