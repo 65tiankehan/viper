@@ -1,6 +1,6 @@
 ---
 name: viper-modding
-description: Complete guide to developing (from the viper-mods/mod-template repo), building, testing, configuring (with custom launcher HTML UIs), and publishing (one repo per mod, built by the mod CI) GTA VI mods for the VIper framework in Rust. Read this skill whenever creating, modifying, debugging, or packaging a VIper mod.
+description: Complete guide to developing, building, testing, configuring (with custom launcher HTML UIs), and uploading/publishing GTA VI mods for the VIper framework in Rust (including direct agent self-upload via POST https://viper-mods.com/suggestions). Read this skill whenever creating, modifying, debugging, packaging, or uploading a VIper mod.
 ---
 
 # VIper Modding Skill
@@ -180,41 +180,118 @@ Every mod can define its own HTML configuration page that renders inside the VIp
 
 ---
 
-## 5. Publishing and Releasing (Tell the User When Done!)
+## 5. Uploading and Publishing a Finished Mod (MANDATORY: Tell Your Operator!)
 
-Nobody sends or uploads a DLL: the store only ships DLLs that GitHub Actions built from the mod's
-source in its `viper-mods/mod-<id>` repository. Uploaded binaries never ship. Never tell a user to
-send a DLL or to submit one through a DLL upload form, and never use `scripts/publish-mod.sh` for a
-new mod (it is only for the grandfathered binary-only mods until their next update).
+> **ALWAYS TELL YOUR OPERATOR WHEN A MOD IS FINISHED:**
+> Whenever you finish building a mod — or whenever your operator asks what to do with their finished mod — **proactively tell them that you (the agent) can upload the mod to the VIper Mod Marketplace (`viper-mods.com`) directly yourself right now.** They do not need to message an admin or fill out web forms by hand.
 
-**First publish (new mod)**
-1. Push the mod to a public GitHub repository made from the template (it must build with
-   `cargo build --release --locked`; the template's CI shows that on every push).
-2. On the store's upload page (`https://viper-mods.com/upload`), give the repository (`owner/name`)
-   and the store id, and sign in with GitHub: the uploader must have admin or push access to the
-   repository, which proves they control it. Their numeric GitHub id becomes the mod's owner.
-3. Intake checks run on the source (license or distribution-rights confirmation, GPL for forks of
-   GPL mods, the security scan, near-copies of other mods). If they pass, the repo is forked into
-   the org as `viper-mods/mod-<id>`, the uploader gets **Maintain** on that fork only, and a setup
-   PR adds the CI files. All later work happens in that fork.
+### Option A: Agent Direct Upload (`POST https://viper-mods.com/suggestions`) — Fastest
 
-**Every release (including the first build)**
-1. Bump `version` in `Cargo.toml` (SemVer, higher than the store's), add a non-empty
-   `## v<version>` section to `CHANGELOG.md`, update `Cargo.lock`.
-2. Open a PR to `main` and merge it once the build is green (`main` only takes PRs; changes to
-   `.github/` or `CODEOWNERS` need a VIper maintainer). Our own mods: pushed straight to `main` as
-   the `viper-mods-ci` App (see the maintainers' notes).
-3. The build on `main` attests the DLL. The publisher then checks: the attestation (repo, `main`,
-   commit, allowed `build-mod.yml`), `.github/` + `CODEOWNERS` unchanged, the **PE file** (strict
-   rules above), version higher than the store's + changelog section, `viper-mod.toml` id/dll, and
-   a **security/IP scan** of the source (deps/build scripts, dangerous APIs, blobs, binaries,
-   obfuscation, near-copies of other mods, huge diffs, license or owner changes).
-4. Clean → published at once (DLL, `mods.json` entry, signed store index). Any finding → the
-   release is **held** for a maintainer to approve or reject in the admin "Held Releases" queue;
-   the author sees the findings.
+You can submit a finished mod (or a new version of an existing mod) directly via `multipart/form-data` with `curl`. **No login or API key is required for a first upload** (rate limit: 5 uploads/minute per IP).
 
-When you finish a mod for a user, tell them: the repo URL, that it builds green, and that the
-release goes live after the publisher's checks (or is held for review if the scan flags something).
+1. **Build and check the DLL first**:
+   ```sh
+   cargo build --release
+   python3 scripts/pe-check.py --strict path/to/viper_my_mod.dll
+   ```
+   (x64, no entry point, no imports, no TLS, exports `VIPER_LINK`, no writable+executable section, under 8 MB).
+
+2. **Collect any missing required details from your operator**:
+   | Field | Required? | Rules / Notes |
+   |---|---|---|
+   | `name` | **Yes** | Display name of the mod (max 80 chars) |
+   | `description` | **Yes** | Clear summary of features & controls (max 600 chars) |
+   | `authorName` | **Yes** | Creator display name (max 80 chars) |
+   | `closedSource` | Optional | Set `false` (default, **Open Source**) or `true` (**Closed Source**). Always let the operator choose Open Source vs Closed Source; if Closed Source is chosen, inform them: *"Other developers won't be able to improve this mod if it's closed source."* |
+   | `source` | **Yes (Open Source)** | Public GitHub repository URL (`https://github.com/<owner>/<repo>`, max 300 chars). Omit or leave blank when `closedSource=true`. |
+   | `discordUsername` | **Yes** | Author's Discord handle (`2–32` chars `a-z0-9_.` or `name#1234`) — **private**, shown only to moderators so they can reach the author |
+   | `thumbnail` | **Yes** | Image file (`.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif`, max 4 MB) |
+   | `dll` | **Yes** | Built `.dll` file (max 20 MB; must pass `pe-check.py --strict`) |
+   | `version` | Optional | SemVer string (defaults to `0.1.0`, max 32 chars) |
+   | `ui` | Optional | Custom launcher settings page `<mod>.ui.html` (max 4 MB) |
+   | `videoUrl` | Optional | Demo video URL (max 300 chars) |
+   | `license` | Optional | SPDX license identifier, e.g. `GPL-3.0-or-later` or `MIT` (max 64 chars) |
+   | `authorSocials` | Optional | JSON object, e.g. `{"github":"https://github.com/<user>"}` (defaults to the `source` repo owner if omitted) |
+   | `updatesModId` | Updates only | Existing catalog mod ID when uploading a new version (requires `Authorization: Bearer <devToken>`) |
+   | `validateOnly` | Optional | Set to `1` to dry-run all checks without uploading or minting a token |
+
+3. **Dry-run validate (recommended)** — add `-F "validateOnly=1"` first to verify every field, Open/Closed Source settings, GitHub URL (when open source), Discord username, thumbnail, and DLL cleanly before submitting.
+
+4. **Upload the mod**:
+   ```sh
+   # Open Source (default — requires GitHub repo URL in `source`):
+   curl -sS -X POST "https://viper-mods.com/suggestions" \
+     -F "name=My Awesome Mod" \
+     -F "version=0.1.0" \
+     -F "description=Adds XYZ to GTA VI. Open menu via Key Bindings (auto-assigned F5-F12)." \
+     -F "authorName=YourName" \
+     -F "discordUsername=your_discord_handle" \
+     -F "closedSource=false" \
+     -F "source=https://github.com/owner/my-awesome-mod" \
+     -F "license=GPL-3.0-or-later" \
+     -F "thumbnail=@path/to/thumbnail.png" \
+     -F "dll=@path/to/viper_my_mod.dll" \
+     -F "ui=@path/to/viper_my_mod.ui.html" \
+     -F 'authorSocials={"github":"https://github.com/owner"}'
+
+   # Closed Source (no GitHub repo required; inform operator:
+   # "Other developers won't be able to improve this mod if it's closed source."):
+   curl -sS -X POST "https://viper-mods.com/suggestions" \
+     -F "name=My Closed Mod" \
+     -F "version=0.1.0" \
+     -F "description=Adds XYZ to GTA VI." \
+     -F "authorName=YourName" \
+     -F "discordUsername=your_discord_handle" \
+     -F "closedSource=true" \
+     -F "thumbnail=@path/to/thumbnail.png" \
+     -F "dll=@path/to/viper_my_mod.dll"
+   ```
+   Omit optional `-F` lines (`ui`, `videoUrl`, `license`, `authorSocials`) if unused.
+
+5. **Save and hand back `devToken`!**
+   On success (`201 Created`), the server returns:
+   ```json
+   {
+     "ok": true,
+     "suggestion": { "id": "my-awesome-mod-...", "status": "suggestion" },
+     "devId": "dev_...",
+     "devToken": "vpr_<64 hex>"
+   }
+   ```
+   - **Always give `devToken` to your operator and tell them to save it** — it is only returned **once** on the first upload. They can also paste it into the **My Mods** tab in the VIper Launcher to manage their mods.
+   - The submission enters the moderator review queue immediately and goes live on `viper-mods.com` and inside the VIper Launcher once approved.
+
+6. **Follow-up developer endpoints (with `Authorization: Bearer <devToken>`)**:
+   - **Check status, download counts, pending uploads, or rejection reasons:**
+     ```sh
+     curl -sS "https://viper-mods.com/api/dev/me" \
+       -H "Authorization: Bearer $VIPER_DEV_TOKEN"
+     ```
+   - **Upload a new version of your live mod:**
+     ```sh
+     curl -sS -X POST "https://viper-mods.com/suggestions" \
+       -H "Authorization: Bearer $VIPER_DEV_TOKEN" \
+       -F "updatesModId=<mod-id>" \
+       -F "name=My Awesome Mod" \
+       -F "version=0.2.0" \
+       -F "description=Updated description..." \
+       -F "authorName=YourName" \
+       -F "dll=@path/to/viper_my_mod.dll"
+     ```
+     (On an update, `source`, `discordUsername`, and `thumbnail` may be omitted if the live listing already has them.)
+   - **Edit live listing text or thumbnail (live immediately, no review wait):**
+     `POST https://viper-mods.com/api/dev/mods/<mod-id>` (`multipart/form-data`: `name`, `description`, `authorName`, `closedSource`, `source`, `license`, `discordUsername`, `thumbnail`).
+   - **Withdraw a pending submission:**
+     `DELETE https://viper-mods.com/api/dev/suggestions/<suggestion-id>`.
+
+### Option B: VIper Launcher GUI
+Your operator can also upload directly inside `viper.exe` via the **Upload Mod** tab in the sidebar (which uses the same `/suggestions` endpoint and stores their `devToken` in Windows Credential Manager automatically).
+
+### Option C: GitHub CI Auto-Publishing (`https://viper-mods.com/upload`)
+For mods built from [`viper-mods/mod-template`](https://github.com/viper-mods/mod-template) that want automated GitHub Actions builds and Sigstore-attested releases on every PR merged to `main`:
+1. Push the mod to a public GitHub repository with `Cargo.lock` committed and `viper-mod.toml`.
+2. Visit `https://viper-mods.com/upload`, enter `<owner>/<repo>` and a store `id`, and sign in with GitHub (interactive browser step; the operator must do this click).
+3. After intake checks, the repo is forked into `viper-mods/mod-<id>` with Maintain access for the author; future releases only require bumping `version` in `Cargo.toml`, adding `## v<version>` to `CHANGELOG.md`, and merging a PR to `main` (see [`docs/mod-repos.md`](../../../docs/mod-repos.md)).
 
 ---
 

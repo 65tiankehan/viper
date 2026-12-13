@@ -206,7 +206,8 @@ async function handle(msg: Record<string, any>) {
             { thumbnail: msg.thumbnail_path }
           );
           // Cleared fields are sent too, so a source or license can be removed.
-          fd.set("source", msg.source ?? "");
+          fd.set("source", msg.closed_source ? "" : msg.source ?? "");
+          fd.set("closedSource", msg.closed_source ? "true" : "false");
           fd.set("license", msg.license ?? "");
           await api("POST", `${SITE}/api/dev/mods/${encodeURIComponent(msg.id)}`, fd);
           push({ toast: `Saved ${msg.name}: live on the marketplace now.` });
@@ -240,7 +241,8 @@ async function handle(msg: Record<string, any>) {
             discordUsername: msg.discord_username || "",
             authorSocials: JSON.stringify(socials),
             videoUrl: msg.video_url || "",
-            source: msg.source || "",
+            source: msg.closed_source ? "" : msg.source || "",
+            closedSource: msg.closed_source ? "true" : "false",
             updatesModId: msg.updates_mod_id || "",
           },
           { dll: msg.dll_path, ui: msg.ui_path, thumbnail: msg.thumbnail_path }

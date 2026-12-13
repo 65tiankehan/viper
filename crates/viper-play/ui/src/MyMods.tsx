@@ -31,7 +31,7 @@ export interface DevAccount {
   devId: string;
   name: string;
   totalDownloads: number;
-  mods: (StoreModItem & { downloads: number; discordUsername?: string | null; needsGithubSource?: boolean })[];
+  mods: (StoreModItem & { downloads: number; discordUsername?: string | null; closedSource?: boolean; needsGithubSource?: boolean })[];
   pending: DevPendingUpload[];
   rejected?: DevRejectedUpload[];
 }
@@ -77,6 +77,7 @@ export function MyMods(p: Props) {
   const [fDesc, setFDesc] = useState("");
   const [fAuthor, setFAuthor] = useState("");
   const [fSource, setFSource] = useState("");
+  const [fClosedSource, setFClosedSource] = useState(false);
   const [fLicense, setFLicense] = useState("");
 
   const editing = p.account?.mods.find((m) => m.id === editId) ?? null;
@@ -86,11 +87,12 @@ export function MyMods(p: Props) {
     setFDesc(m.description);
     setFAuthor(authorName(m.author));
     setFSource(m.source || "");
+    setFClosedSource(Boolean(m.closedSource));
     setFLicense(m.license || "");
     p.setThumbPath("");
     if (focusSource) window.setTimeout(() => document.getElementById("dev-source")?.focus(), 0);
   };
-  const fSourceError = githubSourceError(fSource);
+  const fSourceError = fClosedSource ? null : githubSourceError(fSource);
   const saveEdit = () => {
     if (!editing || !fName.trim() || !fDesc.trim() || fSourceError) return;
     send({
@@ -99,7 +101,8 @@ export function MyMods(p: Props) {
       name: fName.trim(),
       description: fDesc.trim(),
       author_name: fAuthor.trim(),
-      source: fSource.trim(),
+      source: fClosedSource ? "" : fSource.trim(),
+      closed_source: fClosedSource,
       license: fLicense.trim(),
       thumbnail_path: p.thumbPath.trim(),
     });
@@ -429,26 +432,56 @@ export function MyMods(p: Props) {
                   onChange={(e) => setFDesc(e.target.value)}
                 />
               </div>
-              <div className="modal-field">
-                <label htmlFor="dev-source">{t("mymods.edit.sourceLabel")}</label>
-                <input
-                  id="dev-source"
-                  className="modal-input"
-                  type="url"
-                  required
-                  placeholder="https://github.com/owner/repo"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(fSourceError)}
-                  value={fSource}
-                  onChange={(e) => setFSource(e.target.value)}
-                />
-                {fSourceError ? (
-                  <span className="field-error">{fSourceError}</span>
-                ) : (
-                  <span className="field-hint">{githubSourceHint()}</span>
+              <div className="modal-field full">
+                <label>Source Availability *</label>
+                <div className="source-mode-toggle" role="radiogroup" aria-label="Source Availability">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!fClosedSource}
+                    className={`source-mode-btn ${!fClosedSource ? "active" : ""}`}
+                    onClick={() => setFClosedSource(false)}
+                  >
+                    Open Source
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={fClosedSource}
+                    className={`source-mode-btn ${fClosedSource ? "active" : ""}`}
+                    onClick={() => setFClosedSource(true)}
+                  >
+                    Closed Source
+                  </button>
+                </div>
+                {fClosedSource && (
+                  <div className="closed-source-notice" role="status">
+                    Other developers won&apos;t be able to improve this mod if it&apos;s closed source.
+                  </div>
                 )}
               </div>
+              {!fClosedSource && (
+                <div className="modal-field">
+                  <label htmlFor="dev-source">{t("mymods.edit.sourceLabel")}</label>
+                  <input
+                    id="dev-source"
+                    className="modal-input"
+                    type="url"
+                    required
+                    placeholder="https://github.com/owner/repo"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={Boolean(fSourceError)}
+                    value={fSource}
+                    onChange={(e) => setFSource(e.target.value)}
+                  />
+                  {fSourceError ? (
+                    <span className="field-error">{fSourceError}</span>
+                  ) : (
+                    <span className="field-hint">{githubSourceHint()}</span>
+                  )}
+                </div>
+              )}
               <div className="modal-field">
                 <label htmlFor="dev-license">{t("mymods.edit.licenseLabel")}</label>
                 <input id="dev-license" className="modal-input" value={fLicense} onChange={(e) => setFLicense(e.target.value)} />

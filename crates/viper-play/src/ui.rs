@@ -494,6 +494,8 @@ struct UiStoreMod {
     #[serde(default)]
     source: String,
     #[serde(default)]
+    closed_source: bool,
+    #[serde(default)]
     license: String,
     #[serde(default)]
     min_viper_version: Option<String>,
@@ -816,6 +818,8 @@ enum IpcAction {
         video_url: String,
         #[serde(default)]
         source: String,
+        #[serde(default)]
+        closed_source: bool,
         dll_path: String,
         #[serde(default)]
         ui_path: String,
@@ -837,6 +841,8 @@ enum IpcAction {
         author_name: String,
         #[serde(default)]
         source: String,
+        #[serde(default)]
+        closed_source: bool,
         #[serde(default)]
         license: String,
         #[serde(default)]
@@ -4330,13 +4336,14 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             state().dev_token_shown = show;
             redraw_state();
         }
-        IpcAction::DevEdit { id, name, description, author_name, source, license, thumbnail_path } => {
+        IpcAction::DevEdit { id, name, description, author_name, source, closed_source, license, thumbnail_path } => {
             spawn_dev_action(hwnd, move |token| {
                 use crate::dev_account::Field;
                 let mut form = vec![
                     Field::Text("name", name.trim().into()),
                     Field::Text("description", description.trim().into()),
-                    Field::Text("source", source.trim().into()),
+                    Field::Text("source", if closed_source { String::new() } else { source.trim().into() }),
+                    Field::Text("closedSource", if closed_source { "true" } else { "false" }.into()),
                     Field::Text("license", license.trim().into()),
                 ];
                 if !author_name.trim().is_empty() {
@@ -4376,6 +4383,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             author_website,
             video_url,
             source,
+            closed_source,
             dll_path,
             ui_path,
             thumbnail_path,
@@ -4417,12 +4425,14 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                         Field::Text("description", description.trim().into()),
                         Field::Text("authorName", author_name.trim().into()),
                         Field::Text("authorSocials", socials_json),
+                        Field::Text("closedSource", if closed_source { "true" } else { "false" }.into()),
                         Field::File("dll", dll),
                     ];
+                    let effective_source = if closed_source { String::new() } else { source };
                     for (k, v) in [
                         ("discordUsername", &discord_username),
                         ("videoUrl", &video_url),
-                        ("source", &source),
+                        ("source", &effective_source),
                         ("updatesModId", &updates_mod_id),
                     ] {
                         if !v.trim().is_empty() {

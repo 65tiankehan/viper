@@ -3425,6 +3425,44 @@ button {
   border-radius: 8px;
   font-size: 13px;
 }
+.source-mode-toggle {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  width: fit-content;
+}
+.source-mode-btn {
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim, #9aa3b2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.source-mode-btn:hover {
+  color: var(--text);
+}
+.source-mode-btn.active {
+  background: rgba(255, 62, 138, 0.18);
+  border-color: rgba(255, 62, 138, 0.5);
+  color: var(--text);
+}
+.closed-source-notice {
+  margin-top: 8px;
+  padding: 10px 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(217, 119, 6, 0.12);
+  color: #fcd34d;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 
 /* Key Bindings Tab */
 .keybinds-view {
