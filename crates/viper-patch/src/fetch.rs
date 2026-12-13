@@ -221,7 +221,16 @@ pub fn is_web_url(url: &str) -> bool {
 
 /// Downloads a file that must be exactly `size` bytes with SHA-256 `sha256`.
 pub fn get_checked(url: &str, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
-    let data = curl_to_memory(url, &[], size, None, Some(size))?;
+    get_checked_inner(url, size, sha256, None)
+}
+
+/// [`get_checked`] that can be abandoned early via `abort` (kills `curl` immediately).
+pub fn get_checked_abort(url: &str, size: u64, sha256: &str, abort: &Abort) -> Result<Vec<u8>, String> {
+    get_checked_inner(url, size, sha256, Some(abort))
+}
+
+fn get_checked_inner(url: &str, size: u64, sha256: &str, abort: Option<&Abort>) -> Result<Vec<u8>, String> {
+    let data = curl_to_memory(url, &[], size, abort, Some(size))?;
     if data.len() as u64 != size || !sha256_hex(&data).eq_ignore_ascii_case(sha256) {
         return Err(format!(
             "{url}: the download is not the file that was signed (size or SHA-256 differs)"

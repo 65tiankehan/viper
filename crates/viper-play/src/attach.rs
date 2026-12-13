@@ -120,19 +120,39 @@ pub fn game_exe(pid: u32, wait: std::time::Duration) -> Option<PathBuf> {
     }
 }
 
-/// Play for the attached game: lets a held title go, brings the game's window to the front.
-/// `false`: no game attached (Play starts one as usual).
-pub fn play() -> bool {
+/// Play for the attached game: lets a held title go, brings the game's window to the front, and
+/// returns its PID so the launcher can supervise phone surfaces until it exits.
+/// `None`: no game attached (Play starts one as usual).
+pub fn play() -> Option<u32> {
     let pid = ATTACHED.swap(0, Ordering::AcqRel);
     if pid == 0 {
-        return false;
+        return None;
     }
     println!("attach         Play: the game in process {pid} goes on");
     play_event(pid);
     forget(pid);
     front(pid);
-    true
+    Some(pid)
 }
+
+/// Waits until process `pid` exits (used to keep the 3D phone surface host alive for an attached
+/// game and cleanly terminate it as soon as the game closes).
+#[cfg(windows)]
+pub fn wait_exit(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+    // SAFETY: handle is opened and closed cleanly within this function.
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, INFINITE);
+            CloseHandle(h);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn wait_exit(_pid: u32) {}
 
 /// The launcher is closing: a held title goes on at once (not 10 s later).
 pub fn let_go() {

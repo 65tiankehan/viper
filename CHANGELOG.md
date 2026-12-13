@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.4 - 2026-12-13
+> Mods with interactive 3D in-hand web phone UIs (like Crime Syndicate v0.5.0) now work out of the box across every runtime. VIper automatically downloads the Chromium phone surface host once on first use and manages its lifecycle cleanly alongside your game.
+
+- **3D Web Phone Surface Host (`surface_host`)**: supervises `active_phone.toml` + `phone_surface.shm` across all launch paths (Play, CLI, `--attach` from VODKA/Clancy/LARP launchers, and open launcher GUI), watching the runtime folder, game folder, `game/bin`, and live loader status folders, and cleanly terminating the full Chromium process tree on game or launcher exit.
+- **Automatic one-time CEF host download**: when an active phone mod requests `cef` and `phone_surface.shm` is live, VIper automatically downloads and SHA-256-verifies `cef-host-v1.zip` (172 MB) once into `%LOCALAPPDATA%\VIper\surfaces\cef\` (players without phone mods never download it).
+- **Custom producer & `surface.toml` fix**: forwards `--app-dir`, `--url`, and `--fps 30` even when a producer's `surface.toml` omits `{app_dir}`, `{url}`, or `--fps`, and checks `viper.phone_surface_producer` in both `%LOCALAPPDATA%\VIper\viper.toml` and `<game>\viper.toml`.
+
 ## v0.3.3 - 2026-12-13
 > Developers and maintainers can now deliver private test/hotfix builds and unlisted pre-release mods exclusively to one or multiple signed-in VIper accounts (`@username`). Private builds and DLLs are strictly session-gated server-side with zero public catalog exposure, and install in one click with automatic rollback backup.
 

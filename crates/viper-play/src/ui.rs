@@ -2537,6 +2537,62 @@ fn mods_base() -> PathBuf {
     viper_patch::loader::home().unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Background 3D phone surface supervisor when the launcher GUI stays open beside a live game.
+static LIVE_SURFACE: Mutex<Option<(u32, crate::surface_host::SurfaceSupervisor)>> = Mutex::new(None);
+
+/// Stops any background 3D phone surface supervisor owned by the launcher GUI.
+pub fn stop_live_surface() {
+    if let Some((_, sup)) = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        sup.stop();
+    }
+}
+
+/// Ensures a background 3D phone surface supervisor is running while `running` names a live game,
+/// and tears it down as soon as the game exits.
+fn sync_live_surface(
+    running: Option<&viper_patch::loader::StatusFile>,
+    fallback_game_dir: Option<&Path>,
+    offline_mode: bool,
+) {
+    let live = running.filter(|st| st.live);
+    let mut slot = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner());
+    match live {
+        Some(st) => {
+            if slot.as_ref().is_some_and(|(pid, _)| *pid == st.pid) {
+                return;
+            }
+            if let Some((_, old)) = slot.take() {
+                old.stop();
+            }
+            let program_dir = viper_patch::cli::program_dir();
+            let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
+            let game_dir = Path::new(&st.game_exe)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(PathBuf::from)
+                .or_else(|| fallback_game_dir.map(PathBuf::from))
+                .unwrap_or_else(|| program_dir.clone());
+            let runtime_dir = Path::new(&st.runtime_exe)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(PathBuf::from);
+            let sup = crate::surface_host::SurfaceSupervisor::start(
+                game_dir,
+                program_dir,
+                viper_home,
+                runtime_dir,
+                offline_mode,
+            );
+            *slot = Some((st.pid, sup));
+        }
+        None => {
+            if let Some((_, old)) = slot.take() {
+                old.stop();
+            }
+        }
+    }
+}
+
 /// Reads the running game's status (and, with `list`, every runtime) and posts it to the window.
 fn post_runtimes(hwnd: HWND, list: bool) {
     let Some(home) = viper_patch::loader::home() else { return };
@@ -5169,6 +5225,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     if let Some(l) = list {
                         s.your_runtimes = l;
                     }
+                    sync_live_surface(running.as_ref(), s.game_dir.as_deref(), s.offline_mode);
                     s.running = running;
                     s.saves_import = saves_import;
                 }
@@ -5538,6 +5595,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             PAINT_BG.load(Ordering::Relaxed) as LRESULT
         }
         WM_CLOSE => {
+            stop_live_surface();
             if PAINT_FAILED.load(Ordering::Relaxed) {
                 unsafe { DestroyWindow(hwnd) };
             } else {
@@ -5550,6 +5608,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             0
         }
         WM_DESTROY => {
+            stop_live_surface();
             WEBVIEW.with(|slot| {
                 slot.borrow_mut().take();
             });

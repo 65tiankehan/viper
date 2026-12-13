@@ -56,6 +56,7 @@ mod leila;
 mod runtime;
 mod runtime_detect;
 mod saves;
+mod surface_host;
 #[cfg_attr(not(windows), allow(dead_code))] // used by `system`, which is Windows-only
 mod crash_hints;
 #[cfg(windows)]
@@ -868,8 +869,35 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             Choice::Play => {}
         }
         // A game the player started elsewhere is shown: Play lets it go on (it may be held at
-        // its start) and brings it to the front; nothing more starts here.
-        if attach::play() {
+        // its start), brings it to the front, and supervises any 3D phone surface until it exits.
+        if let Some(pid) = attach::play() {
+            #[cfg(windows)]
+            ui::stop_live_surface();
+            let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
+            let st = viper_patch::loader::status_of(&viper_home, pid);
+            let attached_game_dir = game
+                .as_ref()
+                .and_then(|p| p.parent().map(PathBuf::from))
+                .or_else(|| {
+                    st.as_ref()
+                        .filter(|s| !s.game_exe.is_empty())
+                        .and_then(|s| std::path::Path::new(&s.game_exe).parent().map(PathBuf::from))
+                })
+                .unwrap_or_else(|| program_dir.clone());
+            let attached_runtime_dir = st
+                .as_ref()
+                .filter(|s| !s.runtime_exe.is_empty())
+                .and_then(|s| std::path::Path::new(&s.runtime_exe).parent().map(PathBuf::from));
+            r.started(pid);
+            let surface = surface_host::SurfaceSupervisor::start(
+                attached_game_dir,
+                program_dir.clone(),
+                viper_home,
+                attached_runtime_dir,
+                offline_mode,
+            );
+            attach::wait_exit(pid);
+            surface.stop();
             return Ok(0);
         }
         // A known-bad check put off at start (a game was running, or the network was slow).
@@ -1795,6 +1823,12 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         println!("custom env     {k}={v}");
         cmd.env(k, v);
     }
+    #[cfg(windows)]
+    ui::stop_live_surface();
+    let launch_runtime_dir = std::path::Path::new(cmd.get_program())
+        .parent()
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty());
     let mut child = cmd.spawn().map_err(|e| match &chosen_runtime {
         ChosenRuntime::Victory(rt) => tr!("native.launch.cannotStartRuntime", path = rt.display(), error = e),
         ChosenRuntime::Custom { name, .. } => tr!("native.launch.cannotStartCustomRuntime", name = name, error = e),
@@ -1803,6 +1837,14 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         }
     })?;
     r.started(child.id());
+    let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
+    let surface = surface_host::SurfaceSupervisor::start(
+        game_dir.clone(),
+        program_dir.clone(),
+        viper_home,
+        launch_runtime_dir,
+        offline_mode,
+    );
     let rt_label = match &chosen_runtime {
         ChosenRuntime::Managed { runtime, .. } => runtime.display_name().to_string(),
         ChosenRuntime::Custom { name, .. } => format!("custom:{name}"),
@@ -1819,6 +1861,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     let exit_code = status.code().unwrap_or(1);
     #[cfg(windows)]
     let exit_code = follow_restarts(child.id(), watch.stop(), exit_code);
+    surface.stop();
     if !offline_mode && viper_patch::update::is_beta_tester(&program_dir) {
         if let Some(log_id) = beta_logs::upload_session_logs(&program_dir, &game_dir, &rt_label, exit_code) {
             println!("beta logs uploaded: {log_id} (24h retention)");
