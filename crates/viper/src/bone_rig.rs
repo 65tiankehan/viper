@@ -330,12 +330,13 @@ fn quat_from_basis(x: [f32; 3], y: [f32; 3], z: [f32; 3]) -> [f32; 4] {
 }
 
 /// Inverse of an affine column-major 4x4 matrix (rotation/scale + translation).
+/// Uses `f64` internally so sub-millimetre Armature scales (e.g. `0.001` or `0.0001`) invert cleanly.
 pub(crate) fn affine_inverse(m: &[f32; 16]) -> [f32; 16] {
-    let (a, b, c) = (m[0], m[4], m[8]);
-    let (d, e, f) = (m[1], m[5], m[9]);
-    let (g, h, i) = (m[2], m[6], m[10]);
+    let (a, b, c) = (m[0] as f64, m[4] as f64, m[8] as f64);
+    let (d, e, f) = (m[1] as f64, m[5] as f64, m[9] as f64);
+    let (g, h, i) = (m[2] as f64, m[6] as f64, m[10] as f64);
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if !det.is_finite() || det.abs() < 1e-12 {
+    if !det.is_finite() || det.abs() < 1e-30 {
         return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     }
     let inv = 1.0 / det;
@@ -350,7 +351,7 @@ pub(crate) fn affine_inverse(m: &[f32; 16]) -> [f32; 16] {
         (b * g - a * h) * inv,
         (a * e - b * d) * inv,
     ];
-    let t = [m[12], m[13], m[14]];
+    let t = [m[12] as f64, m[13] as f64, m[14] as f64];
     let it = [
         -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]),
         -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]),
@@ -358,7 +359,10 @@ pub(crate) fn affine_inverse(m: &[f32; 16]) -> [f32; 16] {
     ];
     // Row-major r -> column-major output.
     [
-        r[0], r[3], r[6], 0.0, r[1], r[4], r[7], 0.0, r[2], r[5], r[8], 0.0, it[0], it[1], it[2], 1.0,
+        r[0] as f32, r[3] as f32, r[6] as f32, 0.0,
+        r[1] as f32, r[4] as f32, r[7] as f32, 0.0,
+        r[2] as f32, r[5] as f32, r[8] as f32, 0.0,
+        it[0] as f32, it[1] as f32, it[2] as f32, 1.0,
     ]
 }
 
@@ -432,7 +436,24 @@ impl BoneRig {
     /// Like [`BoneRig::build_from_asset`], returning each segment's mesh as a [`SegmentPiece`]
     /// (for a renderer that keeps the asset's UVs, materials and textures).
     pub fn build_pieces(asset: &GlbAsset, scale: f32) -> Result<(Self, Vec<SegmentPiece>), RigError> {
-        let scale = if scale.is_finite() && scale > 0.01 { scale } else { 1.0 };
+        let user_scale = if scale.is_finite() && scale > 0.01 { scale } else { 1.0 };
+        // Auto-normalize extreme centimetre/millimetre exports that lack an Armature scale node,
+        // matching `RasterMesh::from_glb_asset`.
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for &p in &asset.positions {
+            if p[1].is_finite() {
+                min_y = min_y.min(p[1]);
+                max_y = max_y.max(p[1]);
+            }
+        }
+        let height = if min_y.is_finite() && max_y.is_finite() { (max_y - min_y).max(0.0) } else { 0.0 };
+        let auto_scale = if height > 1e-4 && (height > 8.0 || height < 0.25) {
+            1.75 / height
+        } else {
+            1.0
+        };
+        let scale = user_scale * auto_scale;
         let nj = asset.joint_names.len();
         if nj == 0
             || asset.inverse_bind_matrices.len() < nj

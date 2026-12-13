@@ -1338,13 +1338,14 @@ pub fn build_rage_soa_vb_from_template(
 
 // --- Native encoder (shader-verified layout) ------------------------------------------------------
 
-/// Signed axis permutation + translation mapping `.glb` (raw glTF) coordinates onto the
-/// skeleton's bind object space, fitted from matched joints.
+/// Signed axis permutation + uniform scale + translation mapping `.glb` (raw glTF) coordinates
+/// onto the skeleton's bind object space, fitted from matched joints.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlbToBind {
-    /// `bind[r] = sign[r] * glb[axis[r]] + t[r]`.
+    /// `bind[r] = scale * sign[r] * glb[axis[r]] + t[r]`.
     pub axis: [usize; 3],
     pub sign: [f32; 3],
+    pub scale: f32,
     pub t: [f32; 3],
     /// Mean joint error after the fit (metres).
     pub err: f32,
@@ -1353,9 +1354,9 @@ pub struct GlbToBind {
 impl GlbToBind {
     pub fn apply(&self, g: [f32; 3]) -> [f32; 3] {
         [
-            self.sign[0] * g[self.axis[0]] + self.t[0],
-            self.sign[1] * g[self.axis[1]] + self.t[1],
-            self.sign[2] * g[self.axis[2]] + self.t[2],
+            self.scale * self.sign[0] * g[self.axis[0]] + self.t[0],
+            self.scale * self.sign[1] * g[self.axis[1]] + self.t[1],
+            self.scale * self.sign[2] * g[self.axis[2]] + self.t[2],
         ]
     }
 
@@ -1372,39 +1373,85 @@ impl GlbToBind {
         parity * self.sign[0] * self.sign[1] * self.sign[2] < 0.0
     }
 
-    /// Fits the best of the 48 signed axis permutations (with a least-squares translation) to
-    /// `pairs` of (glb position, bind position).
+    /// Fits the best of the 48 signed axis permutations with least-squares uniform scale and
+    /// translation to `pairs` of (glb position, bind position).
     pub fn fit(pairs: &[([f32; 3], [f32; 3])]) -> Option<Self> {
         if pairs.len() < 3 {
             return None;
+        }
+        let n = pairs.len() as f64;
+        let mut b_bar = [0.0f64; 3];
+        for (_, b) in pairs {
+            for r in 0..3 {
+                if !b[r].is_finite() {
+                    return None;
+                }
+                b_bar[r] += b[r] as f64;
+            }
+        }
+        for v in &mut b_bar {
+            *v /= n;
         }
         let perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
         let mut best: Option<Self> = None;
         for axis in perms {
             for sbits in 0..8u32 {
                 let sign = [
-                    if sbits & 1 != 0 { -1.0 } else { 1.0 },
-                    if sbits & 2 != 0 { -1.0 } else { 1.0 },
-                    if sbits & 4 != 0 { -1.0 } else { 1.0 },
+                    if sbits & 1 != 0 { -1.0f32 } else { 1.0f32 },
+                    if sbits & 2 != 0 { -1.0f32 } else { 1.0f32 },
+                    if sbits & 4 != 0 { -1.0f32 } else { 1.0f32 },
                 ];
-                let n = pairs.len() as f32;
-                let mut t = [0.0f32; 3];
-                for (g, b) in pairs {
+                let mut p_bar = [0.0f64; 3];
+                let mut ok = true;
+                for (g, _) in pairs {
                     for r in 0..3 {
-                        t[r] += b[r] - sign[r] * g[axis[r]];
+                        let v = sign[r] as f64 * g[axis[r]] as f64;
+                        if !v.is_finite() {
+                            ok = false;
+                            break;
+                        }
+                        p_bar[r] += v;
+                    }
+                    if !ok {
+                        break;
                     }
                 }
-                for v in &mut t {
+                if !ok {
+                    continue;
+                }
+                for v in &mut p_bar {
                     *v /= n;
                 }
-                let cand = Self { axis, sign, t, err: 0.0 };
+                let mut num = 0.0f64;
+                let mut den = 0.0f64;
+                for (g, b) in pairs {
+                    for r in 0..3 {
+                        let dp = sign[r] as f64 * g[axis[r]] as f64 - p_bar[r];
+                        let db = b[r] as f64 - b_bar[r];
+                        num += db * dp;
+                        den += dp * dp;
+                    }
+                }
+                if den < 1e-12 || num <= 0.0 {
+                    continue;
+                }
+                let scale = (num / den) as f32;
+                if !scale.is_finite() || scale <= 1e-6 || scale >= 1e5 {
+                    continue;
+                }
+                let t = [
+                    (b_bar[0] - scale as f64 * p_bar[0]) as f32,
+                    (b_bar[1] - scale as f64 * p_bar[1]) as f32,
+                    (b_bar[2] - scale as f64 * p_bar[2]) as f32,
+                ];
+                let cand = Self { axis, sign, scale, t, err: 0.0 };
                 let mut err = 0.0f32;
                 for (g, b) in pairs {
                     let m = cand.apply(*g);
                     err += dist3(m, *b);
                 }
-                let err = err / n;
-                if best.is_none_or(|b| err < b.err) {
+                let err = err / pairs.len() as f32;
+                if err.is_finite() && best.is_none_or(|b| err < b.err) {
                     best = Some(Self { err, ..cand });
                 }
             }
@@ -1685,9 +1732,13 @@ pub fn build_native_vb(
     let mut hi = [f32::MIN; 3];
     for p in vs {
         for a in 0..3 {
-            lo[a] = lo[a].min(p[a]);
-            hi[a] = hi[a].max(p[a]);
+            let v = if p[a].is_finite() { p[a] } else { 0.0 };
+            lo[a] = lo[a].min(v);
+            hi[a] = hi[a].max(v);
         }
+    }
+    if !lo[0].is_finite() || !hi[0].is_finite() {
+        return None;
     }
     let max_q = [16_777_215.0f32, 16_777_215.0, 65_535.0];
     let mut scale = [0.0f32; 3];
@@ -1720,7 +1771,8 @@ pub fn build_native_vb(
             (0, _, 8) => {
                 for p in vs {
                     let q = |a: usize| -> u32 {
-                        let v = ((p[a] - lo[a]) / scale[a] + 0.5) as u32;
+                        let pa = if p[a].is_finite() { p[a] } else { lo[a] };
+                        let v = ((pa - lo[a]) / scale[a] + 0.5).clamp(0.0, max_q[a]) as u32;
                         v.min(max_q[a] as u32)
                     };
                     let (a, b, c) = (q(0), q(1), q(2));
@@ -1922,6 +1974,10 @@ pub fn build_rage_meshlet_buf(pack: &NativeMeshPack) -> Option<(Vec<u32>, u64)> 
         total_prims = total_prims.checked_add(pc as u32)?;
         total_verts = total_verts.checked_add(vc as u32)?;
     }
+    // Meshlet descriptor `w1 = (prim_off << 16) | (vert_off & 0xFFFF)` stores 16-bit offsets.
+    if total_prims > u16::MAX as u32 || total_verts > u16::MAX as u32 {
+        return None;
+    }
 
     let vert_dwords = (total_verts as usize + 1) / 2;
     let mut out = Vec::with_capacity(3 + mcnt * 4 + total_prims as usize + vert_dwords);
@@ -2075,6 +2131,8 @@ struct HostPatch {
     vcl_count: u32,
     meshlet_data: usize,
     md_header: u64,
+    model: usize,
+    orig_geom_count: u16,
     /// What the install wrote; restore only touches buffers still holding it (a streamed-out
     /// drawable's memory may already belong to something else).
     installed_header: u64,
@@ -2103,6 +2161,9 @@ impl HostPatch {
             }
             wr::<u32>(self.vcl + nm::VCL_VERT_COUNT, self.vcl_count);
             wr::<u64>(self.meshlet_data + nm::MD_HEADER, self.md_header);
+            if plausible(self.model) && self.orig_geom_count > 1 {
+                wr::<u16>(self.model + nm::MODEL_GEOM_COUNT, self.orig_geom_count);
+            }
         }
     }
 }
@@ -2655,9 +2716,16 @@ impl NativePedMeshSwap {
             crate::dlog!("native_mesh: install aborted (only {} joints matched)", pairs.len());
             return None;
         };
+        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.65 {
+            crate::log!(
+                "native_mesh: install aborted: glb->bind bad fit scale={:.4} err={:.4}m",
+                map.scale, map.err
+            );
+            return None;
+        }
         crate::log!(
-            "native_mesh: glb->bind axis={:?} sign={:?} t=({:.3},{:.3},{:.3}) err={:.4}m mirrors={} joints={}",
-            map.axis, map.sign, map.t[0], map.t[1], map.t[2], map.err, map.mirrors(), pairs.len()
+            "native_mesh: glb->bind scale={:.4} axis={:?} sign={:?} t=({:.3},{:.3},{:.3}) err={:.4}m mirrors={} joints={}",
+            map.scale, map.axis, map.sign, map.t[0], map.t[1], map.t[2], map.err, map.mirrors(), pairs.len()
         );
 
         let (host_comp_idx, host_drw, model, geom, host_sgs, mut joint_pal) =
@@ -3089,25 +3157,35 @@ impl NativePedMeshSwap {
             ));
             return None;
         };
+        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.65 {
+            set_install_note(alloc::format!(
+                "skeleton does not line up with the character (fit error {:.2}m, scale {:.4})",
+                map.err,
+                map.scale
+            ));
+            return None;
+        }
         let nj = asset.joint_names.len();
 
         // Candidate components and their per-joint palette mapping + cost.
         struct Cand {
             idx: usize,
             drw: usize,
+            model: usize,
             gd: GeometryDesc,
             vcl: usize,
             map: Vec<u16>,
             cost: Vec<f32>,
             sgs: Vec<usize>,
         }
+        let comp_slot = NATIVE_COMP_SLOT.load(core::sync::atomic::Ordering::Relaxed);
         let rd_ptr = *render_data_ptrs(dh).first()?;
         let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
         let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
         let mut cands: Vec<Cand> = Vec::new();
         for i in 0..comp_count {
             let entry = entries_ptr + i * nm::COMP_ENTRY_STRIDE;
-            let drw = unsafe { rd::<usize>(entry + NATIVE_COMP_SLOT.load(core::sync::atomic::Ordering::Relaxed)) };
+            let drw = unsafe { rd::<usize>(entry + comp_slot) };
             if !plausible(drw) {
                 continue;
             }
@@ -3169,7 +3247,7 @@ impl NativePedMeshSwap {
             if plausible(drw_sg) && !sgs.contains(&drw_sg) {
                 sgs.push(drw_sg);
             }
-            cands.push(Cand { idx: i, drw, gd, vcl, map: m, cost, sgs });
+            cands.push(Cand { idx: i, drw, model, gd, vcl, map: m, cost, sgs });
         }
         if cands.is_empty() {
             set_install_note(String::from("the character has no skinned outfit part to carry the mesh"));
@@ -3283,7 +3361,63 @@ impl NativePedMeshSwap {
 
         // Per-vertex data in bind/vertex space, weights sorted.
         let n = asset.positions.len();
-        let vs: Vec<[f32; 3]> = asset.positions.iter().map(|&p| bind_to_vertex_space(map.apply(p))).collect();
+        let mut pos_lo = [f32::MAX; 3];
+        let mut pos_hi = [f32::MIN; 3];
+        let mut vs_lo = [f32::MAX; 3];
+        let mut vs_hi = [f32::MIN; 3];
+        let mut non_finite = 0usize;
+        let vs: Vec<[f32; 3]> = asset
+            .positions
+            .iter()
+            .map(|&p| {
+                if !p[0].is_finite() || !p[1].is_finite() || !p[2].is_finite() {
+                    non_finite += 1;
+                    return [0.0, 0.0, 0.0];
+                }
+                for a in 0..3 {
+                    pos_lo[a] = pos_lo[a].min(p[a]);
+                    pos_hi[a] = pos_hi[a].max(p[a]);
+                }
+                let b = bind_to_vertex_space(map.apply(p));
+                if !b[0].is_finite() || !b[1].is_finite() || !b[2].is_finite() {
+                    non_finite += 1;
+                    return [0.0, 0.0, 0.0];
+                }
+                for a in 0..3 {
+                    vs_lo[a] = vs_lo[a].min(b[a]);
+                    vs_hi[a] = vs_hi[a].max(b[a]);
+                }
+                b
+            })
+            .collect();
+        crate::log!(
+            "native_mesh: glb->bind scale={:.4} axis={:?} sign={:?} t=({:.3},{:.3},{:.3}) err={:.4}m mirrors={} joints={} pos_aabb=({:.2}..{:.2},{:.2}..{:.2},{:.2}..{:.2}) vs_aabb=({:.2}..{:.2},{:.2}..{:.2},{:.2}..{:.2}){}",
+            map.scale,
+            map.axis,
+            map.sign,
+            map.t[0],
+            map.t[1],
+            map.t[2],
+            map.err,
+            map.mirrors(),
+            pairs.len(),
+            pos_lo[0], pos_hi[0], pos_lo[1], pos_hi[1], pos_lo[2], pos_hi[2],
+            vs_lo[0], vs_hi[0], vs_lo[1], vs_hi[1], vs_lo[2], vs_hi[2],
+            if non_finite > 0 { alloc::format!(" non_finite={non_finite}") } else { String::new() }
+        );
+        let vs_ext = [vs_hi[0] - vs_lo[0], vs_hi[1] - vs_lo[1], vs_hi[2] - vs_lo[2]];
+        if !vs_lo[0].is_finite()
+            || !vs_hi[0].is_finite()
+            || vs_ext[0] > 15.0
+            || vs_ext[1] > 15.0
+            || vs_ext[2] > 15.0
+        {
+            set_install_note(alloc::format!(
+                "fitted mesh bounds are too large ({:.1}m x {:.1}m x {:.1}m)",
+                vs_ext[0], vs_ext[1], vs_ext[2]
+            ));
+            return None;
+        }
         let nvs: Vec<[f32; 3]> =
             (0..n).map(|i| map.apply_dir(asset.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]))).collect();
         let mut wsorted: Vec<([f32; 4], [u16; 4])> = Vec::with_capacity(n);
@@ -3418,14 +3552,31 @@ impl NativePedMeshSwap {
                     set_install_note(alloc::format!("comp[{}] vertex buffer could not be built ({} vertices)", cand.idx, order.len()));
                     return None;
                 };
-                let mut packed = asset.clone();
-                packed.positions = p_vs.clone();
-                packed.indices = local_idx;
+                // Minimal position+index asset so we never clone embedded texture bytes per part.
+                let mut packed = GlbAsset {
+                    positions: p_vs.clone(),
+                    normals: Vec::new(),
+                    tangents: Vec::new(),
+                    uvs: Vec::new(),
+                    colors: Vec::new(),
+                    joints: Vec::new(),
+                    weights: Vec::new(),
+                    indices: local_idx,
+                    triangle_materials: Vec::new(),
+                    joint_names: Vec::new(),
+                    joint_parents: Vec::new(),
+                    inverse_bind_matrices: Vec::new(),
+                    materials: Vec::new(),
+                    coord_system: asset.coord_system,
+                };
                 sort_triangles_spatially(&packed.positions, &mut packed.indices);
                 let pack = NativeMeshPack::from_glb(&packed, |_| 0);
                 let Some((md_words, md_hdr)) = build_rage_meshlet_buf(&pack) else {
-                    set_install_note(alloc::format!("comp[{}] meshlets could not be built ({} triangles)", cand.idx, tris.len()));
-                    return None;
+                    // May exceed 16-bit meshlet vertex/prim offset cap on this host; shrink budget
+                    // and retry the split across hosts before giving up.
+                    scale[ci] *= 0.7;
+                    overflow = true;
+                    continue;
                 };
                 let (vb_len, md_len, _) = room[ci];
                 let md_bytes = md_words.len() * 4;
@@ -3485,6 +3636,11 @@ impl NativePedMeshSwap {
             for ch in 0..52 {
                 vcl_offsets[ch] = unsafe { rd::<u32>(cand.vcl + nm::VCL_OFFSETS + ch * 4) };
             }
+            let orig_geom_count = if plausible(cand.model) {
+                unsafe { rd::<u16>(cand.model + nm::MODEL_GEOM_COUNT) }
+            } else {
+                0
+            };
             let patch = HostPatch {
                 vb_cpu: cand.gd.vb_gpu_addr,
                 vb_backup: unsafe { core::slice::from_raw_parts(cand.gd.vb_gpu_addr as *const u8, vb_len) }.to_vec(),
@@ -3495,6 +3651,8 @@ impl NativePedMeshSwap {
                 vcl_count: unsafe { rd::<u32>(cand.vcl + nm::VCL_VERT_COUNT) },
                 meshlet_data: cand.gd.meshlet_data,
                 md_header: cand.gd.meshlet_header,
+                model: cand.model,
+                orig_geom_count,
                 installed_header: md_hdr,
                 installed_vb_head: {
                     let mut h = [0u8; 64];
@@ -3513,6 +3671,9 @@ impl NativePedMeshSwap {
                 }
                 wr::<u32>(cand.vcl + nm::VCL_VERT_COUNT, (built.vert_count << 10) | (patch.vcl_count & 0x3FF));
                 wr::<u64>(cand.gd.meshlet_data + nm::MD_HEADER, md_hdr);
+                if plausible(cand.model) && orig_geom_count > 1 && !NATIVE_MINIMAL.load(core::sync::atomic::Ordering::Relaxed) {
+                    wr::<u16>(cand.model + nm::MODEL_GEOM_COUNT, 1);
+                }
             }
             parts.push(patch);
             hosts_used.push(cand.idx);
@@ -3526,6 +3687,45 @@ impl NativePedMeshSwap {
             return None;
         }
         let comp_guard = hide_ped_components_keep(ped, &hosts_used)?;
+        // Point MID and LOW LODs of every HD host component at its swapped HD drawable so
+        // zooming out never reverts to unpatched stock clothing.
+        let mut saved_lods = Vec::new();
+        if comp_slot == nm::COMP_DRW_HD && !NATIVE_MINIMAL.load(core::sync::atomic::Ordering::Relaxed) {
+            for rdp in render_data_ptrs(dh) {
+                let cc = (unsafe { rd::<u32>(rdp + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
+                let ep = unsafe { rd::<usize>(rdp + nm::RD_COMP_ENTRIES) };
+                if !plausible(ep) {
+                    continue;
+                }
+                for b in &built_parts {
+                    let cand = &cands[b.ci];
+                    if cand.idx >= cc {
+                        continue;
+                    }
+                    let entry_addr = ep + cand.idx * nm::COMP_ENTRY_STRIDE;
+                    unsafe {
+                        let orig_drw_mid = rd::<usize>(entry_addr + nm::COMP_DRW_MID);
+                        let orig_sg_mid = rd::<usize>(entry_addr + nm::COMP_SG_MID);
+                        let orig_drw_low = rd::<usize>(entry_addr + nm::COMP_DRW_LOW);
+                        let orig_sg_low = rd::<usize>(entry_addr + nm::COMP_SG_LOW);
+                        let hd_sg = rd::<usize>(entry_addr + nm::COMP_SG_HD);
+                        saved_lods.push(SavedCompLods {
+                            entry_addr,
+                            orig_drw_mid,
+                            orig_sg_mid,
+                            orig_drw_low,
+                            orig_sg_low,
+                        });
+                        wr::<usize>(entry_addr + nm::COMP_DRW_MID, cand.drw);
+                        wr::<usize>(entry_addr + nm::COMP_DRW_LOW, cand.drw);
+                        if plausible(hd_sg) {
+                            wr::<usize>(entry_addr + nm::COMP_SG_MID, hd_sg);
+                            wr::<usize>(entry_addr + nm::COMP_SG_LOW, hd_sg);
+                        }
+                    }
+                }
+            }
+        }
         let direct_backup = if NATIVE_HIDE_DIRECT.load(core::sync::atomic::Ordering::Relaxed) {
             let drw = unsafe { rd::<usize>(dh + nm::DH_DRAWABLE) };
             plausible(drw).then(|| {
@@ -3624,7 +3824,6 @@ impl NativePedMeshSwap {
         ) = if let Some((comp_idx, model, pal, orig_u16, own_u16)) = multi_own_pal {
             if hosts_used.contains(&comp_idx) && plausible(model) {
                 let pmaps = find_cached_palette_maps_for_want(dh, &orig_u16);
-                let orig_geom_cnt = unsafe { rd::<u16>(model + nm::MODEL_GEOM_COUNT) };
                 let orig_ptr = unsafe { rd::<usize>(model + MODEL_BONE_PALETTE) };
                 let orig_cnt = unsafe { rd::<u16>(model + nm::MODEL_MATRIX_COUNT) };
                 let pal_writable = plausible(orig_ptr)
@@ -3654,7 +3853,7 @@ impl NativePedMeshSwap {
                     pal.len(),
                     pmaps.len()
                 );
-                (model, orig_geom_cnt, saved_orig_ids, orig_ptr, orig_cnt, backups, orig_u16, own_u16)
+                (model, 0, saved_orig_ids, orig_ptr, orig_cnt, backups, orig_u16, own_u16)
             } else {
                 (0, 0, None, 0, 0, Vec::new(), Vec::new(), Vec::new())
             }
@@ -3676,7 +3875,7 @@ impl NativePedMeshSwap {
             host_drw: 0,
             host_sgs: sgs_all,
             comp_guard,
-            saved_lods: Vec::new(),
+            saved_lods,
             model: pal_model,
             orig_model_geom_count,
             own_palette,
@@ -4961,6 +5160,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn glb_to_bind_fits_cm_and_tall_scales_accurately() {
+        // Real Jason bind positions (pelvis, head, L/R upper arms, L/R feet).
+        let jason: [[f32; 3]; 6] = [
+            [0.0, 0.012, 0.056],
+            [0.0, -0.015, 0.649],
+            [0.186, 0.038, 0.451],
+            [-0.186, 0.038, 0.451],
+            [0.159, 0.063, -0.902],
+            [-0.159, 0.063, -0.902],
+        ];
+        // Same joints in glTF Y-up metres: (x, z+0.95, -y)
+        let glb_m: [[f32; 3]; 6] = jason.map(|b| [b[0], b[2] + 0.95, -b[1]]);
+        // Centimetre-baked export (100x, no Armature scale node)
+        let pairs_cm: Vec<([f32; 3], [f32; 3])> = glb_m
+            .iter()
+            .zip(&jason)
+            .map(|(g, b)| ([g[0] * 100.0, g[1] * 100.0, g[2] * 100.0], *b))
+            .collect();
+        let fit = GlbToBind::fit(&pairs_cm).expect("fit cm pairs");
+        assert!((fit.scale - 0.01).abs() < 1e-4, "scale={}", fit.scale);
+        assert!(fit.err < 1e-3, "err={}", fit.err);
+        let mapped_head = fit.apply([glb_m[1][0] * 100.0, glb_m[1][1] * 100.0, glb_m[1][2] * 100.0]);
+        assert!(dist3(mapped_head, jason[1]) < 1e-3, "mapped_head={mapped_head:?}");
+
+        // Tall 2.5x avatar rescales to ~0.4x.
+        let pairs_tall: Vec<([f32; 3], [f32; 3])> = glb_m
+            .iter()
+            .zip(&jason)
+            .map(|(g, b)| ([g[0] * 2.5, g[1] * 2.5, g[2] * 2.5], *b))
+            .collect();
+        let fit_tall = GlbToBind::fit(&pairs_tall).expect("fit tall pairs");
+        assert!((fit_tall.scale - 0.4).abs() < 1e-3, "scale={}", fit_tall.scale);
+        assert!(fit_tall.err < 1e-3, "err={}", fit_tall.err);
+    }
+
+    #[test]
+    fn build_rage_meshlet_buf_rejects_16bit_offset_overflow() {
+        // 513 meshlets x 128 vertices = 65,664 total_verts > u16::MAX (65535), while unique
+        // vertices stays well below 65535 (128). Must return None rather than wrapping w1.
+        let meshlets: Vec<glb::MeshletCluster> = (0..513)
+            .map(|_| glb::MeshletCluster {
+                vertex_indices: (0..128u32).collect(),
+                local_triangles: alloc::vec![[0, 1, 2]],
+                bounding_sphere: [0.0, 0.0, 0.0, 1.0],
+                cone_axis_cutoff: [0.0, 0.0, 1.0, 1.0],
+            })
+            .collect();
+        let pack = NativeMeshPack {
+            vertices: alloc::vec![
+                glb::RageSkinnedVertex {
+                    pos: [0.0; 3],
+                    normal: [0, 0, 32767, 0],
+                    tangent: [32767, 0, 0, 32767],
+                    uv: [0.0; 2],
+                    color: [255; 4],
+                    bone_indices: [0; 4],
+                    bone_weights: [255, 0, 0, 0],
+                };
+                128
+            ],
+            indices: alloc::vec![0, 1, 2],
+            meshlets,
+            bounding_min: [0.0; 3],
+            bounding_max: [1.0; 3],
+        };
+        assert!(build_rage_meshlet_buf(&pack).is_none());
+    }
+
+    #[test]
     fn groups_split_over_related_hosts_before_unrelated_ones() {
         // Hosts: 0 and 1 carry the arm bones (cost 1-2) with 1000 tris of room each; 2 has room
         // for everything but no arm bones (cost 103).
@@ -5177,8 +5445,11 @@ mod tests {
         assert_eq!(h8 & 0xFF, 0x8C);
         assert_eq!((h8 >> 8) * 2, built.channel_offsets[20]);
 
-        // Verify meshlet buffer matches exact RAGE9 layout.
-        let pack = NativeMeshPack::from_glb(&asset, |id| (id & 0x3F) as u8);
+        // Verify meshlet buffer matches exact RAGE9 layout (spatial sort packs meshlets tightly,
+        // matching install / install_multi and keeping 16-bit meshlet vertex offsets in range).
+        let mut sorted = asset.clone();
+        sort_triangles_spatially(&sorted.positions, &mut sorted.indices);
+        let pack = NativeMeshPack::from_glb(&sorted, |id| (id & 0x3F) as u8);
         let (md_words, md_hdr) = build_rage_meshlet_buf(&pack).expect("build_rage_meshlet_buf");
         let mcnt = pack.meshlets.len() as u32;
         assert_eq!(md_words[0], 0x8000_0000 | mcnt);

@@ -989,12 +989,69 @@ fn node_local_matrix(node: &JsonVal) -> [f32; 16] {
     mat4_from_trs(t, r, s)
 }
 
-fn collect_scene_mesh_instances(
+struct SceneMeshInstance {
+    mesh_idx: usize,
+    node_idx: Option<usize>,
+    world: [f32; 16],
+    skin_idx: Option<usize>,
+}
+
+struct SceneGraph {
+    node_parent: Vec<Option<usize>>,
+    node_worlds: Vec<[f32; 16]>,
+    instances: Vec<SceneMeshInstance>,
+}
+
+fn build_scene_graph(
     root: &JsonVal,
     nodes: &[JsonVal],
     mesh_count: usize,
-) -> Vec<(usize, [f32; 16])> {
+) -> SceneGraph {
+    let n = nodes.len();
     let locals: Vec<[f32; 16]> = nodes.iter().map(node_local_matrix).collect();
+    let mut node_parent: Vec<Option<usize>> = vec![None; n];
+    for (idx, node) in nodes.iter().enumerate() {
+        if let Some(children) = node.get("children").and_then(JsonVal::as_arr) {
+            for ch in children {
+                if let Some(ci) = ch.as_usize() {
+                    if ci < n {
+                        node_parent[ci] = Some(idx);
+                    }
+                }
+            }
+        }
+    }
+
+    // Compute world transform for every node from its parent chain (covers joint nodes even if
+    // not directly traversed from the active scene's mesh branches).
+    let mut node_worlds: Vec<[f32; 16]> = vec![mat4_identity(); n];
+    let mut computed = vec![false; n];
+    for ni in 0..n {
+        if computed[ni] {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut cur = Some(ni);
+        let mut guard = 0usize;
+        while let Some(c) = cur {
+            if computed[c] {
+                break;
+            }
+            chain.push(c);
+            cur = node_parent[c];
+            guard += 1;
+            if guard > n {
+                break;
+            }
+        }
+        let mut world = cur.filter(|&c| computed[c]).map_or_else(mat4_identity, |c| node_worlds[c]);
+        for &idx in chain.iter().rev() {
+            world = mat4_mul(world, locals[idx]);
+            node_worlds[idx] = world;
+            computed[idx] = true;
+        }
+    }
+
     let mut instances = Vec::new();
 
     // Prefer traversing the active scene's node hierarchy when `scenes` is present.
@@ -1012,32 +1069,32 @@ fn collect_scene_mesh_instances(
         let mut stack: Vec<(usize, [f32; 16], usize)> = Vec::new();
         for r in roots.iter().rev() {
             if let Some(ni) = r.as_usize() {
-                if ni < nodes.len() {
+                if ni < n {
                     stack.push((ni, mat4_identity(), 0));
                 }
             }
         }
         while let Some((ni, parent_world, depth)) = stack.pop() {
-            if depth > nodes.len() {
+            if depth > n {
                 continue;
             }
             let world = mat4_mul(parent_world, locals[ni]);
+            node_worlds[ni] = world;
             let node = &nodes[ni];
             if let Some(mi) = node.get("mesh").and_then(JsonVal::as_usize) {
                 if mi < mesh_count {
-                    // Per glTF 2.0 spec, skinned mesh node transforms are ignored.
-                    let xform = if node.get("skin").is_some() {
-                        mat4_identity()
-                    } else {
-                        world
-                    };
-                    instances.push((mi, xform));
+                    instances.push(SceneMeshInstance {
+                        mesh_idx: mi,
+                        node_idx: Some(ni),
+                        world,
+                        skin_idx: node.get("skin").and_then(JsonVal::as_usize),
+                    });
                 }
             }
             if let Some(children) = node.get("children").and_then(JsonVal::as_arr) {
                 for ch in children.iter().rev() {
                     if let Some(ci) = ch.as_usize() {
-                        if ci < nodes.len() {
+                        if ci < n {
                             stack.push((ci, world, depth + 1));
                         }
                     }
@@ -1045,52 +1102,32 @@ fn collect_scene_mesh_instances(
             }
         }
         if !instances.is_empty() {
-            return instances;
+            return SceneGraph {
+                node_parent,
+                node_worlds,
+                instances,
+            };
         }
     }
 
-    // Fallback: compute parent chains across all nodes.
-    let n = nodes.len();
-    let mut parents: Vec<Option<usize>> = vec![None; n];
-    for (idx, node) in nodes.iter().enumerate() {
-        if let Some(children) = node.get("children").and_then(JsonVal::as_arr) {
-            for ch in children {
-                if let Some(ci) = ch.as_usize() {
-                    if ci < n {
-                        parents[ci] = Some(idx);
-                    }
-                }
-            }
-        }
-    }
+    // Fallback: collect all mesh nodes using parent-chain world transforms.
     for (ni, node) in nodes.iter().enumerate() {
         if let Some(mi) = node.get("mesh").and_then(JsonVal::as_usize) {
             if mi < mesh_count {
-                let xform = if node.get("skin").is_some() {
-                    mat4_identity()
-                } else {
-                    let mut chain = Vec::new();
-                    let mut cur = Some(ni);
-                    let mut guard = 0usize;
-                    while let Some(c) = cur {
-                        chain.push(c);
-                        cur = parents[c];
-                        guard += 1;
-                        if guard > n {
-                            break;
-                        }
-                    }
-                    let mut world = mat4_identity();
-                    for &idx in chain.iter().rev() {
-                        world = mat4_mul(world, locals[idx]);
-                    }
-                    world
-                };
-                instances.push((mi, xform));
+                instances.push(SceneMeshInstance {
+                    mesh_idx: mi,
+                    node_idx: Some(ni),
+                    world: node_worlds[ni],
+                    skin_idx: node.get("skin").and_then(JsonVal::as_usize),
+                });
             }
         }
     }
-    instances
+    SceneGraph {
+        node_parent,
+        node_worlds,
+        instances,
+    }
 }
 
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
@@ -1230,85 +1267,230 @@ fn extract_materials(root: &JsonVal, bin: Option<&[u8]>) -> Vec<GlbMaterial> {
     out
 }
 
-/// Skin 0's joint names, inverse bind matrices and joint parents (index of the nearest ancestor
-/// node that is also a joint of the skin).
-type Skin0 = (Vec<String>, Vec<[f32; 16]>, Vec<Option<u16>>);
+/// Per-skin mapping and rest-pose skinning matrices (`node_world[j] * IBM[j]`).
+struct SkinData {
+    /// Local skin joint index -> unified joint index.
+    remap: Vec<u16>,
+    /// Per local skin joint: `node_world[joint_node] * IBM[j]` (transforms mesh-local vertices
+    /// into glTF scene world space in the rest pose).
+    rest_mats: Vec<[f32; 16]>,
+    /// Fallback rest-pose matrix for unweighted vertices in a skinned mesh (`rest_mats[0]`).
+    default_rest: [f32; 16],
+    /// Whether the joint nodes carry non-degenerate scene world transforms (false only for
+    /// synthetic files whose nodes omit transforms and store bind pose solely in IBMs).
+    use_rest_skin: bool,
+}
 
-fn extract_skin0(root: &JsonVal, bin: Option<&[u8]>) -> Result<Skin0, GlbError> {
-    let Some(skins) = root.get("skins").and_then(JsonVal::as_arr) else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
-    };
-    let Some(skin) = skins.first() else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
-    };
-    let nodes = root
-        .get("nodes")
-        .and_then(JsonVal::as_arr)
-        .unwrap_or(&[]);
+/// Unified skin table across all `skins[0..]` in a glTF file.
+struct UnifiedSkins {
+    joint_names: Vec<String>,
+    joint_parents: Vec<Option<u16>>,
+    inverse_bind_matrices: Vec<[f32; 16]>,
+    skins: Vec<SkinData>,
+    /// For every scene node: its unified joint index (if it is a joint) or nearest ancestor joint.
+    node_to_joint: Vec<Option<u16>>,
+}
 
-    let mut joint_names = Vec::new();
-    if let Some(joints) = skin.get("joints").and_then(JsonVal::as_arr) {
-        joint_names.reserve(joints.len());
-        for (ji, jv) in joints.iter().enumerate() {
-            let name = jv
-                .as_usize()
-                .and_then(|ni| nodes.get(ni))
-                .and_then(|n| n.get("name"))
-                .and_then(JsonVal::as_str)
-                .map(ToString::to_string)
-                .unwrap_or_else(|| format!("joint_{ji}"));
-            joint_names.push(name);
-        }
+/// Returns the max pairwise axis extent across a set of 3D points.
+fn point_spread(pts: &[[f32; 3]]) -> f32 {
+    if pts.len() < 2 {
+        return 0.0;
     }
-
-    // Joint hierarchy: node parents, then the nearest ancestor that is a joint.
-    let joint_nodes: Vec<Option<usize>> = skin
-        .get("joints")
-        .and_then(JsonVal::as_arr)
-        .map(|js| js.iter().map(JsonVal::as_usize).collect())
-        .unwrap_or_default();
-    let mut node_parent: Vec<Option<usize>> = vec![None; nodes.len()];
-    for (idx, node) in nodes.iter().enumerate() {
-        if let Some(children) = node.get("children").and_then(JsonVal::as_arr) {
-            for ci in children.iter().filter_map(JsonVal::as_usize) {
-                if ci < nodes.len() {
-                    node_parent[ci] = Some(idx);
-                }
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for p in pts {
+        for a in 0..3 {
+            if p[a].is_finite() {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
             }
         }
     }
-    let joint_parents: Vec<Option<u16>> = joint_nodes
+    let dx = (hi[0] - lo[0]).max(0.0);
+    let dy = (hi[1] - lo[1]).max(0.0);
+    let dz = (hi[2] - lo[2]).max(0.0);
+    dx.max(dy).max(dz)
+}
+
+fn extract_unified_skins(
+    root: &JsonVal,
+    bin: Option<&[u8]>,
+    nodes: &[JsonVal],
+    graph: &SceneGraph,
+) -> Result<UnifiedSkins, GlbError> {
+    let Some(skins_arr) = root.get("skins").and_then(JsonVal::as_arr) else {
+        return Ok(UnifiedSkins {
+            joint_names: Vec::new(),
+            joint_parents: Vec::new(),
+            inverse_bind_matrices: Vec::new(),
+            skins: Vec::new(),
+            node_to_joint: vec![None; nodes.len()],
+        });
+    };
+    if skins_arr.is_empty() {
+        return Ok(UnifiedSkins {
+            joint_names: Vec::new(),
+            joint_parents: Vec::new(),
+            inverse_bind_matrices: Vec::new(),
+            skins: Vec::new(),
+            node_to_joint: vec![None; nodes.len()],
+        });
+    }
+
+    let mut unified_nodes: Vec<Option<usize>> = Vec::new();
+    let mut unified_ibms: Vec<[f32; 16]> = Vec::new();
+    let mut unified_use_world: Vec<bool> = Vec::new();
+    let mut skins_out: Vec<SkinData> = Vec::with_capacity(skins_arr.len());
+
+    for skin in skins_arr {
+        let joint_nodes: Vec<Option<usize>> = skin
+            .get("joints")
+            .and_then(JsonVal::as_arr)
+            .map(|js| js.iter().map(JsonVal::as_usize).collect())
+            .unwrap_or_default();
+
+        let mut ibms = Vec::new();
+        if let Some(ibm_idx) = skin.get("inverseBindMatrices").and_then(JsonVal::as_usize) {
+            let acc = resolve_accessor(root, bin, ibm_idx)?;
+            if acc.num_components != 16 {
+                return Err(GlbError::InvalidAccessor);
+            }
+            ibms.reserve(acc.count);
+            for i in 0..acc.count {
+                let mut m = mat4_identity();
+                for c in 0..16 {
+                    m[c] = acc.read_f32(i, c).ok_or(GlbError::InvalidAccessor)?;
+                }
+                ibms.push(m);
+            }
+        }
+
+        // Check whether the joint nodes have non-degenerate world transforms. If a synthetic file
+        // left all joint nodes at the origin while putting real bind positions in IBMs, skip
+        // rest-pose skinning and preserve the original IBMs.
+        let world_pts: Vec<[f32; 3]> = joint_nodes
+            .iter()
+            .filter_map(|jn| {
+                let ni = (*jn)?;
+                let w = graph.node_worlds.get(ni)?;
+                Some([w[12], w[13], w[14]])
+            })
+            .collect();
+        let ibm_pts: Vec<[f32; 3]> = ibms
+            .iter()
+            .map(|m| {
+                let w = crate::bone_rig::affine_inverse(m);
+                [w[12], w[13], w[14]]
+            })
+            .collect();
+        let world_spread = point_spread(&world_pts);
+        let ibm_spread = point_spread(&ibm_pts);
+        let use_rest_skin = if joint_nodes.len() >= 2 && world_spread < 1e-4 && ibm_spread >= 1e-4 {
+            false
+        } else {
+            joint_nodes.iter().any(|jn| jn.is_some_and(|ni| ni < graph.node_worlds.len()))
+        };
+
+        let mut remap = Vec::with_capacity(joint_nodes.len());
+        let mut rest_mats = Vec::with_capacity(joint_nodes.len());
+
+        for (lj, &jn) in joint_nodes.iter().enumerate() {
+            let jw = jn
+                .and_then(|ni| graph.node_worlds.get(ni).copied())
+                .unwrap_or_else(mat4_identity);
+            let ibm = ibms.get(lj).copied().unwrap_or_else(mat4_identity);
+            let rest = if use_rest_skin {
+                mat4_mul(jw, ibm)
+            } else {
+                mat4_identity()
+            };
+            rest_mats.push(rest);
+
+            let unified_idx = if let Some(ni) = jn {
+                if let Some(existing) = unified_nodes.iter().position(|&x| x == Some(ni)) {
+                    existing
+                } else {
+                    let idx = unified_nodes.len();
+                    unified_nodes.push(Some(ni));
+                    let u_ibm = if use_rest_skin {
+                        crate::bone_rig::affine_inverse(&jw)
+                    } else {
+                        ibm
+                    };
+                    unified_ibms.push(u_ibm);
+                    unified_use_world.push(use_rest_skin);
+                    idx
+                }
+            } else {
+                let idx = unified_nodes.len();
+                unified_nodes.push(None);
+                unified_ibms.push(ibm);
+                unified_use_world.push(false);
+                idx
+            };
+            remap.push(u16::try_from(unified_idx).unwrap_or(0));
+        }
+
+        let default_rest = rest_mats.first().copied().unwrap_or_else(mat4_identity);
+        skins_out.push(SkinData {
+            remap,
+            rest_mats,
+            default_rest,
+            use_rest_skin,
+        });
+    }
+
+    let joint_names: Vec<String> = unified_nodes
+        .iter()
+        .enumerate()
+        .map(|(ji, jn)| {
+            jn.and_then(|ni| nodes.get(ni))
+                .and_then(|n| n.get("name"))
+                .and_then(JsonVal::as_str)
+                .map(ToString::to_string)
+                .unwrap_or_else(|| format!("joint_{ji}"))
+        })
+        .collect();
+
+    let joint_parents: Vec<Option<u16>> = unified_nodes
         .iter()
         .map(|jn| {
-            let mut cur = node_parent.get((*jn)?).copied().flatten();
+            let mut cur = graph.node_parent.get((*jn)?).copied().flatten();
             for _ in 0..nodes.len() {
                 let n = cur?;
-                if let Some(j) = joint_nodes.iter().position(|x| *x == Some(n)) {
+                if let Some(j) = unified_nodes.iter().position(|x| *x == Some(n)) {
                     return u16::try_from(j).ok();
                 }
-                cur = node_parent[n];
+                cur = graph.node_parent[n];
             }
             None
         })
         .collect();
 
-    let mut ibms = Vec::new();
-    if let Some(ibm_idx) = skin.get("inverseBindMatrices").and_then(JsonVal::as_usize) {
-        let acc = resolve_accessor(root, bin, ibm_idx)?;
-        if acc.num_components != 16 {
-            return Err(GlbError::InvalidAccessor);
-        }
-        ibms.reserve(acc.count);
-        for i in 0..acc.count {
-            let mut m = mat4_identity();
-            for c in 0..16 {
-                m[c] = acc.read_f32(i, c).ok_or(GlbError::InvalidAccessor)?;
+    // Map every scene node to itself (if it is a joint) or its nearest ancestor joint,
+    // so unskinned accessory meshes parented under a bone node (e.g. Eyes under Head) follow it.
+    let node_to_joint: Vec<Option<u16>> = (0..nodes.len())
+        .map(|ni| {
+            let mut cur = Some(ni);
+            for _ in 0..=nodes.len() {
+                let c = cur?;
+                if let Some(j) = unified_nodes.iter().position(|x| *x == Some(c)) {
+                    return u16::try_from(j).ok();
+                }
+                cur = graph.node_parent[c];
             }
-            ibms.push(m);
-        }
-    }
+            None
+        })
+        .collect();
 
-    Ok((joint_names, ibms, joint_parents))
+    let _ = unified_use_world;
+    Ok(UnifiedSkins {
+        joint_names,
+        joint_parents,
+        inverse_bind_matrices: unified_ibms,
+        skins: skins_out,
+        node_to_joint,
+    })
 }
 
 /// Computes smooth area-weighted vertex normals for a triangle mesh.
@@ -1435,12 +1617,18 @@ impl GlbAsset {
         }
 
         let nodes = root.get("nodes").and_then(JsonVal::as_arr).unwrap_or(&[]);
-        let mut instances = collect_scene_mesh_instances(&root, nodes, meshes.len());
-        if instances.is_empty() {
+        let mut graph = build_scene_graph(&root, nodes, meshes.len());
+        if graph.instances.is_empty() {
             for mi in 0..meshes.len() {
-                instances.push((mi, mat4_identity()));
+                graph.instances.push(SceneMeshInstance {
+                    mesh_idx: mi,
+                    node_idx: None,
+                    world: mat4_identity(),
+                    skin_idx: None,
+                });
             }
         }
+        let unified_skins = extract_unified_skins(&root, chunks.bin, nodes, &graph)?;
 
         let mut positions = Vec::new();
         let mut normals = Vec::new();
@@ -1455,15 +1643,16 @@ impl GlbAsset {
         let mut any_missing_normals = false;
         let mut any_missing_tangents = false;
 
-        for (mesh_idx, world) in instances {
+        for inst in &graph.instances {
+            let mesh_idx = inst.mesh_idx;
+            let world = inst.world;
+            let skin_data = inst.skin_idx.and_then(|si| unified_skins.skins.get(si));
             let Some(prims) = meshes[mesh_idx]
                 .get("primitives")
                 .and_then(JsonVal::as_arr)
             else {
                 continue;
             };
-            let nrm_mat = mat3_cofactor(&world);
-            let flip_winding = mat4_det3(&world) < 0.0;
 
             for prim in prims {
                 // Default primitive mode is 4 (TRIANGLES); also support 5 (TRIANGLE_STRIP) and 6 (TRIANGLE_FAN).
@@ -1485,6 +1674,101 @@ impl GlbAsset {
                 let base_vertex = positions.len() as u32;
                 let vcount = pos_acc.count;
 
+                // Read JOINTS_0 and WEIGHTS_0 first so skinned primitives can bake the exact
+                // glTF 2.0 rest-pose skinning transform `sum_k w_k * (node_world[j_k] * IBM[j_k])`
+                // into positions, normals and tangents (bringing Armature-scaled/rotated FBX
+                // exports and multi-skin meshes into one consistent scene world space).
+                let mut local_joints: Vec<[u16; 4]> = Vec::with_capacity(vcount);
+                if let Some(j_idx) = attrs.get("JOINTS_0").and_then(JsonVal::as_usize) {
+                    let acc = resolve_accessor(&root, chunks.bin, j_idx)?;
+                    if acc.num_components != 4 || acc.count < vcount {
+                        return Err(GlbError::InvalidAccessor);
+                    }
+                    for i in 0..vcount {
+                        local_joints.push([
+                            acc.read_u32(i, 0).ok_or(GlbError::InvalidAccessor)? as u16,
+                            acc.read_u32(i, 1).ok_or(GlbError::InvalidAccessor)? as u16,
+                            acc.read_u32(i, 2).ok_or(GlbError::InvalidAccessor)? as u16,
+                            acc.read_u32(i, 3).ok_or(GlbError::InvalidAccessor)? as u16,
+                        ]);
+                    }
+                } else {
+                    local_joints.resize(vcount, [0, 0, 0, 0]);
+                }
+
+                let mut prim_weights: Vec<[f32; 4]> = Vec::with_capacity(vcount);
+                if let Some(w_idx) = attrs.get("WEIGHTS_0").and_then(JsonVal::as_usize) {
+                    let acc = resolve_accessor(&root, chunks.bin, w_idx)?;
+                    if acc.num_components != 4 || acc.count < vcount {
+                        return Err(GlbError::InvalidAccessor);
+                    }
+                    for i in 0..vcount {
+                        let mut w = [
+                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 3).ok_or(GlbError::InvalidAccessor)?,
+                        ];
+                        for c in &mut w {
+                            if *c < 0.0 || !c.is_finite() {
+                                *c = 0.0;
+                            }
+                        }
+                        let sum = w[0] + w[1] + w[2] + w[3];
+                        if sum > 1e-6 {
+                            let inv = 1.0 / sum;
+                            w = [w[0] * inv, w[1] * inv, w[2] * inv, w[3] * inv];
+                        } else {
+                            w = [0.0, 0.0, 0.0, 0.0];
+                        }
+                        prim_weights.push(w);
+                    }
+                } else {
+                    prim_weights.resize(vcount, [0.0, 0.0, 0.0, 0.0]);
+                }
+
+                // Compute per-vertex transform (for skinned meshes with rest-pose skinning) or
+                // rigid node transform (for unskinned meshes).
+                let vertex_xform = |i: usize| -> [f32; 16] {
+                    let Some(sd) = skin_data else {
+                        return world;
+                    };
+                    if !sd.use_rest_skin {
+                        return mat4_identity();
+                    }
+                    let lj = local_joints[i];
+                    let w = prim_weights[i];
+                    let wsum = w[0] + w[1] + w[2] + w[3];
+                    if wsum <= 1e-6 {
+                        return sd.default_rest;
+                    }
+                    let mut m = [0.0f32; 16];
+                    for k in 0..4 {
+                        if w[k] > 0.0 {
+                            let jm = sd
+                                .rest_mats
+                                .get(lj[k] as usize)
+                                .copied()
+                                .unwrap_or(sd.default_rest);
+                            for c in 0..16 {
+                                m[c] += w[k] * jm[c];
+                            }
+                        }
+                    }
+                    m[3] = 0.0;
+                    m[7] = 0.0;
+                    m[11] = 0.0;
+                    m[15] = 1.0;
+                    m
+                };
+
+                let flip_winding = match skin_data {
+                    Some(sd) if sd.use_rest_skin => mat4_det3(&sd.default_rest) < 0.0,
+                    Some(_) => false,
+                    None => mat4_det3(&world) < 0.0,
+                };
+                let rigid_nrm_mat = mat3_cofactor(&world);
+
                 // Positions
                 positions.reserve(vcount);
                 for i in 0..vcount {
@@ -1493,7 +1777,8 @@ impl GlbAsset {
                         pos_acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
                         pos_acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
                     ];
-                    let wp = mat4_transform_point(&world, p);
+                    let xf = vertex_xform(i);
+                    let wp = mat4_transform_point(&xf, p);
                     positions.push(convert_vec3(wp, coord_system));
                 }
 
@@ -1510,7 +1795,12 @@ impl GlbAsset {
                             acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
                             acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
                         ];
-                        let wn = normalize3(mat3_transform_vec(&nrm_mat, n), [0.0, 1.0, 0.0]);
+                        let nmat = if skin_data.is_some() {
+                            mat3_cofactor(&vertex_xform(i))
+                        } else {
+                            rigid_nrm_mat
+                        };
+                        let wn = normalize3(mat3_transform_vec(&nmat, n), [0.0, 1.0, 0.0]);
                         normals.push(convert_vec3(wn, coord_system));
                     }
                 } else {
@@ -1532,7 +1822,12 @@ impl GlbAsset {
                             acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
                         ];
                         let w = acc.read_f32(i, 3).ok_or(GlbError::InvalidAccessor)?;
-                        let wt = normalize3(mat3_transform_vec(&nrm_mat, t), [1.0, 0.0, 0.0]);
+                        let nmat = if skin_data.is_some() {
+                            mat3_cofactor(&vertex_xform(i))
+                        } else {
+                            rigid_nrm_mat
+                        };
+                        let wt = normalize3(mat3_transform_vec(&nmat, t), [1.0, 0.0, 0.0]);
                         let ct = convert_vec3(wt, coord_system);
                         tangents.push([ct[0], ct[1], ct[2], if w < 0.0 { -1.0 } else { 1.0 }]);
                     }
@@ -1580,55 +1875,29 @@ impl GlbAsset {
                     colors.resize(colors.len() + vcount, [255, 255, 255, 255]);
                 }
 
-                // Joints (JOINTS_0)
-                if let Some(j_idx) = attrs.get("JOINTS_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, j_idx)?;
-                    if acc.num_components != 4 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
-                    joints.reserve(vcount);
+                // Remapped Joints + Weights:
+                // - Skinned mesh: remap local skin joint indices into the unified skin table.
+                // - Unskinned mesh parented under a joint node: attach rigidly to that joint.
+                joints.reserve(vcount);
+                weights.reserve(vcount);
+                if let Some(sd) = skin_data {
                     for i in 0..vcount {
-                        joints.push([
-                            acc.read_u32(i, 0).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 1).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 2).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 3).ok_or(GlbError::InvalidAccessor)? as u16,
-                        ]);
+                        let lj = local_joints[i];
+                        let remap = |k: u16| sd.remap.get(k as usize).copied().unwrap_or(0);
+                        joints.push([remap(lj[0]), remap(lj[1]), remap(lj[2]), remap(lj[3])]);
+                        weights.push(prim_weights[i]);
+                    }
+                } else if let Some(parent_j) = inst
+                    .node_idx
+                    .and_then(|ni| unified_skins.node_to_joint.get(ni).copied().flatten())
+                {
+                    for _ in 0..vcount {
+                        joints.push([parent_j, 0, 0, 0]);
+                        weights.push([1.0, 0.0, 0.0, 0.0]);
                     }
                 } else {
-                    joints.resize(joints.len() + vcount, [0, 0, 0, 0]);
-                }
-
-                // Weights (WEIGHTS_0)
-                if let Some(w_idx) = attrs.get("WEIGHTS_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, w_idx)?;
-                    if acc.num_components != 4 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
-                    weights.reserve(vcount);
-                    for i in 0..vcount {
-                        let mut w = [
-                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 3).ok_or(GlbError::InvalidAccessor)?,
-                        ];
-                        for c in &mut w {
-                            if *c < 0.0 || !c.is_finite() {
-                                *c = 0.0;
-                            }
-                        }
-                        let sum = w[0] + w[1] + w[2] + w[3];
-                        if sum > 1e-6 {
-                            let inv = 1.0 / sum;
-                            w = [w[0] * inv, w[1] * inv, w[2] * inv, w[3] * inv];
-                        } else {
-                            w = [0.0, 0.0, 0.0, 0.0];
-                        }
-                        weights.push(w);
-                    }
-                } else {
-                    weights.resize(weights.len() + vcount, [0.0, 0.0, 0.0, 0.0]);
+                    joints.extend_from_slice(&local_joints);
+                    weights.extend_from_slice(&prim_weights);
                 }
 
                 // Indices + per-triangle material index
@@ -1715,7 +1984,6 @@ impl GlbAsset {
             tangents = compute_tangents(&positions, &normals, &uvs, &indices);
         }
 
-        let (joint_names, inverse_bind_matrices, joint_parents) = extract_skin0(&root, chunks.bin)?;
         let materials = extract_materials(&root, chunks.bin);
 
         Ok(Self {
@@ -1728,9 +1996,9 @@ impl GlbAsset {
             weights,
             indices,
             triangle_materials,
-            joint_names,
-            joint_parents,
-            inverse_bind_matrices,
+            joint_names: unified_skins.joint_names,
+            joint_parents: unified_skins.joint_parents,
+            inverse_bind_matrices: unified_skins.inverse_bind_matrices,
             materials,
             coord_system,
         })
@@ -3468,5 +3736,204 @@ mod tests {
             let j: Vec<u16> = t.iter().map(|&v| s.joints[v as usize][0]).collect();
             assert!(j[0] == j[1] && j[1] == j[2]);
         }
+    }
+
+    #[test]
+    fn blender_fbx_cm_armature_scale_and_rotation_bakes_to_metres() {
+        // Blender FBX -> GLB export pattern: Armature has scale=[0.01,0.01,0.01] and
+        // rotation=+90 deg around X (Z-up -> Y-up), mesh POSITION & IBM are in centimetres.
+        // In local Z-up cm: Hips=(0,0,100), Head=(0,0,170), vertex at (10, 0, 170) ->
+        // after +90 deg X rot & 0.01 scale:
+        //   (x, y, z) -> (0.01*x, -0.01*z, 0.01*y) for +90 deg X? Check mat4_from_trs:
+        //   q = [sin(45), 0, 0, cos(45)] = [0.7071068, 0, 0, 0.7071068]
+        //   col0 = (1,0,0), col1 = (0,0,1), col2 = (0,-1,0) -> (x,y,z) -> (x, -z, y).
+        // Use -90 deg X (q = [-0.7071068, 0, 0, 0.7071068]): (x,y,z) -> (x, z, -y) so +Z cm -> +Y m!
+        let pos: [[f32; 3]; 3] = [[0.0, 0.0, 100.0], [10.0, 0.0, 170.0], [-10.0, 0.0, 170.0]];
+        let nrm: [[f32; 3]; 3] = [[0.0, -1.0, 0.0]; 3]; // -Y local -> +Z world
+        let jts: [[u16; 4]; 3] = [[0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]];
+        let wts: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0]; 3];
+        let ibm0: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -100.0, 1.0];
+        let ibm1: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -170.0, 1.0];
+
+        let mut bin = Vec::new();
+        fn push_f32s(bin: &mut Vec<u8>, xs: &[f32]) -> (usize, usize) {
+            let off = bin.len();
+            for &x in xs {
+                bin.extend_from_slice(&x.to_le_bytes());
+            }
+            (off, bin.len() - off)
+        }
+        let (p_off, p_len) = push_f32s(&mut bin, &[
+            pos[0][0], pos[0][1], pos[0][2],
+            pos[1][0], pos[1][1], pos[1][2],
+            pos[2][0], pos[2][1], pos[2][2],
+        ]);
+        let (n_off, n_len) = push_f32s(&mut bin, &[
+            nrm[0][0], nrm[0][1], nrm[0][2],
+            nrm[1][0], nrm[1][1], nrm[1][2],
+            nrm[2][0], nrm[2][1], nrm[2][2],
+        ]);
+        let j_off = bin.len();
+        for j in &jts {
+            for &v in j {
+                bin.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let j_len = bin.len() - j_off;
+        let (w_off, w_len) = push_f32s(&mut bin, &[
+            wts[0][0], wts[0][1], wts[0][2], wts[0][3],
+            wts[1][0], wts[1][1], wts[1][2], wts[1][3],
+            wts[2][0], wts[2][1], wts[2][2], wts[2][3],
+        ]);
+        let i_off = bin.len();
+        for idx in [0u16, 1, 2, 0] {
+            bin.extend_from_slice(&idx.to_le_bytes());
+        }
+        let i_len = 6usize;
+        let ibm_off = bin.len();
+        for f in ibm0.iter().chain(ibm1.iter()) {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let ibm_len = bin.len() - ibm_off;
+
+        let json = format!(
+            concat!(
+                "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],",
+                "\"nodes\":[",
+                    "{{\"name\":\"Armature\",\"rotation\":[-0.70710678,0,0,0.70710678],\"scale\":[0.01,0.01,0.01],\"children\":[1,3]}},",
+                    "{{\"name\":\"Hips\",\"translation\":[0,0,100],\"children\":[2]}},",
+                    "{{\"name\":\"Head\",\"translation\":[0,0,70]}},",
+                    "{{\"name\":\"Body\",\"mesh\":0,\"skin\":0}}",
+                "],",
+                "\"meshes\":[{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1,\"JOINTS_0\":2,\"WEIGHTS_0\":3}},\"indices\":4}}]}}],",
+                "\"skins\":[{{\"joints\":[1,2],\"inverseBindMatrices\":5}}],",
+                "\"buffers\":[{{\"byteLength\":{}}}],",
+                "\"bufferViews\":[",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}",
+                "],",
+                "\"accessors\":[",
+                    "{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}},",
+                    "{{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}},",
+                    "{{\"bufferView\":2,\"componentType\":5123,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":3,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":4,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}},",
+                    "{{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"}}",
+                "]}}"
+            ),
+            bin.len(), p_off, p_len, n_off, n_len, j_off, j_len, w_off, w_len, i_off, i_len, ibm_off, ibm_len
+        );
+        let glb = pack_glb_chunks(&json, &bin);
+        let asset = GlbAsset::from_bytes_with_coords(&glb, CoordSystem::GltfYUp).expect("parse cm armature GLB");
+        // Vertex 0: (0,0,100) cm Z-up -> (0, 1.0, 0) m Y-up.
+        assert!((asset.positions[0][0] - 0.0).abs() < 1e-4, "{:?}", asset.positions[0]);
+        assert!((asset.positions[0][1] - 1.0).abs() < 1e-4, "{:?}", asset.positions[0]);
+        assert!((asset.positions[0][2] - 0.0).abs() < 1e-4, "{:?}", asset.positions[0]);
+        // Vertex 1: (10,0,170) cm Z-up -> (0.1, 1.7, 0) m Y-up.
+        assert!((asset.positions[1][0] - 0.1).abs() < 1e-4, "{:?}", asset.positions[1]);
+        assert!((asset.positions[1][1] - 1.7).abs() < 1e-4, "{:?}", asset.positions[1]);
+        // Normal (0,-1,0) local -> (0,0,1) world.
+        assert!((asset.normals[0][2] - 1.0).abs() < 1e-3, "{:?}", asset.normals[0]);
+        // Unified IBMs invert to world joint positions in metres (1.0m, 1.7m).
+        let j0 = crate::bone_rig::affine_inverse(&asset.inverse_bind_matrices[0]);
+        let j1 = crate::bone_rig::affine_inverse(&asset.inverse_bind_matrices[1]);
+        assert!((j0[13] - 1.0).abs() < 1e-4, "hips y={}", j0[13]);
+        assert!((j1[13] - 1.7).abs() < 1e-4, "head y={}", j1[13]);
+    }
+
+    #[test]
+    fn multi_skin_and_parented_unskinned_mesh_remap_joints_cleanly() {
+        // Skin 0: joints [node 0 (Hips), node 1 (Chest)]
+        // Skin 1: joints [node 2 (Wing_L), node 1 (Chest)] (different order + extra joint!)
+        // Mesh 2: unskinned Eyes parented directly under node 3 (Head, which is not in either skin)
+        //   Wait: put Mesh 2 under node 1 (Chest) so it inherits unified joint 1!
+        let mut bin = Vec::new();
+        let pos: [f32; 9] = [0.0, 1.0, 0.0, 0.1, 1.0, 0.0, 0.0, 1.1, 0.0];
+        let p_off = bin.len();
+        for f in pos { bin.extend_from_slice(&f.to_le_bytes()); }
+        let p_len = bin.len() - p_off;
+        // JOINTS_0 = [0, 0, 0, 0] for both meshes: means Hips in skin 0, Wing_L in skin 1!
+        let j_off = bin.len();
+        for _ in 0..3 {
+            for v in [0u16, 0, 0, 0] { bin.extend_from_slice(&v.to_le_bytes()); }
+        }
+        let j_len = bin.len() - j_off;
+        let w_off = bin.len();
+        for _ in 0..3 {
+            for f in [1.0f32, 0.0, 0.0, 0.0] { bin.extend_from_slice(&f.to_le_bytes()); }
+        }
+        let w_len = bin.len() - w_off;
+        let i_off = bin.len();
+        for idx in [0u16, 1, 2, 0] { bin.extend_from_slice(&idx.to_le_bytes()); }
+        let i_len = 6usize;
+
+        let ibm_t = |x: f32, y: f32, z: f32| -> [f32; 16] {
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -x, -y, -z, 1.0]
+        };
+        let ibm0_off = bin.len();
+        for f in ibm_t(0.0, 1.0, 0.0).iter().chain(ibm_t(0.0, 1.3, 0.0).iter()) {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let ibm0_len = bin.len() - ibm0_off;
+        let ibm1_off = bin.len();
+        for f in ibm_t(0.2, 1.4, -0.1).iter().chain(ibm_t(0.0, 1.3, 0.0).iter()) {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let ibm1_len = bin.len() - ibm1_off;
+
+        let json = format!(
+            concat!(
+                "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0,3,4]}}],",
+                "\"nodes\":[",
+                    "{{\"name\":\"Hips\",\"translation\":[0,1,0],\"children\":[1]}},",
+                    "{{\"name\":\"Chest\",\"translation\":[0,0.3,0],\"children\":[2,5]}},",
+                    "{{\"name\":\"Wing_L\",\"translation\":[0.2,0.1,-0.1]}},",
+                    "{{\"name\":\"Body\",\"mesh\":0,\"skin\":0}},",
+                    "{{\"name\":\"Wings\",\"mesh\":0,\"skin\":1}},",
+                    "{{\"name\":\"Badge\",\"mesh\":1}}",
+                "],",
+                "\"meshes\":[",
+                    "{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2}},\"indices\":3}}]}},",
+                    "{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0}},\"indices\":3}}]}}",
+                "],",
+                "\"skins\":[",
+                    "{{\"joints\":[0,1],\"inverseBindMatrices\":4}},",
+                    "{{\"joints\":[2,1],\"inverseBindMatrices\":5}}",
+                "],",
+                "\"buffers\":[{{\"byteLength\":{}}}],",
+                "\"bufferViews\":[",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}",
+                "],",
+                "\"accessors\":[",
+                    "{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}},",
+                    "{{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":2,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":3,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}},",
+                    "{{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"}},",
+                    "{{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"}}",
+                "]}}"
+            ),
+            bin.len(), p_off, p_len, j_off, j_len, w_off, w_len, i_off, i_len, ibm0_off, ibm0_len, ibm1_off, ibm1_len
+        );
+        let glb = pack_glb_chunks(&json, &bin);
+        let asset = GlbAsset::from_bytes_with_coords(&glb, CoordSystem::GltfYUp).expect("parse multi-skin GLB");
+        assert_eq!(asset.joint_names, ["Hips", "Chest", "Wing_L"]);
+        assert_eq!(asset.joint_parents, [None, Some(0), Some(1)]);
+        // 3 verts from Body (skin 0 -> Hips=0), 3 from Badge (under Chest=1), 3 from Wings (skin 1 local 0 -> Wing_L=2).
+        // Traversal order of scene roots [0, 3, 4]: node 0 -> node 1 -> node 5 (Badge), then node 3 (Body), then node 4 (Wings).
+        assert_eq!(asset.positions.len(), 9);
+        assert_eq!(asset.joints[0][0], 1, "unskinned Badge under Chest follows Chest (1)");
+        assert_eq!(asset.weights[0][0], 1.0);
+        assert_eq!(asset.joints[3][0], 0, "Body skin 0 joint 0 maps to Hips (0)");
+        assert_eq!(asset.joints[6][0], 2, "Wings skin 1 joint 0 remaps to Wing_L (2), not Hips (0)");
     }
 }
