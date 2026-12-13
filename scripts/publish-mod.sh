@@ -3,7 +3,8 @@
 #
 # This is the ONLY sanctioned way to publish or update a mod in viper-mods.com KV:
 #   0. Requires the final source (--source, or the existing entry's) to be
-#      https://github.com/<owner>/<repo>[/...]; otherwise nothing is uploaded.
+#      https://github.com/<owner>/<repo>[/...] unless --closed-source (or the existing
+#      entry has closedSource=true); otherwise nothing is uploaded.
 #   1. Verifies PE invariants on --dll (x64 0x8664, ep=0, imports=0, tls=False, VIPER_LINK exported).
 #   2. Computes exact size and SHA-256 directly from the DLL bytes on disk.
 #   3. Uploads DLL (+ optional UI HTML and thumbnail) to viper-mods.com KV.
@@ -31,7 +32,9 @@
 #   --description <desc>    Mod description
 #   --tags <t1,t2,...>      Comma-separated tags
 #   --source <url>          Source URL, must be https://github.com/<owner>/<repo>[/...]
-#                           (required unless the existing entry already has one)
+#                           (required unless --closed-source or existing entry already has one)
+#   --closed-source         Mark mod as closed source (no GitHub source URL required)
+#   --open-source           Mark mod as open source (clears closedSource, requires GitHub source)
 #   --license <license>     License identifier (e.g. LGPL-2.1-or-later, MIT)
 #   --abi <int>             VIper ABI version (default: existing or 2)
 #   --min-viper-version <v> Minimum VIper launcher version
@@ -61,6 +64,8 @@ MOD_TAGS=""
 HAS_TAGS=0
 MOD_SOURCE=""
 HAS_SOURCE=0
+MOD_CLOSED_SOURCE=""
+HAS_CLOSED_SOURCE=0
 MOD_LICENSE=""
 HAS_LICENSE=0
 MOD_ABI=""
@@ -92,6 +97,8 @@ while [ $# -gt 0 ]; do
     --description) need_arg "$@"; MOD_DESCRIPTION="$2"; HAS_DESCRIPTION=1; shift ;;
     --tags) need_arg "$@"; MOD_TAGS="$2"; HAS_TAGS=1; shift ;;
     --source) need_arg "$@"; MOD_SOURCE="$2"; HAS_SOURCE=1; shift ;;
+    --closed-source) MOD_CLOSED_SOURCE="1"; HAS_CLOSED_SOURCE=1 ;;
+    --open-source) MOD_CLOSED_SOURCE="0"; HAS_CLOSED_SOURCE=1 ;;
     --license) need_arg "$@"; MOD_LICENSE="$2"; HAS_LICENSE=1; shift ;;
     --abi) need_arg "$@"; MOD_ABI="$2"; HAS_ABI=1; shift ;;
     --min-viper-version) need_arg "$@"; MOD_MIN_VIPER="$2"; HAS_MIN_VIPER=1; shift ;;
@@ -180,6 +187,7 @@ python3 - "$STAGE/mods.json" "$STAGE/mods.updated.json" \
   "$HAS_DESCRIPTION" "$MOD_DESCRIPTION" \
   "$HAS_TAGS" "$MOD_TAGS" \
   "$HAS_SOURCE" "$MOD_SOURCE" \
+  "$HAS_CLOSED_SOURCE" "$MOD_CLOSED_SOURCE" \
   "$HAS_LICENSE" "$MOD_LICENSE" \
   "$HAS_ABI" "$MOD_ABI" \
   "$HAS_MIN_VIPER" "$MOD_MIN_VIPER" \
@@ -196,6 +204,7 @@ import json, re, sys, urllib.parse
     has_desc, mod_desc,
     has_tags, mod_tags,
     has_source, mod_source,
+    has_closed_source, mod_closed_source,
     has_license, mod_license,
     has_abi, mod_abi,
     has_min_viper, mod_min_viper,
@@ -270,6 +279,13 @@ if has_tags == "1":
         entry.pop("tags", None)
 if has_source == "1":
     entry["source"] = mod_source
+if has_closed_source == "1":
+    if mod_closed_source == "1":
+        entry["closedSource"] = True
+        if has_source != "1":
+            entry["source"] = ""
+    else:
+        entry.pop("closedSource", None)
 if has_license == "1":
     entry["license"] = mod_license
 if has_abi == "1":
@@ -298,15 +314,19 @@ if thumb_key:
 elif entry.get("thumbnailUrl"):
     entry["thumbnailUrl"] = with_v(entry["thumbnailUrl"])
 
-# Every store mod must link its source on GitHub: https://github.com/<owner>/<repo>[/...].
+# Open-source mods must link their source on GitHub; closed-source mods may leave source empty.
+closed_source = bool(entry.get("closedSource"))
 source = str(entry.get("source") or "").strip()
-if not re.fullmatch(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]+(?:/\S*)?", source):
+if closed_source and not source:
+    entry["source"] = ""
+elif not re.fullmatch(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]+(?:/\S*)?", source):
     sys.exit(
         f"publish-mod.sh: '{mod_id}' has no GitHub source (got {source!r}); pass "
-        "--source https://github.com/<owner>/<repo>[/...] (official mods: "
+        "--source https://github.com/<owner>/<repo>[/...] or --closed-source (official mods: "
         "https://github.com/viper-community/viper/tree/main/mods/examples/<dir>)"
     )
-entry["source"] = source
+else:
+    entry["source"] = source
 
 if idx is not None:
     mods[idx] = entry

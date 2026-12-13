@@ -55,6 +55,7 @@ export interface StoreModItem {
   uiUrl?: string | null;
   thumbnailUrl?: string | null;
   source: string;
+  closedSource?: boolean;
   license: string;
   minViperVersion?: string | null;
   downloads?: number;
@@ -1709,6 +1710,7 @@ export default function App() {
   const [sugGithub, setSugGithub] = useState("");
   const [sugVideo, setSugVideo] = useState("");
   const [sugSource, setSugSource] = useState("");
+  const [sugClosedSource, setSugClosedSource] = useState(false);
   const [sugDll, setSugDll] = useState("");
   const [sugUi, setSugUi] = useState("");
   const [sugThumb, setSugThumb] = useState("");
@@ -2524,7 +2526,7 @@ export default function App() {
   // New mods need a thumbnail; a new version may keep the live one (if the mod has one).
   const sugThumbRequired = !sugUpdatesMod?.thumbnailUrl;
   const sugDiscordError = discordUsernameError(sugDiscordUser);
-  const sugSourceError = githubSourceError(sugSource);
+  const sugSourceError = sugClosedSource ? null : githubSourceError(sugSource);
   const sugMissing: string[] = [
     !sugName.trim() && t("app.upload.missing.name"),
     !sugDesc.trim() && t("app.upload.missing.description"),
@@ -2547,7 +2549,8 @@ export default function App() {
         discord_username: normalizeDiscordUsername(sugDiscordUser),
         author_github: sugGithub.trim(),
         video_url: sugVideo.trim(),
-        source: sugSource.trim(),
+        source: sugClosedSource ? "" : sugSource.trim(),
+        closed_source: sugClosedSource,
         dll_path: sugDll.trim(),
         ui_path: sugUi.trim(),
         thumbnail_path: sugThumb.trim(),
@@ -5431,6 +5434,7 @@ export default function App() {
             copiedKey={copiedKey}
             onUploadNew={() => {
               setSugUpdatesId(null);
+              setSugClosedSource(false);
               setTab("upload");
             }}
             onUploadVersion={(m) => {
@@ -5448,6 +5452,7 @@ export default function App() {
               const devMod = state.devAccount?.mods.find((x) => x.id === m.id);
               setSugDiscordUser(devMod?.discordUsername || "");
               setSugSource(m.source || "");
+              setSugClosedSource(Boolean(m.closedSource));
               setSugDll("");
               setSugUi("");
               setSugThumb("");
@@ -5588,31 +5593,61 @@ export default function App() {
                   isNative={isNative}
                   onChange={setSugThumb}
                 />
-                <div className="modal-field">
-                  <label htmlFor="sug-source">{t("app.upload.field.source")}</label>
-                  <input
-                    id="sug-source"
-                    className="modal-input"
-                    type="url"
-                    required
-                    placeholder="https://github.com/owner/repo"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={Boolean(sugSource.trim() && sugSourceError)}
-                    value={sugSource}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setSugSource(v);
-                      const owner = githubOwnerUrl(v);
-                      if (owner) setSugGithub(owner);
-                    }}
-                  />
-                  {sugSource.trim() && sugSourceError ? (
-                    <span className="field-error">{sugSourceError}</span>
-                  ) : (
-                    <span className="field-hint">{githubSourceHint()}</span>
+                <div className="modal-field full">
+                  <label>Source Availability *</label>
+                  <div className="source-mode-toggle" role="radiogroup" aria-label="Source Availability">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!sugClosedSource}
+                      className={`source-mode-btn ${!sugClosedSource ? "active" : ""}`}
+                      onClick={() => setSugClosedSource(false)}
+                    >
+                      Open Source
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={sugClosedSource}
+                      className={`source-mode-btn ${sugClosedSource ? "active" : ""}`}
+                      onClick={() => setSugClosedSource(true)}
+                    >
+                      Closed Source
+                    </button>
+                  </div>
+                  {sugClosedSource && (
+                    <div className="closed-source-notice" role="status">
+                      Other developers won&apos;t be able to improve this mod if it&apos;s closed source.
+                    </div>
                   )}
                 </div>
+                {!sugClosedSource && (
+                  <div className="modal-field">
+                    <label htmlFor="sug-source">{t("app.upload.field.source")}</label>
+                    <input
+                      id="sug-source"
+                      className="modal-input"
+                      type="url"
+                      required
+                      placeholder="https://github.com/owner/repo"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={Boolean(sugSource.trim() && sugSourceError)}
+                      value={sugSource}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setSugSource(v);
+                        const owner = githubOwnerUrl(v);
+                        if (owner) setSugGithub(owner);
+                      }}
+                    />
+                    {sugSource.trim() && sugSourceError ? (
+                      <span className="field-error">{sugSourceError}</span>
+                    ) : (
+                      <span className="field-hint">{githubSourceHint()}</span>
+                    )}
+                  </div>
+                )}
                 <div className="modal-field">
                   <label htmlFor="sug-gh">{t("app.upload.field.github")}</label>
                   <input

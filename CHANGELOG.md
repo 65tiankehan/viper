@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.1 - 2026-12-13
+> Mod authors can now choose between Open Source and Closed Source when uploading or editing a mod in the launcher, with a clear notice when publishing closed-source mods. Security notices now appear only to the mod's author inside My Mods rather than publicly in the Marketplace.
+
+- **Closed Source mod uploads & editing**: added an **Open Source / Closed Source** selector to both **Upload Mod** and **My Mods** edit modals. Closed-source mods no longer require a GitHub repository URL and show the notice *"Other developers won't be able to improve this mod if it's closed source."*
+- **Private author security notices**: moderator security notices are now shown exclusively to the mod's author inside **My Mods** and never displayed publicly on Marketplace cards or details.
+- **Updated VIper modding skill**: documented Open Source vs Closed Source options for `POST /suggestions`, `POST /api/dev/mods/<id>`, and `scripts/publish-mod.sh --closed-source`.
+
 ## v0.3.0 - 2026-12-13
 > VIper now loads into the emulator or launcher you already use (VIctory, Darner, LARP, VODKA, ReVIctory, FoxHound and more) without ever modifying your game executable. Mods, settings, logs and shared saves live in one place (`%LOCALAPPDATA%\VIper`), the launcher opens automatically beside games you start yourself, and the in-game mod menu has a larger new look.
 
