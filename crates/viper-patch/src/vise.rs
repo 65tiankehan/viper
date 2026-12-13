@@ -62,7 +62,12 @@ pub const DISABLED_VFS_DIR: &str = ".disabled-vfs";
 /// Bundled VISE core plugins enabled by default (required for `.luau` scripts and VFS asset mods).
 pub const DEFAULT_ENABLED_BUNDLED: &[&str] = &["vise-luau.asi", "vise-vfs.asi"];
 /// Bundled VISE plugins disabled by default to avoid F4 hotkey / MnK conflicts with VIper.
-pub const DEFAULT_DISABLED_BUNDLED: &[&str] = &["vise-menu.asi", "vise-mnk.asi", "hello.asi"];
+pub const DEFAULT_DISABLED_BUNDLED: &[&str] = &[
+    "vise-menu.asi",
+    "vise-mnk.asi",
+    "vise-console.asi",
+    "hello.asi",
+];
 
 /// Default `vise.ini` written on fresh VIper-managed installs (never overwrites an existing file).
 const DEFAULT_VISE_INI: &str = "\
@@ -154,6 +159,8 @@ pub struct BundleManifest {
     pub entry_proxy: String,
     #[serde(default)]
     pub core_library: String,
+    #[serde(default)]
+    pub compat_libraries: Vec<String>,
     #[serde(default)]
     pub bundled_plugins: Vec<String>,
     #[serde(default)]
@@ -741,7 +748,31 @@ pub fn install_bundle_bytes(
 
     let mut written_hashes: BTreeMap<String, String> = BTreeMap::new();
 
-    for (rel, data) in &files {
+    // Order writes so locked runtime binaries (`vise_core.dll`, `xinput1_4.dll`, compat DLLs,
+    // plugins) are replaced BEFORE updating `vise-bundle.json` (which acts as the version commit
+    // marker). If the game is running and holds a lock on a DLL, `installed_version()` still
+    // reports the old version and retries cleanly next time.
+    let mut ordered_keys: Vec<&String> = files.keys().collect();
+    ordered_keys.sort_by_key(|rel| {
+        let lower = rel.to_ascii_lowercase();
+        let rank: u8 = if lower == CORE_DLL {
+            0
+        } else if lower == PROXY_DLL {
+            1
+        } else if manifest.compat_libraries.iter().any(|c| c.eq_ignore_ascii_case(rel)) {
+            2
+        } else if lower.starts_with("plugins/") {
+            3
+        } else if lower == BUNDLE_MANIFEST_FILE {
+            9
+        } else {
+            5
+        };
+        (rank, (*rel).as_str())
+    });
+
+    for rel in ordered_keys {
+        let data = &files[rel];
         let lower = rel.to_ascii_lowercase();
 
         // Never overwrite user config files.
@@ -769,26 +800,37 @@ pub fn install_bundle_bytes(
             continue;
         }
 
-        // Bundled plugins (`plugins/*.asi`): respect active vs `.disabled/` location!
-        if let Some(plugin_name) = lower.strip_prefix("plugins/") {
-            if !plugin_name.contains('/') && plugin_name.ends_with(".asi") {
-                let actual_name = rel.split('/').nth(1).unwrap_or(plugin_name);
-                let active_path = dest_dir.join("plugins").join(actual_name);
-                let disabled_path = dest_dir.join("plugins").join(DISABLED_DIR).join(actual_name);
+        // Bundled plugins (`plugins/*.asi` or pre-parked `plugins/.disabled/*.asi`): respect
+        // existing active vs `.disabled/` location across upgrades!
+        let plugin_entry = if let Some(rest) = lower.strip_prefix("plugins/.disabled/") {
+            (!rest.contains('/') && rest.ends_with(".asi")).then(|| {
+                let actual = rel.split('/').nth(2).unwrap_or(rest);
+                (actual, true)
+            })
+        } else if let Some(rest) = lower.strip_prefix("plugins/") {
+            (!rest.contains('/') && rest.ends_with(".asi")).then(|| {
+                let actual = rel.split('/').nth(1).unwrap_or(rest);
+                (actual, false)
+            })
+        } else {
+            None
+        };
+        if let Some((actual_name, pre_disabled)) = plugin_entry {
+            let active_path = dest_dir.join("plugins").join(actual_name);
+            let disabled_path = dest_dir.join("plugins").join(DISABLED_DIR).join(actual_name);
 
-                let target = if active_path.is_file() {
-                    active_path
-                } else if disabled_path.is_file() {
-                    disabled_path
-                } else if mode == InstallMode::BuiltIn && !is_core_bundled_plugin(actual_name) {
-                    disabled_path
-                } else {
-                    active_path
-                };
-                write_atomic(&target, data)?;
-                written_hashes.insert(rel.clone(), sha256_hex(data));
-                continue;
-            }
+            let target = if active_path.is_file() {
+                active_path
+            } else if disabled_path.is_file() {
+                disabled_path
+            } else if pre_disabled || (mode == InstallMode::BuiltIn && !is_core_bundled_plugin(actual_name)) {
+                disabled_path
+            } else {
+                active_path
+            };
+            write_atomic(&target, data)?;
+            written_hashes.insert(rel.clone(), sha256_hex(data));
+            continue;
         }
 
         // Scripts: preserve any user scripts & only install shared `scripts/lib/*` and examples if absent.
@@ -810,9 +852,14 @@ pub fn install_bundle_bytes(
             continue;
         }
 
-        // Core runtime, profiles, tools, and vise-bundle.json.
+        // Core runtime, compat libraries (e.g. ViceHook.dll), profiles, tools, and vise-bundle.json.
+        let is_compat = manifest
+            .compat_libraries
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(rel));
         if lower == CORE_DLL
             || lower == BUNDLE_MANIFEST_FILE
+            || is_compat
             || lower.starts_with("profiles/")
             || lower.starts_with("tools/")
         {
@@ -1087,13 +1134,32 @@ pub fn plan_zip_mod(zip_bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Strin
             .to_string();
         let lower = rel.to_ascii_lowercase();
 
-        // Never allow a mod ZIP to overwrite VISE's own core/proxy/profiles/ini.
-        if matches!(
+        // Never allow a mod ZIP to overwrite VISE's own core/proxy/profiles/ini/compat/bundled files.
+        let is_reserved_root = matches!(
             lower.as_str(),
-            "vise_core.dll" | "xinput1_4.dll" | "vise.ini" | "vise-bundle.json" | "sha256sums.txt"
-        ) || lower.starts_with("profiles/")
+            "vise_core.dll"
+                | "xinput1_4.dll"
+                | "xinput1_4.dll.off"
+                | "xinput1_4.dll.disabled"
+                | "vicehook.dll"
+                | "vise.ini"
+                | "vise-bundle.json"
+                | "vise-settings.toml"
+                | "sha256sums.txt"
+                | ".viper-boot"
+                | ".viper-vise-store.toml"
+                | ".viper-synced-vise.toml"
+        );
+        let is_reserved_dir = lower.starts_with("profiles/")
             || lower.starts_with("tools/")
-        {
+            || lower.starts_with("plugins/.disabled/")
+            || lower.starts_with("scripts/.disabled/")
+            || lower.starts_with(".disabled-vfs/");
+        let is_bundled_asi = lower
+            .strip_prefix("plugins/")
+            .is_some_and(|rest| !rest.contains('/') && is_bundled_plugin(rest))
+            || (!rel.contains('/') && is_bundled_plugin(&lower));
+        if is_reserved_root || is_reserved_dir || is_bundled_asi {
             return Err(format!("VISE mod ZIP cannot overwrite VISE runtime file: {rel}"));
         }
 

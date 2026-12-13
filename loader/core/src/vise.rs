@@ -26,6 +26,7 @@ extern "system" {
     fn GetModuleHandleW(name: *const u16) -> usize;
     fn GetProcAddress(module: usize, name: *const u8) -> usize;
     fn LoadLibraryExW(name: *const u16, file: H, flags: u32) -> usize;
+    fn FreeLibrary(module: usize) -> i32;
     fn GetLastError() -> u32;
 }
 
@@ -106,6 +107,7 @@ fn boot_builtin(home: &str) -> Result<(), u32> {
     }
     let sym = unsafe { GetProcAddress(h, b"vise_core_bootstrap\0".as_ptr()) };
     if sym == 0 {
+        unsafe { FreeLibrary(h) };
         return Err(127); // ERROR_PROC_NOT_FOUND
     }
     let root_w = wide(&root);
@@ -113,6 +115,7 @@ fn boot_builtin(home: &str) -> Result<(), u32> {
     let bootstrap: ViseCoreBootstrapFn = unsafe { core::mem::transmute(sym) };
     let ok = unsafe { bootstrap(root_w.as_ptr()) };
     if ok == 0 {
+        unsafe { FreeLibrary(h) };
         return Err(1);
     }
     BUILTIN_MODULE.store(h, Ordering::Release);
@@ -125,7 +128,7 @@ fn boot_builtin(home: &str) -> Result<(), u32> {
 pub fn maybe_boot_on_start(home: &str) -> &'static str {
     if detect_external_vise() {
         VISE_STATE.store(STATE_EXTERNAL, Ordering::Release);
-        crate::log("vise: external VISE detected — built-in VISE disabled");
+        crate::log("vise: external VISE detected - built-in VISE disabled");
         return "external";
     }
     if !boot_marker_present(home) {
