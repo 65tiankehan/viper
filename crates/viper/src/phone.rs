@@ -356,11 +356,15 @@ impl PhoneRuntime {
             || table.is_down(Key::Escape)
             || (pad_state.buttons & pad::BTN_B) != 0;
         if close_down {
-            self.closing_until = now.saturating_add(450);
+            self.closing_until = now.saturating_add(500);
             viper_rt::engine::controls::disable_all_for(0);
             return false;
         }
-        now >= self.closing_until
+        if now < self.closing_until {
+            viper_rt::engine::controls::disable_all_for(0);
+            return false;
+        }
+        true
     }
 
     /// Initializes SHM + hooks + manifest on first world tick, drives input/messages while the 3D

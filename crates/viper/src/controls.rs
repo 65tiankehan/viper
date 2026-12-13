@@ -157,8 +157,14 @@ pub fn disable_all_for(_: &Game<'_>, ms: u32) -> bool {
 
 /// Enables a disabled control action again.
 pub fn enable(_: &Game<'_>, control: Control) {
+    enable_any_thread(control);
+}
+
+/// Thread-safe internal helper mirroring [`disable_any_thread`] for re-enabling a single control
+/// action (such as `INPUT_CELLPHONE_CANCEL`) after `disable_all_for`.
+pub(crate) fn enable_any_thread(control: Control) {
     let mut a = Args::new();
     a.i32(PAD).u32(control.0);
-    // SAFETY: (i32 pad, u32 control).
+    // SAFETY: (i32 pad, u32 control); verified lock-protected in the game (`0x144BC9A60`).
     unsafe { raw::call(&cmd::ENABLE_CONTROL_ACTION, &a, 0) };
 }

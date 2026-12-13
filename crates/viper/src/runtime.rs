@@ -751,9 +751,13 @@ impl Runtime {
             if let Some(phone) = self.phone.as_mut() {
                 let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
                 if phone.wants_control_block(&table, &pad_state, now) {
-                    let until = now.saturating_add(90);
-                    bus::set_menu_blocking_until(until);
+                    // Block game controls directly without setting bus::set_menu_blocking_until,
+                    // so another mod's pad_host carry_block never swallows Circle/B/Esc when the
+                    // player closes the 3D phone. Keep phone cancel controls enabled on every frame
+                    // so Circle/B/Backspace/Right-Click closes the 3D phone on the very first tap.
                     viper_rt::engine::controls::disable_all_for(90);
+                    crate::controls::enable_any_thread(crate::controls::Control::named("INPUT_CELLPHONE_CANCEL"));
+                    crate::controls::enable_any_thread(crate::controls::Control::named("INPUT_FRONTEND_CANCEL"));
                     phone_blocked = true;
                 }
             }
