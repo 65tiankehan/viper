@@ -35,6 +35,7 @@ export interface StoreModItem {
   name: string;
   version: string;
   author: AuthorInfo | string;
+  authors?: (AuthorInfo | string)[];
   description: string;
   file: string;
   size: number;
@@ -759,7 +760,7 @@ function storeModSearchFields(m: StoreModItem, retired: Map<string, string[]>): 
   return [
     m.name,
     m.id,
-    normalizeAuthor(m.author).name,
+    normalizeAuthors(m).name,
     m.description,
     ...tags,
     ...tags.map(formatTagLabel),
@@ -917,6 +918,24 @@ function normalizeAuthor(author: AuthorInfo | string): { name: string; socials: 
     ([, url]) => typeof url === "string" && url.trim().length > 0
   );
   return { name: author.name || t("app.common.unknown"), socials };
+}
+
+function normalizeAuthors(mod: Pick<StoreModItem, "author" | "authors">): { name: string; socials: [string, string][] } {
+  const list = Array.isArray(mod.authors) && mod.authors.length > 0 ? mod.authors : [mod.author];
+  const parsed = list.map(normalizeAuthor);
+  const name = parsed.map((a) => a.name).filter(Boolean).join(", ") || t("app.common.unknown");
+  const multi = parsed.length > 1;
+  const seen = new Set<string>();
+  const socials: [string, string][] = [];
+  for (const a of parsed) {
+    for (const [key, url] of a.socials) {
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const base = formatSocialLabel(key);
+      socials.push([multi ? `${a.name} · ${base}` : base, url]);
+    }
+  }
+  return { name, socials };
 }
 
 export function isOfficialViperMod(mod: Pick<StoreModItem, "author">): boolean {
@@ -4280,7 +4299,7 @@ export default function App() {
                 {filteredStore.map((m) => {
                   const busy = state.storeBusyId === m.id;
                   const needsUpdate = Boolean(m.installed && wantsUpdate(m.installed, m.version));
-                  const author = normalizeAuthor(m.author);
+                  const author = normalizeAuthors(m);
                   const isFav = favoriteMods.has(m.id);
                   const local = m.installed
                     ? state.installedMods.find((x) => x.storeId === m.id || x.file === m.file)
@@ -4376,7 +4395,7 @@ export default function App() {
               const comingSoon = isComingSoon(m);
               const maintenance = isMaintenanceRequired(m);
               const needsUpdate = Boolean(m.installed && wantsUpdate(m.installed, m.version));
-              const author = normalizeAuthor(m.author);
+              const author = normalizeAuthors(m);
               const isFav = favoriteMods.has(m.id);
               const modTags = normalizeModTags(m.tags);
               return (
@@ -4471,13 +4490,13 @@ export default function App() {
                       <div className="author-socials">
                         {author.socials.map(([label, url]) => (
                           <button
-                            key={label}
+                            key={url}
                             type="button"
                             className="social-chip"
                             title={url}
                             onClick={() => send({ type: "open_url", url })}
                           >
-                            {formatSocialLabel(label)}
+                            {label}
                           </button>
                         ))}
                       </div>
