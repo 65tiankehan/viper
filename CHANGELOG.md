@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.7 - 2026-12-13
+> Picking wrapper launchers like `AmerLauncher.exe` (or any `*Launcher*.exe` sitting next to a supported runtime) now automatically unwraps to the underlying `bin\larp.exe` / runtime so VIper loads cleanly instead of warning that it can't load into the launcher. Portable VODKA installs configured inside VODKA Launcher are also discovered automatically.
+
+- **`AmerLauncher.exe` & generic launcher wrapper passthrough**: `runtime_beside_launcher` now unwraps `AmerLauncher.exe`, `AmericasLauncher.exe`, and any other `*launcher*.exe` wrapper sitting beside a classified runtime (`bin/larp.exe`, `larp.exe`, `bin/clancy.exe`, `vodka.exe`, `darner.exe`, `victory.exe`), fixing `NO ROUTE` / empty `viper.log` across the loader install pass, Play, Custom runtimes, and shader tools.
+- **VODKA Launcher config auto-discovery**: the loader install pass now also reads `paths.larpExe` from `%APPDATA%\app.skuza.vodka\launcher-config.json` so portable or alternate VODKA folders configured in VODKA Launcher automatically receive `mods\viper_asi.dll`.
+
 ## v0.3.6 - 2026-12-13
 > Fixed mod updates and reinstalls getting stuck on an older version or resurrecting old 0.2 mods from the game folder. Updating, reinstalling, or removing a mod in the Marketplace now always fetches the newest live release and keeps your installed version badges and files completely in sync.
 

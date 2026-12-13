@@ -962,52 +962,96 @@ pub fn known_exes_with(
     out
 }
 
-/// The runtime a launcher program starts: `vodka.exe` beside `vodka-launcher.exe`, or
-/// `bin/clancy.exe` (or sibling `clancy.exe`) beside `Clancy Launcher.exe`.
+/// The runtime a launcher program starts:
+/// - `vodka.exe` beside `vodka-launcher.exe`
+/// - `bin/clancy.exe` (or sibling `clancy.exe`) beside `Clancy Launcher.exe`
+/// - `bin/larp.exe` (or sibling `larp.exe` / other wrapped runner) beside `AmerLauncher.exe`,
+///   `AmericasLauncher.exe`, or any other `*launcher*.exe` wrapper that sits next to a classified
+///   runtime executable.
 pub fn runtime_beside_launcher(exe: &Path) -> Option<PathBuf> {
     let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let dir = exe.parent()?;
     match name.as_str() {
-        "vodka-launcher.exe" => Some(exe.with_file_name("vodka.exe")).filter(|p| p.is_file()),
-        "clancy launcher.exe" | "clancy-launcher.exe" => {
-            let dir = exe.parent()?;
-            [dir.join("bin").join("clancy.exe"), dir.join("clancy.exe")]
-                .into_iter()
-                .find(|p| p.is_file())
-        }
+        "vodka-launcher.exe" => [dir.join("vodka.exe"), dir.join("bin").join("vodka.exe")]
+            .into_iter()
+            .find(|p| p.is_file()),
+        "clancy launcher.exe" | "clancy-launcher.exe" => [dir.join("bin").join("clancy.exe"), dir.join("clancy.exe")]
+            .into_iter()
+            .find(|p| p.is_file()),
+        "amerlauncher.exe" | "americaslauncher.exe" => [
+            dir.join("bin").join("larp.exe"),
+            dir.join("larp.exe"),
+            dir.join("bin").join("clancy.exe"),
+            dir.join("vodka.exe"),
+            dir.join("bin").join("vodka.exe"),
+            dir.join("bin").join("darner.exe"),
+            dir.join("darner.exe"),
+            dir.join("bin").join("victory.exe"),
+            dir.join("victory.exe"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file()),
+        _ if name.ends_with(".exe") && name.contains("launcher") => [
+            dir.join("bin").join("larp.exe"),
+            dir.join("larp.exe"),
+            dir.join("bin").join("clancy.exe"),
+            dir.join("clancy.exe"),
+            dir.join("vodka.exe"),
+            dir.join("bin").join("vodka.exe"),
+            dir.join("bin").join("darner.exe"),
+            dir.join("darner.exe"),
+            dir.join("bin").join("victory.exe"),
+            dir.join("victory.exe"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file() && std::fs::read(p).ok().and_then(|b| classify(&b)).is_some()),
         _ => None,
     }
 }
 
-/// `vodka.exe` of VODKA installed with its setup program (per user): the install folder its
-/// uninstall entry names (`HKCU\...\Uninstall\*`, `DisplayName` VODKA, `InstallLocation`).
+/// Reads `paths.larpExe` from VODKA Launcher's `launcher-config.json`, if present.
+fn vodka_launcher_config_exe(config_path: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let p = v.get("paths")?.get("larpExe")?.as_str()?.trim();
+    (!p.is_empty()).then(|| PathBuf::from(p))
+}
+
+/// `vodka.exe` of VODKA installed with its setup program (per user: `HKCU\...\Uninstall\*`,
+/// `DisplayName` VODKA, `InstallLocation`) or configured in VODKA Launcher's
+/// `%APPDATA%\app.skuza.vodka\launcher-config.json` (`paths.larpExe`).
 #[cfg(windows)]
 fn vodka_installs() -> Vec<PathBuf> {
     use std::os::windows::process::CommandExt;
-    let Ok(out) = std::process::Command::new("reg")
+    let mut found = Vec::new();
+    if let Some(app) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        if let Some(exe) = vodka_launcher_config_exe(&app.join("app.skuza.vodka").join("launcher-config.json")) {
+            found.push(exe);
+        }
+    }
+    if let Ok(out) = std::process::Command::new("reg")
         .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall", "/s", "/f", "VODKA", "/d"])
         .creation_flags(0x0800_0000)
         .output()
-    else {
-        return Vec::new();
-    };
-    let keys: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|l| l.starts_with("HKEY_"))
-        .map(String::from)
-        .collect();
-    let mut found = Vec::new();
-    for k in keys {
-        let Ok(o) = std::process::Command::new("reg")
-            .args(["query", &k, "/v", "InstallLocation"])
-            .creation_flags(0x0800_0000)
-            .output()
-        else {
-            continue;
-        };
-        for l in String::from_utf8_lossy(&o.stdout).lines() {
-            if let Some((_, v)) = l.split_once("REG_SZ") {
-                let dir = PathBuf::from(v.trim().trim_matches('"'));
-                found.push(dir.join("vodka.exe"));
+    {
+        let keys: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| l.starts_with("HKEY_"))
+            .map(String::from)
+            .collect();
+        for k in keys {
+            let Ok(o) = std::process::Command::new("reg")
+                .args(["query", &k, "/v", "InstallLocation"])
+                .creation_flags(0x0800_0000)
+                .output()
+            else {
+                continue;
+            };
+            for l in String::from_utf8_lossy(&o.stdout).lines() {
+                if let Some((_, v)) = l.split_once("REG_SZ") {
+                    let dir = PathBuf::from(v.trim().trim_matches('"'));
+                    found.push(dir.join("vodka.exe"));
+                }
             }
         }
     }
@@ -1015,6 +1059,7 @@ fn vodka_installs() -> Vec<PathBuf> {
 }
 #[cfg(not(windows))]
 fn vodka_installs() -> Vec<PathBuf> {
+    let _ = vodka_launcher_config_exe;
     Vec::new()
 }
 
@@ -1829,6 +1874,60 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(kind_of(&st_bin), Some(Kind::Clancy));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn amer_launcher_and_generic_launcher_wrappers_resolve_to_wrapped_runtime() {
+        let d = tmp("amer-launcher");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        let pkg = d.join("Player 1");
+        let bin = pkg.join("bin");
+        for p in [local.clone(), prog.clone(), bin.clone()] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let launcher_exe = pkg.join("AmerLauncher.exe");
+        let larp_exe = bin.join("larp.exe");
+        std::fs::write(&launcher_exe, b"MZ amer launcher").unwrap();
+        std::fs::write(&larp_exe, b"MZ.. larp::mods ..").unwrap();
+        assert_eq!(runtime_beside_launcher(&launcher_exe), Some(larp_exe.clone()));
+
+        // Generic `*launcher*.exe` wrapper next to a classified runtime also unwraps cleanly.
+        let generic = pkg.join("CustomLarpLauncher.exe");
+        std::fs::write(&generic, b"MZ wrapper").unwrap();
+        assert_eq!(runtime_beside_launcher(&generic), Some(larp_exe.clone()));
+
+        // Non-launcher executable is never unwrapped.
+        let other = pkg.join("helper.exe");
+        std::fs::write(&other, b"MZ").unwrap();
+        assert_eq!(runtime_beside_launcher(&other), None);
+
+        // Install pass sees `AmerLauncher.exe` -> unwraps `bin/larp.exe` -> places stub in larp\mods.
+        let env = FakeEnv::default();
+        let folders = folders_at(&local, &env);
+        install_files_with(
+            &prog,
+            &home,
+            &folders,
+            std::slice::from_ref(&launcher_exe),
+            b"core",
+            b"stub",
+            b"MZ viper_core_start\0",
+            true,
+            &env,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(local.join("larp").join("mods").join(STUB_FILE)).unwrap(),
+            b"stub",
+            "AmerLauncher.exe unwraps to bin/larp.exe and installs stub in larp\\mods"
+        );
+
+        // VODKA launcher-config.json `paths.larpExe` discovery.
+        let cfg = d.join("launcher-config.json");
+        std::fs::write(&cfg, r#"{"paths":{"larpExe":"D:\\Vodka\\vodka.exe"}}"#).unwrap();
+        assert_eq!(vodka_launcher_config_exe(&cfg), Some(PathBuf::from(r"D:\Vodka\vodka.exe")));
+
         std::fs::remove_dir_all(&d).unwrap();
     }
 
