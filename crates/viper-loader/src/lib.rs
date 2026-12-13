@@ -494,11 +494,13 @@ pub fn check_mod_file(b: &[u8]) -> Result<(), &'static str> {
 /// exact VIper release version).
 pub const VIPER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Parses `beta` and `offline_mode` booleans from `.viper-update-state.toml` without allocating.
-/// Ignores lines inside `[table]` / `[[array]]` sections so nested runtime entries can never
-/// spoof top-level flags.
+/// Parses `(upload_logs_enabled, offline_mode)` booleans from `.viper-update-state.toml` without
+/// allocating. Respects an explicit `upload_logs = true|false` key; when absent (pre-0.3.9
+/// configs), falls back to `beta = true`. Ignores lines inside `[table]` / `[[array]]` sections
+/// so nested runtime entries can never spoof top-level flags.
 pub fn parse_update_state_flags(toml: &str) -> (bool, bool) {
     let mut beta = false;
+    let mut upload_logs: Option<bool> = None;
     let mut offline = false;
     for raw in toml.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
@@ -516,11 +518,17 @@ pub fn parse_update_state_flags(toml: &str) -> (bool, bool) {
         let val = v.trim();
         if key == "beta" {
             beta = val == "true";
+        } else if key == "upload_logs" {
+            if val == "true" {
+                upload_logs = Some(true);
+            } else if val == "false" {
+                upload_logs = Some(false);
+            }
         } else if key == "offline_mode" {
             offline = val == "true";
         }
     }
-    (beta, offline)
+    (upload_logs.unwrap_or(beta), offline)
 }
 
 /// Validates a `viper-mods.com` account session token before attaching it to an HTTP header
@@ -578,13 +586,24 @@ mod beta_log_helper_tests {
     #[test]
     fn parses_update_state_beta_and_offline_flags() {
         assert_eq!(parse_update_state_flags(""), (false, false));
+        // Pre-0.3.9 fallback: beta = true enables uploads when upload_logs is absent.
         assert_eq!(parse_update_state_flags("beta = true\n"), (true, false));
+        // Explicit upload_logs overrides beta in both directions.
+        assert_eq!(parse_update_state_flags("upload_logs = true\n"), (true, false));
         assert_eq!(
-            parse_update_state_flags("beta = true # opt-in\noffline_mode = true\n"),
+            parse_update_state_flags("beta = true\nupload_logs = false\n"),
+            (false, false)
+        );
+        assert_eq!(
+            parse_update_state_flags("beta = false\nupload_logs = true\n"),
+            (true, false)
+        );
+        assert_eq!(
+            parse_update_state_flags("upload_logs = true # opt-in\noffline_mode = true\n"),
             (true, true)
         );
         assert_eq!(
-            parse_update_state_flags("snooze_until = 0\n[[runtimes]]\nbeta = true\n"),
+            parse_update_state_flags("snooze_until = 0\n[[runtimes]]\nbeta = true\nupload_logs = true\n"),
             (false, false)
         );
     }

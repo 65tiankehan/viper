@@ -294,6 +294,8 @@ enum Msg {
     RuntimeReleasesLoaded(crate::runtime::ManagedRuntime, Vec<crate::emulator::VictoryRelease>),
     /// Initial state of the "Become Beta Tester" toggle and the VIper folder where it is saved.
     Beta(bool, PathBuf),
+    /// Initial state of the "Autosend Crash Reports & Logs" toggle.
+    UploadLogs(bool),
     /// Initial state of the "Show Console" toggle.
     ShowConsole(bool),
     /// Initial state of the "Offline Mode" toggle.
@@ -706,6 +708,7 @@ struct UiState<'a> {
     runtime_recommendation: Option<&'a crate::runtime_detect::RuntimeRecommendation>,
     runtimes: Vec<UiRuntimeItem<'a>>,
     beta_enabled: bool,
+    upload_logs: bool,
     show_console: bool,
     offline_mode: bool,
     /// The UI language picked ("auto" or a code), the one Windows reports, and the one shown.
@@ -817,6 +820,7 @@ enum IpcAction {
     NoMods,
     ModsFolder,
     ToggleBeta { enabled: bool },
+    ToggleUploadLogs { enabled: bool },
     ToggleConsole { enabled: bool },
     ToggleOffline { enabled: bool },
     SetLanguage { code: String },
@@ -953,6 +957,7 @@ struct Shared {
     /// The VIper folder where settings (beta, runtimes) are saved.
     program_dir: Option<PathBuf>,
     beta_enabled: bool,
+    upload_logs: bool,
     show_console: bool,
     offline_mode: bool,
     favorite_mods: Vec<String>,
@@ -1050,6 +1055,7 @@ impl Shared {
             fallback,
             program_dir: None,
             beta_enabled: false,
+            upload_logs: false,
             show_console: false,
             offline_mode: false,
             performance_mode: false,
@@ -1130,6 +1136,7 @@ impl Shared {
     fn keep_from(&mut self, old: Shared) {
         self.program_dir = old.program_dir;
         self.beta_enabled = old.beta_enabled;
+        self.upload_logs = old.upload_logs;
         self.show_console = old.show_console;
         self.offline_mode = old.offline_mode;
         self.performance_mode = old.performance_mode;
@@ -2505,6 +2512,10 @@ impl Progress {
     pub fn set_beta(&self, enabled: bool, dir: &Path) {
         self.post(Msg::Beta(enabled, dir.to_owned()));
     }
+    /// Shows the "Autosend Crash Reports & Logs" toggle with its current state.
+    pub fn set_upload_logs(&self, enabled: bool) {
+        self.post(Msg::UploadLogs(enabled));
+    }
     /// Shows the "Show Console" toggle with its current state.
     pub fn set_show_console(&self, enabled: bool) {
         self.post(Msg::ShowConsole(enabled));
@@ -2726,13 +2737,13 @@ fn sync_live_surface(
                 runtime_dir,
                 offline_mode,
             );
-            let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+            let upload_logs_enabled = !offline_mode && viper_patch::update::upload_logs(&program_dir);
             let beta_logs = crate::beta_logs::PeriodicBetaLogs::start(
                 program_dir.clone(),
                 game_dir.clone(),
                 runtime_label.clone(),
                 Some(st.pid),
-                beta_enabled,
+                upload_logs_enabled,
             );
             *slot = Some(LiveSession {
                 pid: st.pid,
@@ -2888,7 +2899,7 @@ fn page_did_not_render(hwnd: HWND) {
         let s = state();
         (s.program_dir.clone(), s.game_dir.clone(), s.steps.len() as i32)
     };
-    if let Some(dir) = program_dir.filter(|d| viper_patch::update::is_beta_tester(d)) {
+    if let Some(dir) = program_dir.filter(|d| viper_patch::update::upload_logs(d)) {
         let game = game_dir.unwrap_or_else(|| dir.clone());
         std::thread::spawn(move || {
             if let Some(id) = crate::beta_logs::upload_session_logs(&dir, &game, "launcher page (did not render)", -2) {
@@ -3163,6 +3174,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
             })
             .collect(),
         beta_enabled: s.beta_enabled,
+        upload_logs: s.upload_logs,
         show_console: s.show_console,
         language: crate::i18n::choice(),
         detected_language: crate::i18n::detected().code,
@@ -4000,6 +4012,20 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                     let result = viper_patch::update::check_offer_now(&dir, &opts);
                     post_msg(hwnd_raw as HWND, Msg::BetaCheckDone { enabled, result });
                 });
+            }
+        }
+        IpcAction::ToggleUploadLogs { enabled } => {
+            let dir = {
+                let mut s = state();
+                s.upload_logs = enabled;
+                s.program_dir.clone()
+            };
+            redraw_state();
+            if let Some(dir) = dir {
+                match viper_patch::update::set_upload_logs(&dir, enabled) {
+                    Ok(()) => println!("autosend crash reports & logs: {}", if enabled { "on" } else { "off" }),
+                    Err(e) => eprintln!("VIper: could not save crash report upload setting: {e}"),
+                }
             }
         }
         IpcAction::ToggleConsole { enabled } => {
@@ -5386,6 +5412,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.program_dir = Some(dir);
                     s.beta_enabled = enabled;
                 }
+                Msg::UploadLogs(enabled) => {
+                    s.upload_logs = enabled;
+                }
                 Msg::ShowConsole(enabled) => {
                     s.show_console = enabled;
                 }
@@ -5821,7 +5850,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     (s.offline_mode, s.game_dir.clone())
                 };
                 let program_dir = viper_patch::cli::program_dir();
-                if !offline_mode && viper_patch::update::is_beta_tester(&program_dir) {
+                if !offline_mode && viper_patch::update::upload_logs(&program_dir) {
                     crate::attach::let_go();
                     unsafe { ShowWindow(hwnd, SW_HIDE) };
                     unsafe { DestroyWindow(hwnd) };

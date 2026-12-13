@@ -361,6 +361,8 @@ trait Report {
     ) {}
     /// Shows the "Become Beta Tester" toggle with its current state, persisted in `dir`.
     fn set_beta(&self, _enabled: bool, _dir: &std::path::Path) {}
+    /// Shows the "Autosend Crash Reports & Logs" toggle with its current state.
+    fn set_upload_logs(&self, _enabled: bool) {}
     /// Shows the "Show Console" toggle with its current state, persisted in `dir`.
     fn set_show_console(&self, _enabled: bool) {}
     /// Shows the "Offline Mode" toggle with its current state, persisted in `dir`.
@@ -456,6 +458,9 @@ impl Report for ui::Progress {
     }
     fn set_beta(&self, enabled: bool, dir: &std::path::Path) {
         ui::Progress::set_beta(self, enabled, dir);
+    }
+    fn set_upload_logs(&self, enabled: bool) {
+        ui::Progress::set_upload_logs(self, enabled);
     }
     fn set_show_console(&self, enabled: bool) {
         ui::Progress::set_show_console(self, enabled);
@@ -693,6 +698,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     let was_beta = viper_patch::update::is_beta_tester(&program_dir);
     let offline_mode = viper_patch::update::offline_mode(&program_dir) || cli_offline;
     r.set_beta(was_beta, &program_dir);
+    r.set_upload_logs(viper_patch::update::upload_logs(&program_dir));
     i18n::init(&program_dir);
     r.set_show_console(viper_patch::update::show_console(&program_dir));
     r.set_offline_mode(offline_mode);
@@ -907,13 +913,13 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 attached_runtime_dir,
                 offline_mode,
             );
-            let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+            let upload_logs_enabled = !offline_mode && viper_patch::update::upload_logs(&program_dir);
             let mut beta_log_guard = beta_logs::PeriodicBetaLogs::start(
                 program_dir.clone(),
                 attached_game_dir.clone(),
                 attached_rt_label.clone(),
                 Some(pid),
-                beta_enabled,
+                upload_logs_enabled,
             );
             let exit_code = attach::wait_exit(pid);
             surface.stop();
@@ -1907,13 +1913,13 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             .unwrap_or_else(|| "victory".into()),
     };
     install_funnel::send("game_start", &rt_label, if no_mods { "no mods" } else { "" });
-    let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+    let upload_logs_enabled = !offline_mode && viper_patch::update::upload_logs(&program_dir);
     let mut beta_log_guard = beta_logs::PeriodicBetaLogs::start(
         program_dir.clone(),
         game_dir.clone(),
         rt_label.clone(),
         Some(child.id()),
-        beta_enabled,
+        upload_logs_enabled,
     );
     #[cfg(windows)]
     let watch = system::TreeWatch::start(child.id());

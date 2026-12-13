@@ -171,13 +171,8 @@ fn beta_uploads_enabled(home: &str) -> bool {
     for dir in dirs {
         if let Some(bytes) = read_file(&format!("{dir}\\.viper-update-state.toml"), 128 * 1024) {
             let text = String::from_utf8_lossy(&bytes);
-            let (beta, offline) = vl::parse_update_state_flags(&text);
-            if offline {
-                return false;
-            }
-            if beta {
-                return true;
-            }
+            let (upload_enabled, offline) = vl::parse_update_state_flags(&text);
+            return upload_enabled && !offline;
         }
     }
     false
