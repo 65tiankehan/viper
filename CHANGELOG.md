@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.11 - 2026-12-13
+> The new in-game mod menu is now 1.5x larger with bigger, easier-to-read text across every title, row, description, and key hint. The built-in Default Mod and Keyboard & Mouse mod have been rebuilt with the larger menu.
+
+- **Larger mod menu (1.5x scale & bigger fonts)**: scaled the in-game menu up from 0.62 to 0.93 (506 px → 759 px wide at 1080p) with tighter margins and row spacing so 10 rows, a 4-line description, and the 2-line footer still fit cleanly inside 1080p, and bumped font sizes across titles, counters, breadcrumbs/search, rows, details, descriptions, and footer hints.
+- **Built-in Default Mod (`0.3.0-beta.11`) & K&M**: rebuilt with the updated menu movie so beta testers automatically receive the larger menu on next start.
+
 ## v0.3.0-beta.10 - 2026-12-13
 > You can now sign in to (or create) your viper-mods.com account directly inside the 0.3 beta launcher, including support for paid store mods. When signed in as a Beta Tester, automatic session and crash logs are now linked to your verified `@username` so support can look up your logs immediately.
 
