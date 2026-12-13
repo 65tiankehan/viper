@@ -677,7 +677,8 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             Some("--no-mods") => no_mods = true,
             Some("--offline") => cli_offline = true,
             Some("--runtime") => {
-                runtime = Some(it.next().ok_or_else(|| tr!("native.launch.runtimeNeedsPath"))?.into());
+                let raw = PathBuf::from(it.next().ok_or_else(|| tr!("native.launch.runtimeNeedsPath"))?);
+                runtime = Some(resolve_runtime_arg(raw));
             }
             Some(s) if s.starts_with('-') => return Err(tr!("native.launch.unknownOption", option = s)),
             _ if game.is_some() => return Err(tr!("native.launch.moreThanOneGame")),
@@ -703,8 +704,9 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     // notice and the saves brought over too.
     {
         let prog = program_dir.clone();
+        let extra: Vec<PathBuf> = runtime.iter().cloned().collect();
         std::thread::spawn(move || {
-            match viper_patch::loader::install_everything(&prog, true) {
+            match viper_patch::loader::install_everything_with(&prog, &extra, true) {
                 Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
                 Err(e) => eprintln!("VIper: install pass: {e}"),
             }
@@ -915,13 +917,19 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     // executable. The install pass puts VIper's files where they belong for every runtime,
     // including the one started below, seeds the built-in mods and moves older mod files over.
     let viper_home = viper_patch::loader::home().ok_or_else(|| "no %LOCALAPPDATA% to keep VIper in".to_string())?;
+    let mut extra_loader_exes: Vec<PathBuf> = Vec::new();
+    if let Some(ref rt) = runtime {
+        extra_loader_exes.push(rt.clone());
+    } else if let Some(rt) = runtime_setting(&game_dir) {
+        extra_loader_exes.push(rt);
+    }
     if no_mods {
         r.skip(STEP_MODS);
     } else {
         install_funnel::set_step(install_funnel::Step::Patch);
         r.step(STEP_MODS);
         r.status(&tr!("native.launch.linkingMods"));
-        for line in viper_patch::loader::install_everything(&program_dir, true)? {
+        for line in viper_patch::loader::install_everything_with(&program_dir, &extra_loader_exes, true)? {
             println!("{line}");
         }
         // Give every enabled mod a menu key, so no mod falls back to a compiled default that may
@@ -965,7 +973,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 if let Some(entry) = viper_patch::update::selected_runtime(&program_dir) {
                     match entry.kind {
                         viper_patch::update::RuntimeKind::Victory { path } => {
-                            ChosenRuntime::Victory(runtime_not_launcher(PathBuf::from(path)))
+                            ChosenRuntime::Victory(runtime_not_launcher(resolve_runtime_arg(PathBuf::from(path))))
                         }
                         viper_patch::update::RuntimeKind::Custom { command } => {
                             ChosenRuntime::Custom {
@@ -1199,13 +1207,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     let runtime_exe_path: Option<PathBuf> = match &chosen_runtime {
         ChosenRuntime::Victory(rt) => Some(leila_engine.clone().unwrap_or_else(|| rt.clone())),
         ChosenRuntime::Custom { command, .. } => {
-            let trimmed = command.trim();
-            let exe_token = if let Some(rest) = trimmed.strip_prefix('"') {
-                rest.split('"').next().unwrap_or("")
-            } else {
-                trimmed.split_whitespace().next().unwrap_or("")
-            };
-            (!exe_token.is_empty()).then(|| PathBuf::from(exe_token))
+            viper_patch::loader::leading_command_exe(command).map(resolve_runtime_arg)
         }
         ChosenRuntime::Managed {
             runtime: runtime::ManagedRuntime::Larp | runtime::ManagedRuntime::LarpAmd,
@@ -1273,15 +1275,25 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         println!("larp options   --stream-budget {budget} (from options.ini)");
     }
     // A runtime VIper has no way into (no mods folder it reads, no XInput it imports): say so,
-    // instead of a game that silently starts without mods.
+    // instead of a game that silently starts without mods. Also ensure any newly-resolved or
+    // freshly-downloaded runtime exe (e.g. a wrapper target) got the loader pass.
     if !no_mods {
         if let Some(rt) = runtime_exe_path.as_deref() {
-            let known = std::fs::read(rt).ok().and_then(|b| viper_patch::loader::classify(&b)).is_some();
-            if !known {
-                let name = viper_patch::loader::display_name(&rt.to_string_lossy());
-                let text = tr!("native.loader.noRoute", runtime = name);
-                println!("loader         {text} ({})", rt.display());
-                r.notice(&text);
+            if rt.is_file() && !extra_loader_exes.iter().any(|p| p == rt) {
+                match viper_patch::loader::install_everything_with(&program_dir, &[rt.to_path_buf()], true) {
+                    Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
+                    Err(e) => eprintln!("VIper: install pass for {}: {e}", rt.display()),
+                }
+            }
+            let is_custom = matches!(chosen_runtime, ChosenRuntime::Custom { .. });
+            if !(is_custom && is_shell_or_script_wrapper(rt)) {
+                let known = std::fs::read(rt).ok().and_then(|b| viper_patch::loader::classify(&b)).is_some();
+                if !known {
+                    let name = viper_patch::loader::display_name(&rt.to_string_lossy());
+                    let text = tr!("native.loader.noRoute", runtime = name);
+                    println!("loader         {text} ({})", rt.display());
+                    r.notice(&text);
+                }
             }
         }
     }
@@ -1958,6 +1970,80 @@ fn victory_supports_play(rt: &std::path::Path) -> bool {
     c.status().is_ok_and(|s| s.success())
 }
 
+/// Resolves a runtime executable path passed on the CLI (`--runtime <path>`) or in settings
+/// before `cmd.current_dir(&game_dir)` changes the working directory and before `vodka::plan_for`
+/// reads `p.parent()`: relative paths are absolutized against the current working directory, and
+/// bare names not present in cwd are looked up on `PATH`.
+fn resolve_runtime_arg(raw: PathBuf) -> PathBuf {
+    resolve_runtime_arg_in(raw, std::env::var_os("PATH").as_deref())
+}
+
+fn resolve_runtime_arg_in(raw: PathBuf, path_env: Option<&std::ffi::OsStr>) -> PathBuf {
+    if raw.is_absolute() {
+        return raw;
+    }
+    if raw.is_file() || raw.components().count() > 1 {
+        return std::path::absolute(&raw).unwrap_or(raw);
+    }
+    if let Some(paths) = path_env {
+        let needs_exe = cfg!(windows) && raw.extension().is_none();
+        for dir in std::env::split_paths(paths) {
+            let candidate = dir.join(&raw);
+            if candidate.is_file() {
+                return std::path::absolute(&candidate).unwrap_or(candidate);
+            }
+            if needs_exe {
+                let mut with_ext = raw.as_os_str().to_os_string();
+                with_ext.push(".exe");
+                let candidate = dir.join(with_ext);
+                if candidate.is_file() {
+                    return std::path::absolute(&candidate).unwrap_or(candidate);
+                }
+            }
+        }
+    }
+    raw
+}
+
+/// Whether the leading command token of a custom runtime is a shell or script host/file wrapper
+/// (`cmd.exe /c play.cmd`, `powershell.exe -File ...`, `.bat`, `.cmd`, `.ps1`, etc.), rather than
+/// the game runtime binary itself: VIper can't classify the wrapper binary, so flagging `noRoute`
+/// on it produces false positives when the script starts a supported runtime like LARP or VODKA.
+fn is_shell_or_script_wrapper(path: &std::path::Path) -> bool {
+    let raw = path.to_string_lossy();
+    let name = raw
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(&raw)
+        .to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        "cmd"
+            | "cmd.exe"
+            | "powershell"
+            | "powershell.exe"
+            | "pwsh"
+            | "pwsh.exe"
+            | "wscript"
+            | "wscript.exe"
+            | "cscript"
+            | "cscript.exe"
+            | "wt"
+            | "wt.exe"
+            | "conhost"
+            | "conhost.exe"
+            | "sh"
+            | "bash"
+            | "bash.exe"
+    ) {
+        return true;
+    }
+    matches!(
+        name.rsplit_once('.').map(|(_, ext)| ext),
+        Some("bat" | "cmd" | "ps1" | "vbs" | "wsf" | "sh")
+    )
+}
+
 /// `runtime = "<path>"` under `[viper]` in the game folder's viper.toml, if set.
 fn runtime_setting(game_dir: &std::path::Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(game_dir.join("viper.toml")).ok()?;
@@ -1965,7 +2051,8 @@ fn runtime_setting(game_dir: &std::path::Path) -> Option<PathBuf> {
     let v = cfg.get("viper.runtime")?.trim();
     (!v.is_empty()).then(|| {
         let p = PathBuf::from(v);
-        if p.is_absolute() { p } else { game_dir.join(p) }
+        let full = if p.is_absolute() { p } else { game_dir.join(p) };
+        std::path::absolute(&full).unwrap_or(full)
     })
 }
 
@@ -2190,6 +2277,65 @@ stream_budget = 2000 # 6GB card cap
         let own = format!("\"{}\" run {{exe}}", launcher.display());
         assert_eq!(custom_not_launcher(&own), own, "the player's own line stays");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn resolves_relative_and_path_runtime_args() {
+        let d = std::env::temp_dir().join(format!("viper-rt-arg-{}", std::process::id()));
+        let bin = d.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let vodka = bin.join("vodka.exe");
+        std::fs::write(&vodka, b"MZ").unwrap();
+
+        // Relative path with a directory component gets absolutized so `parent()` and
+        // `cmd.current_dir(&game_dir)` both see a full path.
+        let rel = PathBuf::from("bin").join("vodka.exe");
+        let resolved_rel = resolve_runtime_arg_in(rel, None);
+        assert!(resolved_rel.is_absolute(), "relative path with dir should become absolute: {resolved_rel:?}");
+        assert!(resolved_rel.parent().is_some_and(|p| !p.as_os_str().is_empty()));
+
+        // Bare filename found via PATH resolves to its absolute path.
+        let path_env = std::env::join_paths([&bin]).unwrap();
+        let resolved_path = resolve_runtime_arg_in(PathBuf::from("vodka.exe"), Some(&path_env));
+        assert_eq!(resolved_path, std::path::absolute(&vodka).unwrap());
+
+        // Already-absolute path stays unchanged.
+        let abs = std::path::absolute(&vodka).unwrap();
+        assert_eq!(resolve_runtime_arg_in(abs.clone(), None), abs);
+
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn recognizes_shell_and_script_wrappers_for_no_route_check() {
+        for wrapper in [
+            r"C:\Windows\System32\cmd.exe",
+            "cmd.exe",
+            "cmd",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "powershell",
+            "pwsh.exe",
+            "pwsh",
+            r"D:\Games\GTAVI\funk-larp\play-series-s.cmd",
+            r"D:\Games\launch.bat",
+            r"D:\Games\launch.ps1",
+        ] {
+            assert!(
+                is_shell_or_script_wrapper(std::path::Path::new(wrapper)),
+                "expected shell/script wrapper: {wrapper}"
+            );
+        }
+        for runtime in [
+            r"C:\Games\Vodka\vodka.exe",
+            r"D:\Games\LARP\bin\larp.exe",
+            r"D:\Games\other-emu.exe",
+            r"C:\Games\victory.exe",
+        ] {
+            assert!(
+                !is_shell_or_script_wrapper(std::path::Path::new(runtime)),
+                "expected real runtime, not wrapper: {runtime}"
+            );
+        }
     }
 
     #[test]

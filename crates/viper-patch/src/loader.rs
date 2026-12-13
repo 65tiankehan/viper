@@ -295,6 +295,7 @@ const VICTORY_MARK: &[u8] = b"(victory\\mods)";
 const DARNER_MARK: &[u8] = b"(darner\\mods)";
 const LARP_MARK: &[u8] = b"larp::mods";
 const VODKA_MARK: &[u8] = b"VODKA-BUILD-ID:";
+const VODKA_MODS_MARK: &[u8] = b"vodka::mods";
 
 fn has(bytes: &[u8], m: &[u8]) -> bool {
     bytes.windows(m.len()).any(|w| w == m)
@@ -303,17 +304,19 @@ fn has(bytes: &[u8], m: &[u8]) -> bool {
 /// Whether the runtime executable `bytes` loads DLLs from a mods folder (so the stub can start
 /// VIper in it). ReVIctory 0.2.0 and VIctory-xmem 0.1.0 don't.
 pub fn runtime_loads_mods(bytes: &[u8]) -> bool {
-    [VICTORY_MARK, DARNER_MARK, LARP_MARK].iter().any(|m| has(bytes, m))
+    [VICTORY_MARK, DARNER_MARK, LARP_MARK, VODKA_MARK, VODKA_MODS_MARK]
+        .iter()
+        .any(|m| has(bytes, m))
 }
 
 /// Which runtime the executable `bytes` is, as far as getting VIper in goes. `None`: not a
 /// runtime VIper can get into (no mods folder and no XInput import).
 pub fn classify(bytes: &[u8]) -> Option<Kind> {
-    if has(bytes, VODKA_MARK) {
+    if has(bytes, VODKA_MARK) || has(bytes, VODKA_MODS_MARK) {
         Some(Kind::Vodka)
     } else if has(bytes, DARNER_MARK) {
         Some(Kind::Darner)
-    } else if has(bytes, LARP_MARK) && !has(bytes, VODKA_MARK) {
+    } else if has(bytes, LARP_MARK) {
         Some(Kind::Larp)
     } else if has(bytes, VICTORY_MARK) {
         Some(Kind::Victory)
@@ -859,10 +862,34 @@ pub fn save_sources(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<(
 
 // ---- the install pass ----------------------------------------------------------------------------
 
+/// Extracts the leading executable path from a custom runtime command line (quoted or unquoted).
+pub fn leading_command_exe(command: &str) -> Option<PathBuf> {
+    let trimmed = command.trim();
+    let token = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("")
+    } else if trimmed.to_ascii_lowercase().ends_with(".exe") && Path::new(trimmed).is_file() {
+        trimmed
+    } else {
+        trimmed.split_whitespace().next().unwrap_or("")
+    };
+    (!token.is_empty()).then(|| PathBuf::from(token))
+}
+
 /// Executables of runtimes on this PC VIper knows about: the ones `viper.exe` manages in its own
 /// folder, the ones the player added to `viper.exe`, the ones the player picked ("Find my folder"),
 /// and the ones a status file says ran.
 pub fn known_exes(program_dir: &Path, home: &Path, settings: &Settings) -> Vec<PathBuf> {
+    known_exes_with(program_dir, home, settings, &[])
+}
+
+/// [`known_exes`] plus any runtime executable passed on this invocation (for example CLI
+/// `--runtime <path>` or `viper.toml` `[viper] runtime`).
+pub fn known_exes_with(
+    program_dir: &Path,
+    home: &Path,
+    settings: &Settings,
+    extra_exes: &[PathBuf],
+) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     for rel in [
         "viper-darner.exe",
@@ -876,11 +903,17 @@ pub fn known_exes(program_dir: &Path, home: &Path, settings: &Settings) -> Vec<P
         out.push(program_dir.join(rel));
     }
     for r in crate::update::saved_runtimes(program_dir) {
-        if let crate::update::RuntimeKind::Victory { path } = r.kind {
-            out.push(PathBuf::from(path));
+        match r.kind {
+            crate::update::RuntimeKind::Victory { path } => out.push(PathBuf::from(path)),
+            crate::update::RuntimeKind::Custom { command } => {
+                if let Some(p) = leading_command_exe(&command) {
+                    out.push(p);
+                }
+            }
         }
     }
     out.extend(settings.exes.iter().map(PathBuf::from));
+    out.extend(extra_exes.iter().cloned());
     out.extend(
         statuses(home)
             .into_iter()
@@ -953,6 +986,16 @@ fn vodka_installs() -> Vec<PathBuf> {
 
 /// What the install pass decided for each runtime, for the "Your runtimes" page. Writes nothing.
 pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeView> {
+    plan_with(program_dir, home, folders, &[])
+}
+
+/// [`plan`] with extra runtime executables included for this invocation.
+pub fn plan_with(
+    program_dir: &Path,
+    home: &Path,
+    folders: &Folders,
+    extra_exes: &[PathBuf],
+) -> Vec<RuntimeView> {
     let settings = Settings::load(home);
     let all = statuses(home);
     let last = |k: Kind, exe: Option<&Path>| {
@@ -963,7 +1006,7 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
             })
             .cloned()
     };
-    let exes = known_exes(program_dir, home, &settings);
+    let exes = known_exes_with(program_dir, home, &settings, extra_exes);
     let share = crate::update::share_saves(program_dir);
     let classified: Vec<(PathBuf, Option<Kind>)> = exes
         .iter()
@@ -1093,19 +1136,41 @@ pub fn plan(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<RuntimeVi
 /// seeded into the mods folder; mod files of older VIper versions moved from the game folder
 /// ([`crate::migrate`]). Returns one line per thing done, for the log.
 pub fn install_everything(program_dir: &Path, quiet: bool) -> Result<Vec<String>, String> {
+    install_everything_with(program_dir, &[], quiet)
+}
+
+/// [`install_everything`] plus any runtime executables passed on this invocation (e.g. CLI
+/// `--runtime <vodka.exe>`), so one-off runtimes that need files beside their exe (VODKA's
+/// `mods\viper_asi.dll`, proxy runtimes' `xinput1_4.dll`) get them installed before launch.
+pub fn install_everything_with(
+    program_dir: &Path,
+    extra_exes: &[PathBuf],
+    quiet: bool,
+) -> Result<Vec<String>, String> {
     let home = home().ok_or("no %LOCALAPPDATA% to keep VIper in")?;
-    install_into(program_dir, &home, &Folders::here(), quiet)
+    install_into_with(program_dir, &home, &Folders::here(), extra_exes, quiet)
 }
 
 /// [`install_everything`] with every folder given (tests).
 pub fn install_into(program_dir: &Path, home: &Path, folders: &Folders, quiet: bool) -> Result<Vec<String>, String> {
+    install_into_with(program_dir, home, folders, &[], quiet)
+}
+
+/// [`install_everything_with`] with every folder given (tests).
+pub fn install_into_with(
+    program_dir: &Path,
+    home: &Path,
+    folders: &Folders,
+    extra_exes: &[PathBuf],
+    quiet: bool,
+) -> Result<Vec<String>, String> {
     // One pass at a time (the launcher runs one at start and one before a game starts).
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (Some(core), Some(stub), Some(proxy)) = (core(), stub(), proxy()) else {
         return Err("this VIper was built without its loader (viper_asi.dll, viper_core.dll, xinput1_4.dll)".into());
     };
-    let mut lines = install_files(program_dir, home, folders, core, stub, proxy, quiet, &SystemUserEnv)?;
+    let mut lines = install_files_with(program_dir, home, folders, extra_exes, core, stub, proxy, quiet, &SystemUserEnv)?;
     // The launcher the core starts beside a game the player started without it.
     if let Ok(exe) = std::env::current_exe() {
         let is_viper = exe
@@ -1119,10 +1184,26 @@ pub fn install_into(program_dir: &Path, home: &Path, folders: &Folders, quiet: b
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn install_files(
     program_dir: &Path,
     home: &Path,
     folders: &Folders,
+    core: &[u8],
+    stub: &[u8],
+    proxy: &[u8],
+    quiet: bool,
+    user_env: &dyn UserEnv,
+) -> Result<Vec<String>, String> {
+    install_files_with(program_dir, home, folders, &[], core, stub, proxy, quiet, user_env)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_files_with(
+    program_dir: &Path,
+    home: &Path,
+    folders: &Folders,
+    extra_exes: &[PathBuf],
     core: &[u8],
     stub: &[u8],
     proxy: &[u8],
@@ -1164,7 +1245,7 @@ fn install_files(
     // One save folder for every runtime, however the game is started.
     lines.extend(set_data_vars(home, crate::update::share_saves(program_dir), user_env, &mut settings));
     settings.save(home)?;
-    let views = plan(program_dir, home, folders);
+    let views = plan_with(program_dir, home, folders, extra_exes);
     for v in &views {
         let r: Result<Option<String>, String> = match (v.route, v.enabled) {
             (Route::ModsFolder | Route::DarnerMods, true) if v.found => {
@@ -1623,6 +1704,41 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(kind_of(&st), Some(Kind::Vodka));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// beta.9: a one-off VODKA passed via CLI `--runtime <path-to-vodka.exe>` (not in
+    /// `saved_runtimes` or `settings.exes`) still receives the stub in `<vodka_dir>\mods\`.
+    #[test]
+    fn cli_runtime_vodka_gets_the_stub_without_being_saved() {
+        let d = tmp("cli-vodka");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        let vdir = d.join("custom-vodka").join("bin");
+        for p in [local.clone(), prog.clone(), vdir.clone()] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let vodka_exe = vdir.join("vodka.exe");
+        std::fs::write(&vodka_exe, b"MZ.. vodka::mods ..").unwrap();
+        assert_eq!(classify(&std::fs::read(&vodka_exe).unwrap()), Some(Kind::Vodka));
+        let env = FakeEnv::default();
+        let folders = folders_at(&local, &env);
+        install_files_with(
+            &prog,
+            &home,
+            &folders,
+            std::slice::from_ref(&vodka_exe),
+            b"core",
+            b"stub",
+            b"MZ viper_core_start\0",
+            true,
+            &env,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(vdir.join("mods").join(STUB_FILE)).unwrap(),
+            b"stub",
+            "one-off CLI --runtime vodka.exe gets the stub in its sibling mods folder"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 

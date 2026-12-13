@@ -5276,8 +5276,23 @@ fn resolve_active_shader_exe(s: &Shared) -> Option<PathBuf> {
     match crate::runtime::RuntimeSelection::parse(s.selected_runtime.as_deref()) {
         crate::runtime::RuntimeSelection::Saved(id) => {
             s.runtimes.iter().find(|r| r.id == id).and_then(|r| match &r.kind {
-                RuntimeKind::Victory { path } => Some(PathBuf::from(path)),
-                _ => None,
+                RuntimeKind::Victory { path } => {
+                    let p = PathBuf::from(path);
+                    Some(viper_patch::loader::runtime_beside_launcher(&p).unwrap_or(p))
+                }
+                RuntimeKind::Custom { command } => {
+                    let p = viper_patch::loader::leading_command_exe(command)?;
+                    let p = viper_patch::loader::runtime_beside_launcher(&p).unwrap_or(p);
+                    if !p.is_file() {
+                        return None;
+                    }
+                    let recognized = crate::vodka::is_vodka_runtime(&p)
+                        || std::fs::read(&p)
+                            .ok()
+                            .and_then(|b| viper_patch::loader::classify(&b))
+                            .is_some();
+                    recognized.then_some(p)
+                }
             })
         }
         other => {
@@ -5287,9 +5302,34 @@ fn resolve_active_shader_exe(s: &Shared) -> Option<PathBuf> {
     }
 }
 
-/// Clears VIctory's compiled shader and pipeline cache while preserving saves, settings, logs,
-/// and `known-pipelines.bin`. Uses `victory.exe clear-shaders` when available, with a safe
-/// filesystem fallback for `%LOCALAPPDATA%\victory\cache`.
+fn apply_vodka_shader_env(
+    cmd: &mut std::process::Command,
+    rt_dir: Option<&Path>,
+    vodka_plan: &crate::vodka::Plan,
+    custom_env: &[(String, String)],
+) {
+    if let Some(dir) = rt_dir.filter(|d| !d.as_os_str().is_empty()) {
+        if let Some(cur_path) = std::env::var_os("PATH") {
+            let mut paths: Vec<PathBuf> = vec![dir.to_path_buf()];
+            paths.extend(std::env::split_paths(&cur_path));
+            if let Ok(joined) = std::env::join_paths(paths) {
+                cmd.env("PATH", joined);
+            }
+        }
+    }
+    for (key, value) in &vodka_plan.env {
+        if std::env::var_os(key).is_none() {
+            cmd.env(key, value);
+        }
+    }
+    for (k, v) in custom_env {
+        cmd.env(k, v);
+    }
+}
+
+/// Opens a console to precompile shaders/pipelines for the selected runtime:
+/// VODKA uses `vodka.exe prepare-shaders "<game_dir>" --pipelines` with VODKA's `LARP_*`
+/// launcher environment (`vodka::plan_for`), while VIctory/Darner use `preload "<target>"`.
 fn bake_victory_shaders(
     program_dir: Option<&Path>,
     selected_victory: Option<&Path>,
@@ -5301,8 +5341,8 @@ fn bake_victory_shaders(
         return tr!("native.shaders.pickGameFirst");
     };
     let candidate = selected_victory
+        .map(|p| viper_patch::loader::runtime_beside_launcher(p).unwrap_or_else(|| p.to_path_buf()))
         .filter(|p| p.is_file())
-        .map(PathBuf::from)
         .or_else(|| {
             program_dir
                 .map(|d| d.join(crate::emulator::EXE_NAME))
@@ -5311,22 +5351,32 @@ fn bake_victory_shaders(
     let Some(exe) = candidate else {
         return tr!("native.shaders.victoryNotFound");
     };
+    let exe = std::path::absolute(&exe).unwrap_or(exe);
+    let is_vodka = crate::vodka::is_vodka_runtime(&exe);
 
-    let target = {
-        let xsx = game_dir.join("game_xsx.exe");
-        if xsx.is_file() { xsx } else { game_dir.to_path_buf() }
-    };
-    let exe_str = exe.to_string_lossy().replace('"', "");
-    let target_str = target.to_string_lossy().replace('"', "");
+    let inner = crate::vodka::bake_shaders_inner_cmd(&exe, game_dir, is_vodka);
     let cmdline = format!(
-        "\"\"{exe_str}\" preload \"{target_str}\" >CON 2>&1 & echo. & echo Shader baking finished. Press any key to close... & pause >nul <CON\""
+        "\"{inner} >CON 2>&1 & echo. & echo Shader baking finished. Press any key to close... & pause >nul <CON\""
     );
     let mut cmd = std::process::Command::new("cmd.exe");
     cmd.raw_arg("/C")
         .raw_arg(&cmdline)
         .current_dir(game_dir)
         .creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
-    if let Some(jobs) = preload_jobs.filter(|&j| j > 0) {
+    if is_vodka {
+        let rt_dir = exe.parent().filter(|d| !d.as_os_str().is_empty());
+        let custom_env = program_dir
+            .map(|d| viper_patch::update::parse_custom_env_vars(&viper_patch::update::custom_env_vars(d)))
+            .unwrap_or_default();
+        if let Some(dir) = rt_dir {
+            let plan = crate::vodka::plan_for(dir);
+            apply_vodka_shader_env(&mut cmd, Some(dir), &plan, &custom_env);
+        } else {
+            for (k, v) in &custom_env {
+                cmd.env(k, v);
+            }
+        }
+    } else if let Some(jobs) = preload_jobs.filter(|&j| j > 0) {
         cmd.env("VICTORY_PRELOAD_JOBS", jobs.to_string());
     }
     match cmd.spawn() {
@@ -5335,22 +5385,40 @@ fn bake_victory_shaders(
     }
 }
 
+/// Clears compiled shader and pipeline cache while preserving saves, settings, logs,
+/// and `known-pipelines.bin`. Uses `<exe> clear-shaders` when available, with a safe
+/// filesystem fallback for VODKA's `LARP_CACHE_DIR` / `%LOCALAPPDATA%\larp\cache` or
+/// `%LOCALAPPDATA%\victory\cache`.
 fn clear_victory_shaders(program_dir: Option<&Path>, selected_victory: Option<&Path>) -> String {
     use std::os::windows::process::CommandExt;
     let candidate = selected_victory
+        .map(|p| viper_patch::loader::runtime_beside_launcher(p).unwrap_or_else(|| p.to_path_buf()))
         .filter(|p| p.is_file())
-        .map(PathBuf::from)
         .or_else(|| {
             program_dir
                 .map(|d| d.join(crate::emulator::EXE_NAME))
                 .filter(|p| p.is_file())
-        });
+        })
+        .map(|p| std::path::absolute(&p).unwrap_or(p));
+    let is_vodka = candidate.as_deref().is_some_and(crate::vodka::is_vodka_runtime);
+    let vodka_rt_dir = candidate
+        .as_deref()
+        .filter(|_| is_vodka)
+        .and_then(|p| p.parent())
+        .filter(|d| !d.as_os_str().is_empty());
+    let vodka_plan = vodka_rt_dir.map(crate::vodka::plan_for);
+    let custom_env = program_dir
+        .map(|d| viper_patch::update::parse_custom_env_vars(&viper_patch::update::custom_env_vars(d)))
+        .unwrap_or_default();
 
-    if let Some(exe) = candidate {
-        let mut cmd = std::process::Command::new(&exe);
+    if let Some(ref exe) = candidate {
+        let mut cmd = std::process::Command::new(exe);
         cmd.arg("clear-shaders")
             .stdin(std::process::Stdio::null())
             .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        if let Some(ref plan) = vodka_plan {
+            apply_vodka_shader_env(&mut cmd, vodka_rt_dir, plan, &custom_env);
+        }
         if let Ok(out) = cmd.output() {
             if out.status.success() {
                 let text = String::from_utf8_lossy(&out.stdout);
@@ -5362,10 +5430,23 @@ fn clear_victory_shaders(program_dir: Option<&Path>, selected_victory: Option<&P
         }
     }
 
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
-        return tr!("native.shaders.noCacheDir");
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let cache = if is_vodka {
+        let Some(dir) = crate::vodka::cache_dir_for(
+            vodka_rt_dir,
+            vodka_plan.as_ref(),
+            &custom_env,
+            local.as_deref(),
+        ) else {
+            return tr!("native.shaders.noCacheDir");
+        };
+        dir
+    } else {
+        let Some(local) = local else {
+            return tr!("native.shaders.noCacheDir");
+        };
+        local.join("victory").join("cache")
     };
-    let cache = PathBuf::from(local).join("victory").join("cache");
     if !cache.is_dir() {
         return tr!("native.shaders.alreadyEmpty");
     }

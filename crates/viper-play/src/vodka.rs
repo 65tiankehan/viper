@@ -23,11 +23,13 @@ const LAUNCHER_CONFIG: &str = "launcher-config.json";
 const LAUNCHER_EXE: &str = "vodka-launcher.exe";
 /// The string every VODKA executable carries (`VODKA-BUILD-ID:<id>;`).
 const BUILD_ID_MARK: &[u8] = b"VODKA-BUILD-ID:";
+/// Log target string carried by VODKA builds (including custom builds without a build id).
+const MODS_MARK: &[u8] = b"vodka::mods";
 /// The game's title id: the runtime's settings live in `<data dir>\<this>\settings.ini`.
 const TITLE_ID: &str = "7952987A";
 
 /// Whether `exe` is a VODKA runtime: named `vodka*.exe`, beside `vodka-launcher.exe`, or carrying
-/// VODKA's build id (a renamed copy).
+/// VODKA's build id / log marker (a renamed or custom-built copy).
 pub fn is_vodka_runtime(exe: &Path) -> bool {
     let named = exe
         .file_name()
@@ -43,6 +45,7 @@ pub fn is_vodka_runtime(exe: &Path) -> bool {
 
 fn has_build_id(bytes: &[u8]) -> bool {
     bytes.windows(BUILD_ID_MARK.len()).any(|w| w == BUILD_ID_MARK)
+        || bytes.windows(MODS_MARK.len()).any(|w| w == MODS_MARK)
 }
 
 /// The folder VODKA's launcher keeps `launcher-config.json` in, as the launcher picks it: beside
@@ -80,11 +83,62 @@ pub struct Plan {
     pub config_file: Option<PathBuf>,
 }
 
-#[cfg(test)]
 impl Plan {
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn get(&self, key: &str) -> Option<&OsString> {
         self.env.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
+}
+
+/// Builds the inner shader-baking command for the launcher's "Bake Shaders" button.
+///
+/// VODKA uses `"<vodka.exe>" prepare-shaders "<game_dir>" --pipelines` (taking the game folder
+/// rather than `game_xsx.exe`), whereas VIctory/Darner use `"<exe>" preload "<target>"`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn bake_shaders_inner_cmd(exe: &Path, game_dir: &Path, is_vodka: bool) -> String {
+    let exe_str = exe.to_string_lossy().replace('"', "");
+    if is_vodka {
+        let dir_str = game_dir.to_string_lossy().replace('"', "");
+        format!("\"{exe_str}\" prepare-shaders \"{dir_str}\" --pipelines")
+    } else {
+        let target = {
+            let xsx = game_dir.join("game_xsx.exe");
+            if xsx.is_file() { xsx } else { game_dir.to_path_buf() }
+        };
+        let target_str = target.to_string_lossy().replace('"', "");
+        format!("\"{exe_str}\" preload \"{target_str}\"")
+    }
+}
+
+/// Resolves VODKA's shader/pipeline cache folder for the "Clear Shaders" filesystem fallback:
+/// user custom `LARP_CACHE_DIR` override -> `plan`'s `LARP_CACHE_DIR` (from `launcher-config.json`
+/// or outer env) -> an existing `<launcher_base>/cache` -> `%LOCALAPPDATA%\larp\cache`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn cache_dir_for(
+    rt_dir: Option<&Path>,
+    plan: Option<&Plan>,
+    custom_env: &[(String, String)],
+    local_app_data: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(v) = custom_env
+        .iter()
+        .rev()
+        .find(|(k, v)| k.eq_ignore_ascii_case("LARP_CACHE_DIR") && !v.trim().is_empty())
+        .map(|(_, v)| PathBuf::from(v.trim()))
+    {
+        return Some(v);
+    }
+    if let Some(v) = plan.and_then(|p| p.get("LARP_CACHE_DIR")).filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(v));
+    }
+    if let Some(dir) = rt_dir
+        .and_then(this_launcher_base)
+        .map(|b| b.join("cache"))
+        .filter(|d| d.is_dir())
+    {
+        return Some(dir);
+    }
+    local_app_data.map(|l| l.join("larp").join("cache"))
 }
 
 /// Reads VODKA's launcher config for the runtime in `rt_dir` and builds the [`Plan`].
@@ -513,6 +567,63 @@ mod tests {
         let env = |k: &str| (k == "LARP_DATA_DIR").then(|| outer.clone().into_os_string());
         let p = plan(&rt, Some(&base), None, &env);
         assert_eq!(p.get("LARP_DATA_DIR"), Some(&outer.clone().into_os_string()));
+    }
+
+    #[test]
+    fn bake_shaders_command_uses_prepare_shaders_for_vodka_and_preload_for_victory() {
+        let t = Tmp::new("bake");
+        let game = t.0.join("GTAVI");
+        let xsx = game.join("game_xsx.exe");
+        touch(&xsx);
+        let vodka = t.0.join("vodka").join("vodka.exe");
+        let victory = t.0.join("victory").join("victory.exe");
+
+        // Vodka always gets `prepare-shaders "<game_dir>" --pipelines` (never `game_xsx.exe`).
+        assert_eq!(
+            bake_shaders_inner_cmd(&vodka, &game, true),
+            format!("\"{}\" prepare-shaders \"{}\" --pipelines", vodka.display(), game.display())
+        );
+
+        // VIctory/Darner keep `preload "<game_xsx.exe>"` when present, or `<game_dir>` otherwise.
+        assert_eq!(
+            bake_shaders_inner_cmd(&victory, &game, false),
+            format!("\"{}\" preload \"{}\"", victory.display(), xsx.display())
+        );
+        std::fs::remove_file(&xsx).unwrap();
+        assert_eq!(
+            bake_shaders_inner_cmd(&victory, &game, false),
+            format!("\"{}\" preload \"{}\"", victory.display(), game.display())
+        );
+    }
+
+    #[test]
+    fn cache_dir_for_vodka_follows_custom_plan_and_larp_fallback() {
+        let t = Tmp::new("cache-dir");
+        let rt = t.0.join("vodka");
+        let base = t.0.join("app.skuza.vodka");
+        let local = t.0.join("LocalAppData");
+        std::fs::create_dir_all(&rt).unwrap();
+
+        // With launcher-config.json: plan gives `<base>/cache` (or `paths.cacheDir`).
+        let p = plan(&rt, Some(&base), Some("{}"), &no_env);
+        assert_eq!(
+            cache_dir_for(Some(&rt), Some(&p), &[], Some(&local)),
+            Some(base.join("cache"))
+        );
+
+        // Custom env override wins over launcher-config.json.
+        let custom = vec![("LARP_CACHE_DIR".into(), t.0.join("custom-cache").display().to_string())];
+        assert_eq!(
+            cache_dir_for(Some(&rt), Some(&p), &custom, Some(&local)),
+            Some(t.0.join("custom-cache"))
+        );
+
+        // Without config or env, falls back to `%LOCALAPPDATA%\larp\cache`.
+        let empty = plan(&rt, Some(&base), None, &no_env);
+        assert_eq!(
+            cache_dir_for(Some(&rt), Some(&empty), &[], Some(&local)),
+            Some(local.join("larp").join("cache"))
+        );
     }
 
     #[test]
