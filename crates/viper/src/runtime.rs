@@ -1472,6 +1472,13 @@ impl MenuRuntime {
             Some(ok) => {
                 if !ok {
                     crate::log!("menu: the movie didn't take the update");
+                    if self.shown.is_none() && view.is_some() {
+                        // Never appeared on screen: keeping an invisible menu open would still
+                        // hijack every game control. Close it just like Movie::create/show failure.
+                        self.failed = true;
+                        self.menu.close();
+                        return;
+                    }
                 } else if self.shown.is_none() && view.is_some() {
                     crate::log!("menu: shown");
                 }

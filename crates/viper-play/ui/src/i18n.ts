@@ -25,17 +25,27 @@ export type Language = {
 type Msg = string | Record<string, string>;
 type Catalog = Record<string, Msg>;
 
-const languageFiles = import.meta.glob("../../i18n/languages.json", { eager: true, import: "default" }) as Record<
-  string,
-  Language[]
->;
+let languageFiles: Record<string, Language[]> = {};
+try {
+  languageFiles = import.meta.glob("../../i18n/languages.json", { eager: true, import: "default" }) as Record<
+    string,
+    Language[]
+  >;
+} catch {
+  // Non-Vite test runners (e.g. bun test) don't transform import.meta.glob.
+}
 export const LANGUAGES: Language[] = Object.values(languageFiles)[0] ?? [];
 
 export type GameLanguage = { code: string; native: string; viper: string | null };
-const gameLanguageFiles = import.meta.glob("../../i18n/game_languages.json", { eager: true, import: "default" }) as Record<
-  string,
-  GameLanguage[]
->;
+let gameLanguageFiles: Record<string, GameLanguage[]> = {};
+try {
+  gameLanguageFiles = import.meta.glob("../../i18n/game_languages.json", { eager: true, import: "default" }) as Record<
+    string,
+    GameLanguage[]
+  >;
+} catch {
+  // Non-Vite test runners (e.g. bun test) don't transform import.meta.glob.
+}
 /** The game's own languages (`[viper] game_language`), with the VIper language each matches. */
 export const GAME_LANGUAGES: GameLanguage[] = Object.values(gameLanguageFiles)[0] ?? [];
 
@@ -44,10 +54,15 @@ export function gameLanguageFor(code: string | null | undefined): GameLanguage |
   return GAME_LANGUAGES.find((g) => g.viper && g.viper === code);
 }
 
-const catalogFiles = import.meta.glob("../../i18n/*/*.json", { eager: true, import: "default" }) as Record<
-  string,
-  Catalog
->;
+let catalogFiles: Record<string, Catalog> = {};
+try {
+  catalogFiles = import.meta.glob("../../i18n/*/*.json", { eager: true, import: "default" }) as Record<
+    string,
+    Catalog
+  >;
+} catch {
+  // Non-Vite test runners (e.g. bun test) don't transform import.meta.glob.
+}
 
 const CATALOGS: Record<string, Catalog> = {};
 for (const [path, cat] of Object.entries(catalogFiles)) {

@@ -6,6 +6,17 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0 - 2026-12-13
+> VIper now loads into the emulator or launcher you already use (VIctory, Darner, LARP, VODKA, ReVIctory, FoxHound and more) without ever modifying your game executable. Mods, settings, logs and shared saves live in one place (`%LOCALAPPDATA%\VIper`), the launcher opens automatically beside games you start yourself, and the in-game mod menu has a larger new look.
+
+Everything from 0.3.0-beta.1 through beta.11 (full details under each beta below), in short:
+
+- **No-patch runtime loader**: VIper installs its loader into your runtimes' mods folders (including VODKA's sibling `mods` folder) or as an `xinput1_4.dll` proxy beside runtimes without one, leaving `game_scarlett_master.exe` completely untouched. Start the game from your own emulator or launcher directly; VIper opens beside it with "Running from <runtime>", your mods, store and settings, and shows a short in-game loaded notice.
+- **One folder for mods & shared saves (`%LOCALAPPDATA%\VIper`)**: mods, settings, logs, rollback and shared saves live together across every runtime, with automatic migration from 0.2 game folders (originals kept) and safe slot-by-slot save import that never overwrites a newer save or copies game data.
+- **New in-game mod menu & built-in Default Mod (`0.3.0`)**: redesigned 1.5×-scaled Scaleform menu with viper-mods.com banner, Tektur font, gliding highlight, breadcrumbs, switches, larger fonts, and keyboard/controller key hints (View + D-pad down default controller chord, settable).
+- **VODKA & custom runtime polish**: supports picking `vodka-launcher.exe`, CLI `--runtime <vodka.exe>`, VODKA's `prepare-shaders --pipelines` and cache clearing, automatic `run`/`play` subcommands for bare custom runtimes, and clean handling of LARP/VODKA window closes and `.cmd`/shell wrappers.
+- **viper-mods.com accounts, paid mods & launcher UX**: sign in inside the launcher (session token stored in Windows Credential Manager) for paid store mods and optional username-linked beta logs; folder picker, pasted path and drag-and-drop game detection; download progress bars for large downloads; multi-author Marketplace credits and socials.
+
 ## v0.3.0-beta.11 - 2026-12-13
 > The new in-game mod menu is now 1.5x larger with bigger, easier-to-read text across every title, row, description, and key hint. The built-in Default Mod and Keyboard & Mouse mod have been rebuilt with the larger menu.
 

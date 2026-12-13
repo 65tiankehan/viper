@@ -497,6 +497,8 @@ struct UiStoreMod {
     name: String,
     version: String,
     author: UiAuthor,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    authors: Vec<UiAuthor>,
     description: String,
     file: String,
     size: u64,
