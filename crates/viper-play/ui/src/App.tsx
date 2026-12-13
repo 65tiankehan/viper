@@ -207,7 +207,7 @@ type RuntimeStatus = {
 /** A row of "Your runtimes" (`viper_patch::loader::RuntimeView`). */
 type YourRuntime = {
   id: string;
-  kind: "victory" | "darner" | "larp" | "proxy" | "vodka";
+  kind: "victory" | "darner" | "larp" | "clancy" | "proxy" | "vodka";
   name: string;
   route: "mods-folder" | "darner-mods" | "proxy";
   place: string;
@@ -250,6 +250,7 @@ function runtimeName(exe: string): string {
     ["revictory", "ReVIctory"],
     ["xmem", "VIctory-xmem"],
     ["vodka", "VODKA"],
+    ["clancy", "Clancy"],
     ["foxhound", "FoxHound"],
     ["ocean", "Ocean Drive"],
     ["larp-amd", "LARP (AMD)"],

@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.2 - 2026-12-13
+> VIper now loads automatically into Clancy (`clancy.exe` / `Clancy Launcher.exe`) via `%LOCALAPPDATA%\clancy\mods`, whether you start the game from Clancy Launcher or through VIper. Picking `Clancy Launcher.exe` now runs `bin\clancy.exe` with Clancy's own environment (including `CLANCY_SDL_PATH`, upscaler folders, and `CLANCY_DATA_DIR`).
+
+- **Clancy (`clancy-larp`) loader support**: detects `clancy.exe` via its `clancy::mods` / `CLANCY_NO_MODS` loader markers, installs `viper_asi.dll` into `%LOCALAPPDATA%\clancy\mods`, and maps `Clancy Launcher.exe` to `bin\clancy.exe` (or a sibling `clancy.exe`).
+- **Clancy launch environment & naming**: launches `clancy.exe` with `run "<game>" --execute` (plus `--console series-s` and `CLANCY_FRAME_RATE=30` in Performance Mode), sets `CLANCY_GAME_DIR`, `CLANCY_SDL_PATH`, `CLANCY_DLSS_PATH`, `CLANCY_FSR_PATH`, `CLANCY_XESS_PATH`, `CLANCY_STREAMLINE_DIR`, `CLANCY_CACHE_DIR`, and `CLANCY_DATA_DIR` while keeping Clancy's own data folder separate from VIper's shared `LARP_DATA_DIR`, displays "Clancy" ahead of "LARP" for paths like `Clancy-larp\bin\clancy.exe`, tracks `clancy.exe` restarts, and collects Clancy crash logs for beta testers.
+
 ## v0.3.1 - 2026-12-13
 > Mod authors can now choose between Open Source and Closed Source when uploading or editing a mod in the launcher, with a clear notice when publishing closed-source mods. Security notices now appear only to the mod's author inside My Mods rather than publicly in the Marketplace.
 

@@ -180,7 +180,7 @@ fn launcher_log_path() -> std::path::PathBuf {
 fn crash_log_folders(viper_home: &Path) -> Vec<std::path::PathBuf> {
     let mut v = vec![viper_home.join("data")];
     if let Some(l) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) {
-        for sub in ["victory", "revictory", "foxhound", "darner", "larp", "Leila"] {
+        for sub in ["victory", "revictory", "foxhound", "darner", "larp", "clancy", "Leila"] {
             v.push(l.join(sub).join("data"));
         }
     }
@@ -190,6 +190,9 @@ fn crash_log_folders(viper_home: &Path) -> Vec<std::path::PathBuf> {
     for st in viper_patch::loader::statuses(viper_home) {
         if let Some(dir) = Path::new(&st.runtime_exe).parent() {
             v.push(dir.join("data"));
+            if let Some(parent) = dir.parent() {
+                v.push(parent.join("data"));
+            }
         }
     }
     v.sort();

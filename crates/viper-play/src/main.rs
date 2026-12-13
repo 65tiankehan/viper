@@ -1068,11 +1068,14 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         ChosenRuntime::Custom { .. } => None,
     };
     let mut foxhound_profile_dir: Option<PathBuf> = None;
-    // VODKA and Leila (larp forks with launchers of their own) run with their launcher's
+    // VODKA, Leila, and Clancy (larp forks with launchers of their own) run with their launcher's
     // environment.
     let vodka_rt = matches!(&chosen_runtime, ChosenRuntime::Victory(rt) if vodka::is_vodka_runtime(rt));
     let leila_rt = !vodka_rt
         && matches!(&chosen_runtime, ChosenRuntime::Victory(rt) if leila::is_leila_runtime(rt));
+    let clancy_rt = !vodka_rt
+        && !leila_rt
+        && matches!(&chosen_runtime, ChosenRuntime::Victory(rt) if is_clancy_runtime(rt));
     // Leila's downloaded launcher only carries the engine: run the one it unpacked.
     let leila_engine: Option<PathBuf> = match &chosen_runtime {
         ChosenRuntime::Victory(rt) if leila_rt => {
@@ -1191,6 +1194,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         ChosenRuntime::Victory(_) | ChosenRuntime::Managed { .. }
     ) && game_args.is_empty()
         && !vodka_rt
+        && !clancy_rt
         && (leila_rt || (!quick_play && launch_victory.as_deref().is_some_and(victory_supports_play)));
     let show_console = viper_patch::update::show_console(&program_dir);
     let perf_mode = viper_patch::update::performance_mode(&program_dir);
@@ -1250,8 +1254,33 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             None => println!("runtime kind   Leila, with its launcher's defaults (no config.json)"),
         }
     }
+    let is_clancy = vodka_plan.is_none()
+        && leila_plan.is_none()
+        && (clancy_rt
+            || (matches!(chosen_runtime, ChosenRuntime::Custom { .. })
+                && runtime_exe_path.as_deref().is_some_and(is_clancy_runtime)));
+    let clancy_data_dir: Option<PathBuf> = if is_clancy {
+        runtime_exe_path
+            .as_deref()
+            .and_then(|p| p.parent())
+            .filter(|d| !d.as_os_str().is_empty())
+            .and_then(|rt_dir| {
+                let root = if rt_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
+                    rt_dir.parent().unwrap_or(rt_dir)
+                } else {
+                    rt_dir
+                };
+                (root.join("Clancy Launcher.exe").is_file()
+                    || root.join("data").is_dir()
+                    || root.join("cache").is_dir())
+                .then(|| root.join("data"))
+            })
+    } else {
+        None
+    };
     let is_larp_runtime = vodka_plan.is_none()
         && leila_plan.is_none()
+        && !is_clancy
         && runtime_exe_path.as_deref().is_some_and(|p| {
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("larp"))
@@ -1304,16 +1333,18 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             let bin = launch_victory
                 .as_deref()
                 .ok_or_else(|| "running the game needs Windows; the patched file is ready".to_owned())?;
-            let uses_console_series_s = matches!(
-                active_managed,
-                Some(
-                    runtime::ManagedRuntime::ReVictory
-                        | runtime::ManagedRuntime::Larp
-                        | runtime::ManagedRuntime::LarpAmd
+            let uses_console_series_s = clancy_rt
+                || matches!(
+                    active_managed,
+                    Some(
+                        runtime::ManagedRuntime::ReVictory
+                            | runtime::ManagedRuntime::Larp
+                            | runtime::ManagedRuntime::LarpAmd
+                    )
                 )
-            ) || bin
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("larp"));
+                || bin
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("larp"));
             let add_console_series_s =
                 uses_console_series_s && perf_mode && !has_cli_flag(&custom_args, "--console");
             // Flags after `play`: Leila's launcher's, else VIper's performance mode.
@@ -1436,8 +1467,18 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                     .and_then(|p| std::fs::read(p).ok())
                     .and_then(|b| viper_patch::loader::classify(&b))
                     .map_or(CustomStart::Append, |k| match k {
-                        viper_patch::loader::Kind::Larp | viper_patch::loader::Kind::Proxy | viper_patch::loader::Kind::Vodka => {
-                            CustomStart::Run { flags: Vec::new(), title: Vec::new() }
+                        viper_patch::loader::Kind::Larp
+                        | viper_patch::loader::Kind::Clancy
+                        | viper_patch::loader::Kind::Proxy
+                        | viper_patch::loader::Kind::Vodka => {
+                            let mut flags = Vec::new();
+                            if k == viper_patch::loader::Kind::Clancy
+                                && perf_mode
+                                && !has_cli_flag(&custom_args, "--console")
+                            {
+                                flags.extend(["--console".into(), "series-s".into()]);
+                            }
+                            CustomStart::Run { flags, title: Vec::new() }
                         }
                         viper_patch::loader::Kind::Victory | viper_patch::loader::Kind::Darner => {
                             CustomStart::Play { flags: Vec::new() }
@@ -1540,12 +1581,16 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             }
         }
         ChosenRuntime::Victory(rt) if !use_victory_play => {
-            let is_external_larp = vodka_plan.is_some()
+            if is_clancy {
+                if perf_mode && std::env::var_os("CLANCY_FRAME_RATE").is_none() {
+                    cmd.env("CLANCY_FRAME_RATE", "30");
+                }
+            } else if vodka_plan.is_some()
                 || leila_plan.is_some()
                 || rt
                     .file_name()
-                    .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("larp"));
-            if is_external_larp {
+                    .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("larp"))
+            {
                 if perf_mode && std::env::var_os("LARP_FRAME_RATE").is_none() {
                     cmd.env("LARP_FRAME_RATE", "30");
                 }
@@ -1592,6 +1637,47 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             ] {
                 if std::env::var_os(env_key).is_none() && candidate.is_dir() {
                     cmd.env(env_key, candidate);
+                }
+            }
+            if is_clancy {
+                if perf_mode && std::env::var_os("CLANCY_FRAME_RATE").is_none() {
+                    cmd.env("CLANCY_FRAME_RATE", "30");
+                }
+                if std::env::var_os("CLANCY_GAME_DIR").is_none() && !game_dir.as_os_str().is_empty() {
+                    cmd.env("CLANCY_GAME_DIR", &game_dir);
+                }
+                let xess_dir = rt_dir.join("xess");
+                let streamline_dir = rt_dir.join("streamline");
+                for (env_key, candidate) in [
+                    ("CLANCY_DLSS_PATH", &dlss_dir),
+                    ("CLANCY_FSR_PATH", &fsr_dir),
+                    ("CLANCY_XESS_PATH", &xess_dir),
+                    ("CLANCY_STREAMLINE_DIR", &streamline_dir),
+                ] {
+                    if std::env::var_os(env_key).is_none() && candidate.is_dir() {
+                        cmd.env(env_key, candidate);
+                    }
+                }
+                if std::env::var_os("CLANCY_SDL_PATH").is_none() {
+                    let sdl_sub = rt_dir.join("sdl");
+                    if sdl_sub.join("SDL3.dll").is_file() {
+                        cmd.env("CLANCY_SDL_PATH", &sdl_sub);
+                    } else if rt_dir.join("SDL3.dll").is_file() {
+                        cmd.env("CLANCY_SDL_PATH", rt_dir);
+                    }
+                }
+                if let Some(ref data_dir) = clancy_data_dir {
+                    if let Some(root) = data_dir.parent() {
+                        if std::env::var_os("CLANCY_CACHE_DIR").is_none() {
+                            let dir = root.join("cache");
+                            let _ = std::fs::create_dir_all(&dir);
+                            cmd.env("CLANCY_CACHE_DIR", &dir);
+                        }
+                    }
+                    if std::env::var_os("CLANCY_DATA_DIR").is_none() {
+                        let _ = std::fs::create_dir_all(data_dir);
+                        cmd.env("CLANCY_DATA_DIR", data_dir);
+                    }
                 }
             }
             if is_larp {
@@ -1645,13 +1731,14 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     // unless the user disabled sharing or explicitly set an override in env / Custom Runtime Settings.
     if share_saves {
         if let Some(shared) = saves::shared_saves_dir() {
-            // Every other place saves can be, into VIper's folder (never VODKA's or Leila's own,
-            // nor the folders the VODKA or Leila run starting now uses).
+            // Every other place saves can be, into VIper's folder (never VODKA's, Leila's, or
+            // Clancy's own, nor the folders the run starting now uses).
             let own: Vec<PathBuf> = vodka_plan
                 .as_ref()
                 .and_then(|vp| vp.data_dir.clone())
                 .into_iter()
                 .chain(leila_plan.as_ref().and_then(|lp| lp.data_dir.clone()))
+                .chain(clancy_data_dir.clone())
                 .collect();
             saves::import_all(&program_dir, &own);
             let _ = std::fs::create_dir_all(&shared);
@@ -1672,6 +1759,15 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 println!(
                     "saves          Leila keeps its own ({})",
                     lp.data_dir
+                        .as_deref()
+                        .map(|d| d.display().to_string())
+                        .unwrap_or_else(|| "the runtime's default folder".into())
+                );
+            }
+            if is_clancy {
+                println!(
+                    "saves          Clancy keeps its own ({})",
+                    clancy_data_dir
                         .as_deref()
                         .map(|d| d.display().to_string())
                         .unwrap_or_else(|| "the runtime's default folder".into())
@@ -1847,17 +1943,32 @@ fn log_tail(log: &std::path::Path) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }
 
-/// The runtime a picked launcher program starts (VODKA's `vodka-launcher.exe` -> the `vodka.exe`
-/// beside it): the launcher has no command to run a title from VIper (`play` is VIctory's and
-/// Darner's), the runtime does (`run <game> --execute`).
+/// The runtime a picked launcher program starts (e.g. VODKA's `vodka-launcher.exe` -> `vodka.exe`,
+/// Clancy's `Clancy Launcher.exe` -> `bin\clancy.exe`): the launcher has no command to run a title
+/// from VIper (`play` is VIctory's and Darner's), the runtime does (`run <game> --execute`).
 fn runtime_not_launcher(rt: PathBuf) -> PathBuf {
     match viper_patch::loader::runtime_beside_launcher(&rt) {
         Some(r) => {
-            println!("runtime        {} is VODKA's launcher: running {} instead", rt.display(), r.display());
+            println!("runtime        {} is a launcher: running {} instead", rt.display(), r.display());
             r
         }
         None => rt,
     }
+}
+
+/// Whether `exe` is Clancy (`clancy.exe` / `Clancy Launcher.exe`, or a binary carrying Clancy's
+/// mods loader markers).
+fn is_clancy_runtime(exe: &std::path::Path) -> bool {
+    if exe
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("clancy"))
+    {
+        return true;
+    }
+    std::fs::read(exe)
+        .ok()
+        .and_then(|b| viper_patch::loader::classify(&b))
+        == Some(viper_patch::loader::Kind::Clancy)
 }
 
 /// A custom command that is only a launcher program (see [`runtime_not_launcher`]) names its
@@ -2278,6 +2389,22 @@ stream_budget = 2000 # 6GB card cap
         assert_eq!(custom_not_launcher(&quoted), format!("\"{}\"", runtime.display()));
         let own = format!("\"{}\" run {{exe}}", launcher.display());
         assert_eq!(custom_not_launcher(&own), own, "the player's own line stays");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn clancy_launcher_maps_to_bin_clancy_exe() {
+        let d = std::env::temp_dir().join(format!("viper-clancy-launcher-{}", std::process::id()));
+        let bin = d.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let (launcher, runtime) = (d.join("Clancy Launcher.exe"), bin.join("clancy.exe"));
+        std::fs::write(&launcher, b"MZ").unwrap();
+        assert_eq!(runtime_not_launcher(launcher.clone()), launcher, "no clancy.exe yet: unchanged");
+        std::fs::write(&runtime, b"MZ.. clancy::mods ..").unwrap();
+        assert_eq!(runtime_not_launcher(launcher.clone()), runtime);
+        assert!(is_clancy_runtime(&runtime));
+        let quoted = format!("\"{}\"", launcher.display());
+        assert_eq!(custom_not_launcher(&quoted), format!("\"{}\"", runtime.display()));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

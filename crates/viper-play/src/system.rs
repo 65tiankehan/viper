@@ -633,8 +633,18 @@ pub fn descendants(root: u32, all: &[Proc]) -> Vec<Proc> {
 }
 
 /// Executable names of the game and of the runtimes that host it.
-const GAME_PROCESSES: &[&str] =
-    &["game_scarlett_master", "victory", "revictory", "viper-darner", "darner", "larp", "foxhound", "vodka", "leila"];
+const GAME_PROCESSES: &[&str] = &[
+    "game_scarlett_master",
+    "victory",
+    "revictory",
+    "viper-darner",
+    "darner",
+    "larp",
+    "foxhound",
+    "vodka",
+    "leila",
+    "clancy.exe",
+];
 
 /// Whether `name` (an executable's file name) is the game or a runtime that hosts it.
 pub fn is_game_process(name: &str) -> bool {
@@ -704,6 +714,8 @@ mod process_tree_tests {
     #[test]
     fn game_process_names() {
         assert!(is_game_process("LARP.exe"));
+        assert!(is_game_process("clancy.exe"));
+        assert!(!is_game_process("Clancy Launcher.exe"));
         assert!(is_game_process("game_scarlett_master.viper.exe"));
         assert!(!is_game_process("viper.exe"));
         assert!(!is_game_process("cmd.exe"));

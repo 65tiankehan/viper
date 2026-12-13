@@ -7,6 +7,7 @@
 //! | VIctory, FoxHound, Ocean Drive | mods folder | [`STUB_FILE`] in `%VICTORY_HOME%\mods` (default `%LOCALAPPDATA%\victory\mods`) |
 //! | Darner | mods folder + `DARNER_MODS=1` (user environment), else the proxy | [`STUB_FILE`] in `%DARNER_HOME%\mods` (default `%LOCALAPPDATA%\darner\mods`); [`PROXY_FILE`] beside the Darner exe when its log says mods were off |
 //! | LARP, LARP (AMD) | mods folder | [`STUB_FILE`] in `%LOCALAPPDATA%\larp\mods` |
+//! | Clancy | mods folder | [`STUB_FILE`] in `%LOCALAPPDATA%\clancy\mods` |
 //! | VODKA | its mods folder | [`STUB_FILE`] in the `mods` folder beside `vodka.exe` (found from the runtime the player picked, `vodka-launcher.exe` included, a status file, or its installer's uninstall entry) |
 //! | ReVIctory, VIctory-xmem (no mods folder) | proxy | [`PROXY_FILE`] beside the runtime's exe (never over somebody else's) |
 //!
@@ -107,6 +108,8 @@ pub enum Kind {
     Darner,
     /// LARP, LARP (AMD) and the LARP forks that read `%LOCALAPPDATA%\larp\mods`.
     Larp,
+    /// Clancy (`clancy-larp`): reads `%LOCALAPPDATA%\clancy\mods` (plus sibling `mods` folders).
+    Clancy,
     /// A runtime without a mods folder: ReVIctory, VIctory-xmem.
     Proxy,
     /// VODKA: its own `mods` folder beside `vodka.exe` (its README: "copy trusted .dll or .asi
@@ -120,6 +123,7 @@ impl Kind {
             Kind::Victory => "victory",
             Kind::Darner => "darner",
             Kind::Larp => "larp",
+            Kind::Clancy => "clancy",
             Kind::Proxy => "proxy",
             Kind::Vodka => "vodka",
         }
@@ -251,6 +255,7 @@ pub struct Folders {
     pub victory: Option<PathBuf>,
     pub darner: Option<PathBuf>,
     pub larp: Option<PathBuf>,
+    pub clancy: Option<PathBuf>,
     /// `%LOCALAPPDATA%`, where the runtimes keep their own folders.
     pub local: Option<PathBuf>,
     /// The data-folder variables ([`DATA_VARS`]) in the user's environment now.
@@ -281,6 +286,7 @@ impl Folders {
             victory: own("VICTORY_HOME", "victory"),
             darner: own("DARNER_HOME", "darner"),
             larp: local.as_ref().map(|l| l.join("larp")),
+            clancy: local.as_ref().map(|l| l.join("clancy")),
             data_vars: DATA_VARS
                 .iter()
                 .filter_map(|(v, _)| env(v).filter(|x| !x.is_empty()).map(|x| (v.to_string(), x.to_string_lossy().into_owned())))
@@ -294,6 +300,8 @@ impl Folders {
 const VICTORY_MARK: &[u8] = b"(victory\\mods)";
 const DARNER_MARK: &[u8] = b"(darner\\mods)";
 const LARP_MARK: &[u8] = b"larp::mods";
+const CLANCY_MARK: &[u8] = b"clancy::mods";
+const CLANCY_NO_MODS_MARK: &[u8] = b"CLANCY_NO_MODS";
 const VODKA_MARK: &[u8] = b"VODKA-BUILD-ID:";
 const VODKA_MODS_MARK: &[u8] = b"vodka::mods";
 
@@ -304,9 +312,17 @@ fn has(bytes: &[u8], m: &[u8]) -> bool {
 /// Whether the runtime executable `bytes` loads DLLs from a mods folder (so the stub can start
 /// VIper in it). ReVIctory 0.2.0 and VIctory-xmem 0.1.0 don't.
 pub fn runtime_loads_mods(bytes: &[u8]) -> bool {
-    [VICTORY_MARK, DARNER_MARK, LARP_MARK, VODKA_MARK, VODKA_MODS_MARK]
-        .iter()
-        .any(|m| has(bytes, m))
+    [
+        VICTORY_MARK,
+        DARNER_MARK,
+        LARP_MARK,
+        CLANCY_MARK,
+        CLANCY_NO_MODS_MARK,
+        VODKA_MARK,
+        VODKA_MODS_MARK,
+    ]
+    .iter()
+    .any(|m| has(bytes, m))
 }
 
 /// Which runtime the executable `bytes` is, as far as getting VIper in goes. `None`: not a
@@ -314,6 +330,8 @@ pub fn runtime_loads_mods(bytes: &[u8]) -> bool {
 pub fn classify(bytes: &[u8]) -> Option<Kind> {
     if has(bytes, VODKA_MARK) || has(bytes, VODKA_MODS_MARK) {
         Some(Kind::Vodka)
+    } else if has(bytes, CLANCY_MARK) || has(bytes, CLANCY_NO_MODS_MARK) {
+        Some(Kind::Clancy)
     } else if has(bytes, DARNER_MARK) {
         Some(Kind::Darner)
     } else if has(bytes, LARP_MARK) {
@@ -483,6 +501,11 @@ pub fn kind_of(s: &StatusFile) -> Option<Kind> {
     if via.ends_with(&format!("\\mods\\{STUB_FILE}")) && s.runtime_exe.to_ascii_lowercase().contains("vodka") {
         return Some(Kind::Vodka);
     }
+    if via.contains("\\clancy\\mods\\")
+        || (via.ends_with(&format!("\\mods\\{STUB_FILE}")) && s.runtime_exe.to_ascii_lowercase().contains("clancy"))
+    {
+        return Some(Kind::Clancy);
+    }
     if via.contains("\\victory\\mods\\") {
         Some(Kind::Victory)
     } else if via.contains("\\darner\\mods\\") {
@@ -502,6 +525,7 @@ pub fn display_name(exe: &str) -> String {
         ("revictory", "ReVIctory"),
         ("xmem", "VIctory-xmem"),
         ("vodka", "VODKA"),
+        ("clancy", "Clancy"),
         ("foxhound", "FoxHound"),
         ("ocean", "Ocean Drive"),
         ("larp-amd", "LARP (AMD)"),
@@ -807,6 +831,7 @@ pub fn save_sources(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<(
             ("foxhound", "FoxHound"),
             ("darner", "Darner"),
             ("larp", "LARP"),
+            ("clancy", "Clancy"),
         ] {
             c.push((label.into(), l.join(sub).join("data")));
         }
@@ -829,7 +854,9 @@ pub fn save_sources(program_dir: &Path, home: &Path, folders: &Folders) -> Vec<(
         for sub in ["data", "state"] {
             c.push((name.clone(), dir.join(sub)));
         }
-        if dir.join("launch.ps1").is_file() {
+        if dir.join("launch.ps1").is_file()
+            || (name == "Clancy" && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")))
+        {
             c.push((name.clone(), dir.parent().unwrap_or(dir).join("data")));
         }
     }
@@ -935,13 +962,20 @@ pub fn known_exes_with(
     out
 }
 
-/// The runtime a launcher program starts: `vodka.exe` beside `vodka-launcher.exe`.
+/// The runtime a launcher program starts: `vodka.exe` beside `vodka-launcher.exe`, or
+/// `bin/clancy.exe` (or sibling `clancy.exe`) beside `Clancy Launcher.exe`.
 pub fn runtime_beside_launcher(exe: &Path) -> Option<PathBuf> {
     let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
-    if name != "vodka-launcher.exe" {
-        return None;
+    match name.as_str() {
+        "vodka-launcher.exe" => Some(exe.with_file_name("vodka.exe")).filter(|p| p.is_file()),
+        "clancy launcher.exe" | "clancy-launcher.exe" => {
+            let dir = exe.parent()?;
+            [dir.join("bin").join("clancy.exe"), dir.join("clancy.exe")]
+                .into_iter()
+                .find(|p| p.is_file())
+        }
+        _ => None,
     }
-    Some(exe.with_file_name("vodka.exe")).filter(|p| p.is_file())
 }
 
 /// `vodka.exe` of VODKA installed with its setup program (per user): the install folder its
@@ -1017,6 +1051,7 @@ pub fn plan_with(
         (Kind::Victory, "VIctory, FoxHound, Ocean Drive", &folders.victory),
         (Kind::Darner, "Darner", &folders.darner),
         (Kind::Larp, "LARP", &folders.larp),
+        (Kind::Clancy, "Clancy", &folders.clancy),
     ] {
         let id = kind.id();
         let exe_seen = classified.iter().any(|(_, k)| *k == Some(kind));
@@ -1042,12 +1077,19 @@ pub fn plan_with(
                 .is_some_and(|d| std::fs::read(d.join(PROXY_FILE)).is_ok_and(|b| is_our_proxy(&b))),
             _ => mods.join(STUB_FILE).is_file(),
         };
-        let (var, own) = match kind {
-            Kind::Darner => ("DARNER_DATA_DIR", folder.join("data")),
-            Kind::Larp => ("LARP_DATA_DIR", folder.join("data")),
-            _ => ("VICTORY_DATA_DIR", folder.join("data")),
+        let (saves, saves_route, saves_var) = if kind == Kind::Clancy {
+            // Clancy's launcher gives it its own data folder (`CLANCY_DATA_DIR`, beside its install)
+            // with Clancy-specific `settings.ini` / `menu_style.ini`.
+            (None, SavesRoute::OwnFolder, Some("CLANCY_DATA_DIR".into()))
+        } else {
+            let (var, own) = match kind {
+                Kind::Darner => ("DARNER_DATA_DIR", folder.join("data")),
+                Kind::Larp => ("LARP_DATA_DIR", folder.join("data")),
+                _ => ("VICTORY_DATA_DIR", folder.join("data")),
+            };
+            let (s, r) = saves_of(var, Some(own), folders, home, share);
+            (s, r, Some(var.into()))
         };
-        let (saves, saves_route) = saves_of(var, Some(own), folders, home, share);
         let saves_also = if kind == Kind::Larp { larp_packages(&classified) } else { Vec::new() };
         out.push(RuntimeView {
             id: id.into(),
@@ -1062,7 +1104,7 @@ pub fn plan_with(
             last: last(kind, None),
             saves,
             saves_route,
-            saves_var: Some(var.into()),
+            saves_var,
             saves_also: saves_also.iter().map(|p| p.display().to_string()).collect(),
         });
     }
@@ -1490,6 +1532,7 @@ mod tests {
             victory: Some(local.join("victory")),
             darner: Some(local.join("darner")),
             larp: Some(local.join("larp")),
+            clancy: Some(local.join("clancy")),
             local: Some(local.clone()),
             data_vars: BTreeMap::new(),
         };
@@ -1545,6 +1588,7 @@ mod tests {
             victory: Some(local.join("victory")),
             darner: Some(local.join("darner")),
             larp: Some(local.join("larp")),
+            clancy: Some(local.join("clancy")),
             local: Some(local.to_path_buf()),
             data_vars: env.0.borrow().clone(),
         }
@@ -1743,8 +1787,55 @@ mod tests {
     }
 
     #[test]
+    fn clancy_launcher_and_runtime_get_the_stub_in_clancy_mods() {
+        let d = tmp("clancy");
+        let (home, local, prog) = (d.join("VIper"), d.join("local"), d.join("prog"));
+        let croot = d.join("Desktop").join("Clancy-larp");
+        let cbin = croot.join("bin");
+        for p in [local.clone(), prog.clone(), cbin.clone()] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let clancy_exe = cbin.join("clancy.exe");
+        let launcher_exe = croot.join("Clancy Launcher.exe");
+        std::fs::write(&clancy_exe, b"MZ.. clancy::mods .. CLANCY_NO_MODS ..").unwrap();
+        std::fs::write(&launcher_exe, b"MZ clancy launcher").unwrap();
+        assert_eq!(runtime_beside_launcher(&launcher_exe), Some(clancy_exe.clone()));
+        assert_eq!(classify(&std::fs::read(&clancy_exe).unwrap()), Some(Kind::Clancy));
+        assert!(runtime_loads_mods(b"x CLANCY_NO_MODS y"));
+        let mut s = Settings::default();
+        s.exes.push(launcher_exe.display().to_string());
+        s.save(&home).unwrap();
+        let env = FakeEnv::default();
+        let folders = folders_at(&local, &env);
+        install_files(&prog, &home, &folders, b"core", b"stub", b"MZ viper_core_start\0", true, &env).unwrap();
+        assert_eq!(
+            std::fs::read(local.join("clancy").join("mods").join(STUB_FILE)).unwrap(),
+            b"stub",
+            "the stub lands in %LOCALAPPDATA%\\clancy\\mods"
+        );
+        assert!(!cbin.join(PROXY_FILE).exists());
+        let v = plan(&prog, &home, &folders).into_iter().find(|v| v.kind == Kind::Clancy).unwrap();
+        assert!(v.found && v.installed && v.enabled && v.route == Route::ModsFolder);
+        assert_eq!(v.saves_var.as_deref(), Some("CLANCY_DATA_DIR"));
+        let st = StatusFile {
+            runtime_exe: clancy_exe.display().to_string().replace('/', "\\"),
+            via: local.join("clancy").join("mods").join(STUB_FILE).display().to_string().replace('/', "\\"),
+            ..Default::default()
+        };
+        assert_eq!(kind_of(&st), Some(Kind::Clancy));
+        let st_bin = StatusFile {
+            runtime_exe: clancy_exe.display().to_string().replace('/', "\\"),
+            via: cbin.join("mods").join(STUB_FILE).display().to_string().replace('/', "\\"),
+            ..Default::default()
+        };
+        assert_eq!(kind_of(&st_bin), Some(Kind::Clancy));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn display_names() {
         assert_eq!(display_name("C:\\VIper\\viper-revictory.exe"), "ReVIctory");
+        assert_eq!(display_name("D:\\Games\\Clancy-larp\\bin\\clancy.exe"), "Clancy");
         assert_eq!(display_name("D:\\Games\\runtimes\\larp-amd\\bin\\larp.exe"), "LARP (AMD)");
         assert_eq!(display_name("D:\\x\\Foxhound\\victory.exe"), "FoxHound");
         assert_eq!(display_name("D:\\x\\other.exe"), "other.exe");

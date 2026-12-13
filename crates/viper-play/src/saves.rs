@@ -965,6 +965,17 @@ pub fn other_launcher_data_dirs(saved_runtimes: &[RuntimeEntry]) -> Vec<PathBuf>
                 vodka_bases.push(b);
             }
         }
+        let named_clancy = exe
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("clancy"));
+        if named_clancy {
+            let root = if rt_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
+                rt_dir.parent().unwrap_or(rt_dir)
+            } else {
+                rt_dir
+            };
+            out.push(root.join("data"));
+        }
     }
     for base in vodka_bases {
         let text = std::fs::read_to_string(base.join("launcher-config.json")).ok();
