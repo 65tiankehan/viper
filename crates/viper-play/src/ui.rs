@@ -2537,18 +2537,21 @@ fn mods_base() -> PathBuf {
     viper_patch::loader::home().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Background 3D phone surface supervisor when the launcher GUI stays open beside a live game.
-static LIVE_SURFACE: Mutex<Option<(u32, crate::surface_host::SurfaceSupervisor)>> = Mutex::new(None);
+/// Background 3D phone surface supervisor (and companion `mp-link` forwarder, if installed) when
+/// the launcher GUI stays open beside a live game (e.g. VODKA/Clancy or `--attach`).
+static LIVE_SURFACE: Mutex<Option<(u32, crate::surface_host::SurfaceSupervisor, crate::CompanionLinkGuard)>> =
+    Mutex::new(None);
 
-/// Stops any background 3D phone surface supervisor owned by the launcher GUI.
+/// Stops any background 3D phone surface supervisor and companion `mp-link` owned by the launcher GUI.
 pub fn stop_live_surface() {
-    if let Some((_, sup)) = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    if let Some((_, sup, mut link)) = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take() {
         sup.stop();
+        link.stop();
     }
 }
 
-/// Ensures a background 3D phone surface supervisor is running while `running` names a live game,
-/// and tears it down as soon as the game exits.
+/// Ensures a background 3D phone surface supervisor (and companion `mp-link`, if installed) is
+/// running while `running` names a live game, and tears both down as soon as the game exits.
 fn sync_live_surface(
     running: Option<&viper_patch::loader::StatusFile>,
     fallback_game_dir: Option<&Path>,
@@ -2558,11 +2561,12 @@ fn sync_live_surface(
     let mut slot = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner());
     match live {
         Some(st) => {
-            if slot.as_ref().is_some_and(|(pid, _)| *pid == st.pid) {
+            if slot.as_ref().is_some_and(|(pid, _, _)| *pid == st.pid) {
                 return;
             }
-            if let Some((_, old)) = slot.take() {
+            if let Some((_, old, mut old_link)) = slot.take() {
                 old.stop();
+                old_link.stop();
             }
             let program_dir = viper_patch::cli::program_dir();
             let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
@@ -2576,6 +2580,7 @@ fn sync_live_surface(
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(PathBuf::from);
+            let link = crate::start_companion_mp_link(&viper_home, &game_dir, &program_dir);
             let sup = crate::surface_host::SurfaceSupervisor::start(
                 game_dir,
                 program_dir,
@@ -2583,11 +2588,12 @@ fn sync_live_surface(
                 runtime_dir,
                 offline_mode,
             );
-            *slot = Some((st.pid, sup));
+            *slot = Some((st.pid, sup, link));
         }
         None => {
-            if let Some((_, old)) = slot.take() {
+            if let Some((_, old, mut old_link)) = slot.take() {
                 old.stop();
+                old_link.stop();
             }
         }
     }

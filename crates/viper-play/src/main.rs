@@ -889,6 +889,11 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 .filter(|s| !s.runtime_exe.is_empty())
                 .and_then(|s| std::path::Path::new(&s.runtime_exe).parent().map(PathBuf::from));
             r.started(pid);
+            let mut companion_link = if no_mods {
+                CompanionLinkGuard::none()
+            } else {
+                start_companion_mp_link(&viper_home, &attached_game_dir, &program_dir)
+            };
             let surface = surface_host::SurfaceSupervisor::start(
                 attached_game_dir,
                 program_dir.clone(),
@@ -898,6 +903,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             );
             attach::wait_exit(pid);
             surface.stop();
+            companion_link.stop();
             return Ok(0);
         }
         // A known-bad check put off at start (a game was running, or the network was slow).
@@ -2264,15 +2270,23 @@ fn find_companion_binary(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
     dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
-/// RAII guard for a companion `mp-link` forwarder started alongside the game session.
-struct CompanionLinkGuard(Option<std::process::Child>);
+/// Default loopback UDP port for the companion `mp-link` forwarder.
+const MP_LINK_PORT: u16 = 7790;
+
+/// Returns whether loopback UDP `127.0.0.1:<port>` is currently unbound.
+fn mp_link_port_free(port: u16) -> bool {
+    std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+/// RAII guard for a companion `mp-link` forwarder started alongside a game session.
+pub(crate) struct CompanionLinkGuard(Option<std::process::Child>);
 
 impl CompanionLinkGuard {
-    fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Self(None)
     }
 
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         if let Some(mut child) = self.0.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -2287,8 +2301,9 @@ impl Drop for CompanionLinkGuard {
 }
 
 /// Starts a companion `mp-link` forwarder on `127.0.0.1:7790` when installed alongside mods
-/// (e.g. via a Player Drop). No-op when `mp-link` is not installed.
-fn start_companion_mp_link(
+/// (e.g. via a Player Drop). No-op when `mp-link` is not installed or something is already
+/// listening on UDP `127.0.0.1:7790`.
+pub(crate) fn start_companion_mp_link(
     viper_home: &std::path::Path,
     game_dir: &std::path::Path,
     program_dir: &std::path::Path,
@@ -2297,12 +2312,15 @@ fn start_companion_mp_link(
     let Some(exe) = find_companion_binary(&dirs, "mp-link") else {
         return CompanionLinkGuard::none();
     };
+    if !mp_link_port_free(MP_LINK_PORT) {
+        return CompanionLinkGuard::none();
+    }
     let index_url = std::env::var("VIPER_MP_INDEX")
         .ok()
         .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| account::SITE.to_string());
     let mut cmd = std::process::Command::new(&exe);
-    cmd.args(["--listen", "127.0.0.1:7790", "--index", &index_url])
+    cmd.args(["--listen", &format!("127.0.0.1:{MP_LINK_PORT}"), "--index", &index_url])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -2313,7 +2331,7 @@ fn start_companion_mp_link(
     }
     match cmd.spawn() {
         Ok(child) => {
-            println!("mp-link        started {} (127.0.0.1:7790)", exe.display());
+            println!("mp-link        started {} (127.0.0.1:{MP_LINK_PORT})", exe.display());
             CompanionLinkGuard(Some(child))
         }
         Err(e) => {
@@ -2680,6 +2698,13 @@ stream_budget = 2000 # 6GB card cap
         std::fs::create_dir_all(home_link.parent().unwrap()).unwrap();
         std::fs::write(&home_link, b"bin").unwrap();
         assert_eq!(find_companion_binary(&dirs, "mp-link"), Some(home_link));
+
+        // Port occupancy probe detects an already-bound loopback UDP port and frees once dropped.
+        let holder = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = holder.local_addr().unwrap().port();
+        assert!(!mp_link_port_free(port));
+        drop(holder);
+        assert!(mp_link_port_free(port));
 
         let _ = std::fs::remove_dir_all(&root);
     }
