@@ -306,5 +306,18 @@
   },
   "native.picker.selectGameFolder": "VIper: alege folderul jocului",
   "native.game.notFoundIn": "Nu s-a găsit niciun exe al jocului compatibil în {path}. Alege folderul cu game_scarlett_master.exe sau chiar fișierul .exe.",
-  "native.loader.noRoute": "VIper nu se poate încărca încă în {runtime}: jocul pornește fără moduri."
+  "native.loader.noRoute": "VIper nu se poate încărca încă în {runtime}: jocul pornește fără moduri.",
+  "native.account.badReply": "viper-mods.com a trimis un răspuns neașteptat. Încearcă din nou mai târziu.",
+  "native.account.saveFailed": "Nu s-a putut salva autentificarea pe acest PC: {error}",
+  "native.account.signInRequired": "Conectează-te la contul VIper ca să descarci acest mod.",
+  "native.account.notOwned": "Încă nu deții acest mod. Cumpără-l, apoi apasă Reîmprospătează achizițiile.",
+  "native.account.fileNotFound": "viper-mods.com nu are descărcare pentru această versiune a modului.",
+  "native.account.fileMismatch": "Descărcarea {id} nu este fișierul publicat (diferă dimensiunea sau SHA-256).",
+  "native.account.installFailed": "Instalarea a eșuat: {error}",
+  "native.account.signedOut": "Deconectat.",
+  "native.account.signInToBuy": "Conectează-te mai întâi: magazinul are nevoie de numele tău de utilizator VIper.",
+  "native.account.buyOpened": "Pagina magazinului este deschisă în browser. După cumpărare, revino și apasă Reîmprospătează achizițiile.",
+  "native.account.noStorePage": "Acest mod nu are încă o pagină în magazin.",
+  "native.account.signedIn": "Conectat ca @{name}.",
+  "native.account.sessionExpired": "Sesiunea a expirat. Conectează-te din nou."
 }

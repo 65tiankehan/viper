@@ -313,5 +313,18 @@
   },
   "native.picker.selectGameFolder": "VIper: wybierz folder gry",
   "native.game.notFoundIn": "Nie znaleziono obsługiwanego pliku exe gry w {path}. Wybierz folder z game_scarlett_master.exe albo sam plik .exe.",
-  "native.loader.noRoute": "VIper nie może jeszcze wczytać się do {runtime}: gra uruchamia się bez modów."
+  "native.loader.noRoute": "VIper nie może jeszcze wczytać się do {runtime}: gra uruchamia się bez modów.",
+  "native.account.badReply": "viper-mods.com wysłał nieoczekiwaną odpowiedź. Spróbuj ponownie później.",
+  "native.account.saveFailed": "Nie udało się zapisać logowania na tym komputerze: {error}",
+  "native.account.signInRequired": "Zaloguj się na konto VIper, aby pobrać tego moda.",
+  "native.account.notOwned": "Nie masz jeszcze tego moda. Kup go, a potem kliknij Odśwież zakupy.",
+  "native.account.fileNotFound": "viper-mods.com nie ma pliku dla tej wersji moda.",
+  "native.account.fileMismatch": "Pobrany plik {id} to nie opublikowany plik (inny rozmiar lub SHA-256).",
+  "native.account.installFailed": "Nie udało się zainstalować: {error}",
+  "native.account.signedOut": "Wylogowano.",
+  "native.account.signInToBuy": "Najpierw się zaloguj: sklep potrzebuje Twojej nazwy użytkownika VIper.",
+  "native.account.buyOpened": "Strona sklepu jest otwarta w przeglądarce. Po zakupie wróć i kliknij Odśwież zakupy.",
+  "native.account.noStorePage": "Ten mod nie ma jeszcze strony w sklepie.",
+  "native.account.signedIn": "Zalogowano jako @{name}.",
+  "native.account.sessionExpired": "Sesja wygasła. Zaloguj się ponownie."
 }

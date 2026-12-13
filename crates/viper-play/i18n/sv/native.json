@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: välj spelmappen",
   "native.game.notFoundIn": "Ingen spel-exe som stöds hittades i {path}. Välj mappen med game_scarlett_master.exe eller själva .exe-filen.",
-  "native.loader.noRoute": "VIper kan inte laddas in i {runtime} än: spelet startar utan moddar."
+  "native.loader.noRoute": "VIper kan inte laddas in i {runtime} än: spelet startar utan moddar.",
+  "native.account.badReply": "viper-mods.com skickade ett oväntat svar. Försök igen senare.",
+  "native.account.saveFailed": "Det gick inte att spara inloggningen på den här datorn: {error}",
+  "native.account.signInRequired": "Logga in på ditt VIper-konto för att ladda ner modden.",
+  "native.account.notOwned": "Du äger inte modden än. Köp den och tryck sedan på Uppdatera köp.",
+  "native.account.fileNotFound": "viper-mods.com har ingen nedladdning för den här versionen av modden.",
+  "native.account.fileMismatch": "Nedladdningen av {id} är inte den publicerade filen (storlek eller SHA-256 skiljer sig).",
+  "native.account.installFailed": "Det gick inte att installera: {error}",
+  "native.account.signedOut": "Utloggad.",
+  "native.account.signInToBuy": "Logga in först: butiken behöver ditt VIper-användarnamn.",
+  "native.account.buyOpened": "Butikssidan är öppen i webbläsaren. Kom tillbaka efter köpet och tryck på Uppdatera köp.",
+  "native.account.noStorePage": "Modden har ingen butikssida än.",
+  "native.account.signedIn": "Inloggad som @{name}.",
+  "native.account.sessionExpired": "Sessionen har gått ut. Logga in igen."
 }

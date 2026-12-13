@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: गेम फ़ोल्डर चुनें",
   "native.game.notFoundIn": "{path} में कोई समर्थित गेम exe नहीं मिला। game_scarlett_master.exe वाला फ़ोल्डर चुनें, या सीधे .exe चुनें।",
-  "native.loader.noRoute": "VIper अभी {runtime} में लोड नहीं हो सकता: गेम बिना मॉड के शुरू होगा।"
+  "native.loader.noRoute": "VIper अभी {runtime} में लोड नहीं हो सकता: गेम बिना मॉड के शुरू होगा।",
+  "native.account.badReply": "viper-mods.com ने अनपेक्षित जवाब भेजा। बाद में फिर कोशिश करें।",
+  "native.account.saveFailed": "इस PC पर आपका साइन-इन सेव नहीं हो सका: {error}",
+  "native.account.signInRequired": "यह मॉड डाउनलोड करने के लिए अपने VIper अकाउंट में साइन इन करें।",
+  "native.account.notOwned": "यह मॉड अभी आपका नहीं है। इसे खरीदें, फिर खरीदारी रीफ़्रेश करें दबाएँ।",
+  "native.account.fileNotFound": "viper-mods.com पर मॉड के इस वर्शन का डाउनलोड नहीं है।",
+  "native.account.fileMismatch": "{id} का डाउनलोड प्रकाशित फ़ाइल नहीं है (साइज़ या SHA-256 अलग है)।",
+  "native.account.installFailed": "इंस्टॉल नहीं हो सका: {error}",
+  "native.account.signedOut": "साइन आउट हो गया।",
+  "native.account.signInToBuy": "पहले साइन इन करें: स्टोर को आपका VIper यूज़रनेम चाहिए।",
+  "native.account.buyOpened": "स्टोर पेज आपके ब्राउज़र में खुला है। खरीदने के बाद वापस आकर खरीदारी रीफ़्रेश करें दबाएँ।",
+  "native.account.noStorePage": "इस मॉड का अभी कोई स्टोर पेज नहीं है।",
+  "native.account.signedIn": "@{name} के रूप में साइन इन किया।",
+  "native.account.sessionExpired": "आपका सेशन खत्म हो गया। फिर से साइन इन करें।"
 }

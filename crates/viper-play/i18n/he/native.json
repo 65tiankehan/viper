@@ -306,5 +306,18 @@
   },
   "native.picker.selectGameFolder": "VIper: בחירת תיקיית המשחק",
   "native.game.notFoundIn": "לא נמצא קובץ exe נתמך של המשחק ב-{path}. בחר את התיקייה שבה נמצא game_scarlett_master.exe, או את קובץ ה-‎.exe עצמו.",
-  "native.loader.noRoute": "VIper עדיין לא יכול להיטען לתוך {runtime}: המשחק מתחיל בלי מודים."
+  "native.loader.noRoute": "VIper עדיין לא יכול להיטען לתוך {runtime}: המשחק מתחיל בלי מודים.",
+  "native.account.badReply": "viper-mods.com שלח תשובה לא צפויה. נסה שוב מאוחר יותר.",
+  "native.account.saveFailed": "לא ניתן לשמור את ההתחברות במחשב הזה: {error}",
+  "native.account.signInRequired": "התחבר לחשבון VIper שלך כדי להוריד את המוד הזה.",
+  "native.account.notOwned": "המוד הזה עדיין לא שלך. קנה אותו ואז לחץ על רענון רכישות.",
+  "native.account.fileNotFound": "ב-viper-mods.com אין הורדה לגרסה הזו של המוד.",
+  "native.account.fileMismatch": "ההורדה של {id} אינה הקובץ שפורסם (הגודל או ה-SHA-256 שונים).",
+  "native.account.installFailed": "ההתקנה נכשלה: {error}",
+  "native.account.signedOut": "התנתקת.",
+  "native.account.signInToBuy": "התחבר קודם: החנות צריכה את שם המשתמש שלך ב-VIper.",
+  "native.account.buyOpened": "דף החנות פתוח בדפדפן. אחרי הקנייה, חזור ולחץ על רענון רכישות.",
+  "native.account.noStorePage": "למוד הזה אין עדיין דף בחנות.",
+  "native.account.signedIn": "מחובר בתור @{name}.",
+  "native.account.sessionExpired": "ההתחברות שלך פגה. התחבר שוב."
 }

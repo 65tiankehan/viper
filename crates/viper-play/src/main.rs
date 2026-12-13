@@ -39,6 +39,8 @@ pub static AmdPowerXpressRequestHighPerformance: i32 = 1;
 #[macro_use]
 #[allow(dead_code)]
 mod i18n;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod account;
 mod attach;
 mod beta_logs;
 #[cfg(windows)]

@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: επιλογή φακέλου παιχνιδιού",
   "native.game.notFoundIn": "Δεν βρέθηκε υποστηριζόμενο exe παιχνιδιού στο {path}. Επιλέξτε τον φάκελο με το game_scarlett_master.exe ή το ίδιο το .exe.",
-  "native.loader.noRoute": "Το VIper δεν μπορεί ακόμη να φορτωθεί στο {runtime}: το παιχνίδι ξεκινά χωρίς mods."
+  "native.loader.noRoute": "Το VIper δεν μπορεί ακόμη να φορτωθεί στο {runtime}: το παιχνίδι ξεκινά χωρίς mods.",
+  "native.account.badReply": "Το viper-mods.com έστειλε απροσδόκητη απάντηση. Δοκίμασε ξανά αργότερα.",
+  "native.account.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της σύνδεσης σε αυτόν τον υπολογιστή: {error}",
+  "native.account.signInRequired": "Συνδέσου στον λογαριασμό σου VIper για να κατεβάσεις αυτό το mod.",
+  "native.account.notOwned": "Δεν έχεις ακόμα αυτό το mod. Αγόρασέ το και μετά πάτησε Ανανέωση αγορών.",
+  "native.account.fileNotFound": "Το viper-mods.com δεν έχει λήψη για αυτή την έκδοση του mod.",
+  "native.account.fileMismatch": "Η λήψη του {id} δεν είναι το δημοσιευμένο αρχείο (διαφέρει το μέγεθος ή το SHA-256).",
+  "native.account.installFailed": "Αποτυχία εγκατάστασης: {error}",
+  "native.account.signedOut": "Αποσυνδέθηκες.",
+  "native.account.signInToBuy": "Συνδέσου πρώτα: το κατάστημα χρειάζεται το όνομα χρήστη σου στο VIper.",
+  "native.account.buyOpened": "Η σελίδα του καταστήματος άνοιξε στον browser. Μετά την αγορά, γύρνα και πάτησε Ανανέωση αγορών.",
+  "native.account.noStorePage": "Αυτό το mod δεν έχει ακόμα σελίδα καταστήματος.",
+  "native.account.signedIn": "Συνδέθηκες ως @{name}.",
+  "native.account.sessionExpired": "Η συνεδρία σου έληξε. Συνδέσου ξανά."
 }

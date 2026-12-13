@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper：選擇遊戲資料夾",
   "native.game.notFoundIn": "在 {path} 中找不到受支援的遊戲 exe。請選擇含有 game_scarlett_master.exe 的資料夾，或直接選擇該 .exe。",
-  "native.loader.noRoute": "VIper 暫時無法載入到 {runtime}:遊戲將不帶模組啟動。"
+  "native.loader.noRoute": "VIper 暫時無法載入到 {runtime}:遊戲將不帶模組啟動。",
+  "native.account.badReply": "viper-mods.com 傳回了非預期的回應。請稍後再試。",
+  "native.account.saveFailed": "無法在這台電腦上儲存登入資訊：{error}",
+  "native.account.signInRequired": "請登入 VIper 帳號以下載此模組。",
+  "native.account.notOwned": "你尚未擁有此模組。購買後按「重新整理購買」。",
+  "native.account.fileNotFound": "viper-mods.com 沒有此版本模組的下載。",
+  "native.account.fileMismatch": "{id} 的下載不是已發佈的檔案（大小或 SHA-256 不同）。",
+  "native.account.installFailed": "無法安裝：{error}",
+  "native.account.signedOut": "已登出。",
+  "native.account.signInToBuy": "請先登入：商店需要你的 VIper 使用者名稱。",
+  "native.account.buyOpened": "商店頁面已在瀏覽器中開啟。購買後回來按「重新整理購買」。",
+  "native.account.noStorePage": "此模組還沒有商店頁面。",
+  "native.account.signedIn": "已登入為 @{name}。",
+  "native.account.sessionExpired": "工作階段已結束，請重新登入。"
 }

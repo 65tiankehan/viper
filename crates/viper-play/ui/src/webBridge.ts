@@ -4,7 +4,7 @@
 // It stands in for the Rust side of `window.ipc`: the marketplace, download counts, My Mods and
 // uploads are real; anything that needs the game or the Windows PC (Play, the mods folder,
 // shaders, runtimes) only shows a notice. Installs are simulated and remembered in this browser.
-// The developer token is kept in this browser's localStorage.
+// The developer token and the player's account session are kept in this browser's localStorage.
 //
 // Only loaded by the Vite dev server (`bun run web`); never part of the launcher's built UI.
 
@@ -13,6 +13,7 @@ import { DEMO_STATE, type LauncherState, type StoreModItem } from "./App";
 // VITE_VIPER_SITE points it at a local test server (hosting/server.mjs) instead.
 const SITE = (import.meta.env.VITE_VIPER_SITE as string | undefined) || "https://viper-mods.com";
 const TOKEN_KEY = "viper.devToken";
+const ACCOUNT_KEY = "viper.accountSession";
 const INSTALLED_KEY = "viper.previewInstalled";
 const LANGUAGE_KEY = "viper.language";
 const GAME_LANGUAGE_KEY = "viper.gameLanguage";
@@ -62,6 +63,8 @@ let state: LauncherState = {
   devLoading: false,
   devBusy: false,
   devTokenShown: null,
+  account: { signedIn: Boolean(store.get(ACCOUNT_KEY)), username: null },
+  purchases: { paid: [], owned: [] },
   toast: null,
 };
 
@@ -141,6 +144,73 @@ function pickFile(target: string) {
   input.click();
 }
 
+// --- Player account & paid mods ----------------------------------------------------------------
+// The same viper-mods.com API the launcher's Rust side calls (`account.rs`).
+
+async function accountApi(method: string, path: string, body?: unknown, auth = true): Promise<{ status: number; json: any }> {
+  const token = auth ? store.get(ACCOUNT_KEY) : null;
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${SITE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+
+const account = (patch: Partial<NonNullable<LauncherState["account"]>>) =>
+  push({ account: { signedIn: false, ...state.account, ...patch } });
+const purchases = (patch: Partial<NonNullable<LauncherState["purchases"]>>) =>
+  push({ purchases: { paid: [], owned: [], ...state.purchases, ...patch } });
+
+function dropSession(toast?: string) {
+  store.set(ACCOUNT_KEY, null);
+  push({ account: { signedIn: false, username: null }, purchases: { paid: state.purchases?.paid ?? [], owned: [] }, ...(toast ? { toast } : {}) });
+}
+
+async function syncAccount() {
+  purchases({ loading: true, error: null });
+  try {
+    const cat = await accountApi("GET", "/api/purchases/catalog", undefined, false);
+    if (cat.status !== 200) throw new Error(cat.json.message || cat.json.error || `HTTP ${cat.status}`);
+    purchases({ paid: cat.json.mods || [] });
+    if (store.get(ACCOUNT_KEY)) {
+      const me = await accountApi("GET", "/api/account/me");
+      if (me.status === 401 || !me.json.authenticated) {
+        dropSession("Your session ended. Sign in again.");
+      } else {
+        account({ signedIn: true, username: me.json.account?.username ?? null, error: null });
+        const mine = await accountApi("GET", "/api/purchases/mine");
+        if (mine.status === 401) dropSession("Your session ended. Sign in again.");
+        else purchases({ owned: mine.json.owned || [] });
+      }
+    }
+    purchases({ loading: false });
+  } catch (e) {
+    purchases({ loading: false, error: String((e as Error).message || e) });
+  }
+}
+
+async function signIn(path: string, body: Record<string, string>) {
+  account({ busy: true, error: null });
+  try {
+    const r = await accountApi("POST", path, { ...body, client: "launcher" }, false);
+    if (r.status < 200 || r.status >= 300 || !r.json.token) {
+      account({ busy: false, error: r.json.message || r.json.error || `HTTP ${r.status}` });
+      return;
+    }
+    store.set(ACCOUNT_KEY, r.json.token);
+    account({ signedIn: true, busy: false, username: r.json.account?.username ?? null, error: null });
+    push({ toast: `Signed in as @${r.json.account?.username ?? ""}` });
+    await syncAccount();
+  } catch (e) {
+    account({ busy: false, error: String((e as Error).message || e) });
+  }
+}
+
+function purchaseLink(url: string, username: string): string {
+  const [base, fragment] = url.split("#", 2);
+  const sep = !base.includes("?") ? "?" : base.endsWith("?") || base.endsWith("&") ? "" : "&";
+  return `${base}${sep}viper_user=${encodeURIComponent(username)}${fragment !== undefined ? `#${fragment}` : ""}`;
+}
 async function handle(msg: Record<string, any>) {
   switch (msg.type) {
     case "set_game_language":
@@ -155,9 +225,35 @@ async function handle(msg: Record<string, any>) {
       push({});
       refreshStore();
       refreshDev();
+      syncAccount();
       return;
     case "store_refresh":
+      syncAccount();
       return refreshStore();
+    case "account_refresh":
+    case "purchases_refresh":
+      return syncAccount();
+    case "account_sign_in":
+      return signIn("/api/account/login", { username: String(msg.username || ""), password: String(msg.password || "") });
+    case "account_sign_up":
+      return signIn("/api/account/signup", {
+        username: String(msg.username || ""),
+        password: String(msg.password || ""),
+        repeatPassword: String(msg.repeat_password || ""),
+      });
+    case "account_sign_out":
+      if (store.get(ACCOUNT_KEY)) accountApi("POST", "/api/account/logout").catch(() => {});
+      dropSession("Signed out.");
+      return;
+    case "buy_mod": {
+      const p = state.purchases?.paid.find((x) => x.id === msg.id);
+      const user = state.account?.username;
+      if (!p) return;
+      if (!user) return push({ toast: "Sign in first: the store needs your VIper username." });
+      if (!p.purchaseUrl?.startsWith("https://")) return push({ toast: "This mod has no store page yet." });
+      window.open(purchaseLink(p.purchaseUrl, user), "_blank", "noopener");
+      return;
+    }
     case "store_install":
     case "store_remove": {
       const inst = installedMap();

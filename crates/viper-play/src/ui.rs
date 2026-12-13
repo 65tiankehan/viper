@@ -340,6 +340,10 @@ enum Msg {
     SuggestionDone(Result<String, String>),
     /// My Mods: the developer account (`/api/dev/me`) loaded.
     DevLoaded(Result<serde_json::Value, String>),
+    /// Sign in / create account finished: the account and its session token.
+    AccountSignedIn(Result<(crate::account::Account, String), String>),
+    /// The account, the paid mods and the ones it owns, read again (`account_sync`).
+    AccountSynced(AccountSync),
     /// My Mods: an edit / withdraw finished (toast); the account is reloaded after.
     DevActionDone(Result<String, String>),
     /// Background update check after toggling "Become Beta Tester" finished.
@@ -744,6 +748,10 @@ struct UiState<'a> {
     dev_account: Option<&'a serde_json::Value>,
     /// The token, only while the developer asked to see it (to move it to another PC).
     dev_token_shown: Option<&'a str>,
+    /// The viper-mods.com player account (never its token).
+    account: UiAccount<'a>,
+    /// Paid store mods and the ones the account owns.
+    purchases: UiPurchases<'a>,
     toast: Option<&'a str>,
     /// Why the last path the player gave has no game exe (shown under the path field).
     game_find_error: Option<&'a str>,
@@ -751,9 +759,42 @@ struct UiState<'a> {
     game_finding: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiAccount<'a> {
+    signed_in: bool,
+    username: Option<&'a str>,
+    loading: bool,
+    busy: bool,
+    error: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiPurchases<'a> {
+    paid: &'a [crate::account::PaidMod],
+    owned: &'a [String],
+    loading: bool,
+    error: Option<&'a str>,
+}
+
+/// What [`spawn_account_sync`] read: the purchase catalog, and with a session its account and
+/// owned mods (`Ok(None)`: the session is no longer valid).
+struct AccountSync {
+    catalog: Result<Vec<crate::account::PaidMod>, String>,
+    me: Option<Result<Option<crate::account::Account>, String>>,
+    owned: Option<Result<Option<Vec<String>>, String>>,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum IpcAction {
+    AccountRefresh,
+    AccountSignIn { username: String, password: String },
+    AccountSignUp { username: String, password: String, repeat_password: String },
+    AccountSignOut,
+    PurchasesRefresh,
+    BuyMod { id: String },
     Ready,
     Play,
     QuickPlay,
@@ -951,6 +992,16 @@ struct Shared {
     dev_error: Option<String>,
     dev_account: Option<serde_json::Value>,
     dev_token_shown: bool,
+    /// The player's session token (Windows Credential Manager), never sent to the UI.
+    account_token: Option<String>,
+    account: Option<crate::account::Account>,
+    account_loading: bool,
+    account_busy: bool,
+    account_error: Option<String>,
+    paid_mods: Vec<crate::account::PaidMod>,
+    owned_mods: Vec<String>,
+    purchases_loading: bool,
+    purchases_error: Option<String>,
     toast: Option<String>,
     game_find_error: Option<String>,
     game_finding: bool,
@@ -1030,6 +1081,15 @@ impl Shared {
             dev_error: None,
             dev_account: None,
             dev_token_shown: false,
+            account_token: crate::account::load_token(),
+            account: None,
+            account_loading: false,
+            account_busy: false,
+            account_error: None,
+            paid_mods: Vec::new(),
+            owned_mods: Vec::new(),
+            purchases_loading: false,
+            purchases_error: None,
             toast: None,
             game_find_error: None,
             game_finding: false,
@@ -1083,6 +1143,9 @@ impl Shared {
         self.store_mods = old.store_mods;
         self.store_error = old.store_error;
         self.dev_account = old.dev_account;
+        self.account = old.account;
+        self.paid_mods = old.paid_mods;
+        self.owned_mods = old.owned_mods;
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
         if let Some(dir) = Some(mods_base()) {
             mark_installed(&dir, &mut self.store_mods);
@@ -1743,12 +1806,24 @@ fn install_mod_ui(mods_dir: &Path, file: &str, ui_url: Option<&str>) {
     }
 }
 
+/// The DLL of store mod `m`: a paid mod's through the account (`account::download_mod`, never a
+/// mirror), any other from its public URL or the mirrors. Either way checked against `m`'s size and
+/// SHA-256.
+fn get_store_dll(m: &UiStoreMod, paid: bool) -> Result<Vec<u8>, String> {
+    if paid {
+        crate::account::download_mod(&m.id, &m.version, m.size, &m.sha256)
+    } else {
+        get_mod_file(&m.url, &m.file, m.size, &m.sha256)
+    }
+}
+
 fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>) -> Result<String, String> {
-    let from_cache = cached
-        .as_ref()
-        .is_some_and(|m| !m.url.is_empty() && !m.sha256.is_empty());
+    let paid = crate::account::is_paid(id);
+    // A paid mod has no public URL to download from: its SHA-256 is enough.
+    let has_download = |m: &UiStoreMod| !m.sha256.is_empty() && (paid || !m.url.is_empty());
+    let from_cache = cached.as_ref().is_some_and(has_download);
     let mut m = match cached {
-        Some(m) if !m.url.is_empty() && !m.sha256.is_empty() => m,
+        Some(m) if has_download(&m) => m,
         _ => fetch_cloudflare_catalog()?
             .into_iter()
             .find(|m| m.id == id)
@@ -1768,13 +1843,13 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
                 ));
             }
         }
-        if m.url.is_empty() || m.sha256.is_empty() {
+        if !has_download(m) {
             return Err(tr!("native.store.missingDownload", id = id));
         }
         Ok(())
     };
     validate_mod(&m)?;
-    let data = match get_mod_file(&m.url, &m.file, m.size, &m.sha256) {
+    let data = match get_store_dll(&m, paid) {
         Ok(d) => d,
         Err(first_err) if from_cache => {
             // The mod may have been updated in-place on the marketplace after the launcher cached
@@ -1787,7 +1862,7 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
                 if fresh.url != m.url || fresh.size != m.size || !fresh.sha256.eq_ignore_ascii_case(&m.sha256) {
                     validate_mod(&fresh)?;
                     m = fresh;
-                    get_mod_file(&m.url, &m.file, m.size, &m.sha256)?
+                    get_store_dll(&m, paid)?
                 } else {
                     return Err(first_err);
                 }
@@ -2896,6 +2971,19 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         dev_error: s.dev_error.as_deref(),
         dev_account: s.dev_account.as_ref(),
         dev_token_shown: s.dev_token.as_deref().filter(|_| s.dev_token_shown),
+        account: UiAccount {
+            signed_in: s.account_token.is_some(),
+            username: s.account.as_ref().map(|a| a.username.as_str()),
+            loading: s.account_loading,
+            busy: s.account_busy,
+            error: s.account_error.as_deref(),
+        },
+        purchases: UiPurchases {
+            paid: &s.paid_mods,
+            owned: &s.owned_mods,
+            loading: s.purchases_loading,
+            error: s.purchases_error.as_deref(),
+        },
         toast: s.toast.as_deref(),
         game_find_error: s.game_find_error.as_deref(),
         game_finding: s.game_finding,
@@ -3315,6 +3403,58 @@ fn spawn_dev_refresh(hwnd: HWND, token: String) {
     });
 }
 
+/// Reads the purchase catalog and, with a session, the account and the mods it owns (background).
+fn spawn_account_sync(hwnd: HWND) {
+    let token = {
+        let mut s = state();
+        s.purchases_loading = true;
+        s.account_loading = s.account_token.is_some();
+        s.account_token.clone()
+    };
+    redraw_state();
+    let hwnd_raw = hwnd as isize;
+    std::thread::spawn(move || {
+        let catalog = crate::account::fetch_catalog();
+        let me = token.as_deref().map(crate::account::me);
+        let owned = match (&me, token.as_deref()) {
+            (Some(Ok(Some(_))), Some(t)) => Some(crate::account::fetch_owned(t)),
+            _ => None,
+        };
+        post_msg(hwnd_raw as HWND, Msg::AccountSynced(AccountSync { catalog, me, owned }));
+    });
+}
+
+/// Signs in (`repeat`: `None`) or creates an account (background).
+fn spawn_account_sign_in(hwnd: HWND, username: String, password: String, repeat: Option<String>) {
+    {
+        let mut s = state();
+        if s.account_busy {
+            return;
+        }
+        s.account_busy = true;
+        s.account_error = None;
+    }
+    redraw_state();
+    let hwnd_raw = hwnd as isize;
+    std::thread::spawn(move || {
+        let username = username.trim().to_string();
+        let res = match &repeat {
+            Some(r) => crate::account::sign_up(&username, &password, r),
+            None => crate::account::sign_in(&username, &password),
+        }
+        .and_then(|(a, t)| crate::account::save_token(&t).map(|()| (a, t)));
+        post_msg(hwnd_raw as HWND, Msg::AccountSignedIn(res));
+    });
+}
+
+/// Forgets the session here (the server is told in the background; the token goes either way).
+fn drop_account_session(s: &mut Shared) -> Option<String> {
+    crate::account::clear_token();
+    s.account = None;
+    s.owned_mods.clear();
+    s.account_token.take()
+}
+
 /// Starts a My Mods action with the saved token; `f` runs in the background and gives the toast.
 fn spawn_dev_action(hwnd: HWND, f: impl FnOnce(&str) -> Result<String, String> + Send + 'static) {
     let token = {
@@ -3358,7 +3498,59 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 println!("launcher page rendered in {ms} ms (WebView2 {})", webview2_version());
                 unsafe { KillTimer(hwnd, TIMER_UI_READY) };
             }
+            let sync = {
+                let s = state();
+                s.account_token.is_some() && s.account.is_none() && !s.account_loading
+            };
             redraw_state();
+            if sync {
+                spawn_account_sync(hwnd);
+            }
+        }
+        IpcAction::AccountRefresh | IpcAction::PurchasesRefresh => spawn_account_sync(hwnd),
+        IpcAction::AccountSignIn { username, password } => spawn_account_sign_in(hwnd, username, password, None),
+        IpcAction::AccountSignUp { username, password, repeat_password } => {
+            spawn_account_sign_in(hwnd, username, password, Some(repeat_password))
+        }
+        IpcAction::AccountSignOut => {
+            let token = {
+                let mut s = state();
+                let t = drop_account_session(&mut s);
+                s.account_error = None;
+                s.toast = Some(tr!("native.account.signedOut"));
+                t
+            };
+            redraw_state();
+            if let Some(t) = token {
+                std::thread::spawn(move || crate::account::sign_out(&t));
+            }
+        }
+        IpcAction::BuyMod { id } => {
+            let link = {
+                let mut s = state();
+                let entry = crate::account::find_paid(&s.paid_mods, &id).cloned();
+                match (entry, s.account.as_ref().map(|a| a.username.clone())) {
+                    (None, _) => None,
+                    (Some(_), None) => {
+                        s.toast = Some(tr!("native.account.signInToBuy"));
+                        None
+                    }
+                    (Some(p), Some(user)) => {
+                        let link = crate::account::purchase_link(&p.purchase_url, &user);
+                        if crate::account::openable(&link) {
+                            s.toast = Some(tr!("native.account.buyOpened"));
+                            Some(link)
+                        } else {
+                            s.toast = Some(tr!("native.account.noStorePage"));
+                            None
+                        }
+                    }
+                }
+            };
+            redraw_state();
+            if let Some(link) = link {
+                let _ = std::process::Command::new("explorer.exe").arg(link).spawn();
+            }
         }
         IpcAction::Play
         | IpcAction::QuickPlay
@@ -3954,6 +4146,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             };
             redraw_state();
             spawn_store_refresh(hwnd, game_dir);
+            spawn_account_sync(hwnd);
         }
         IpcAction::StoreInstall { id } => {
             let (game_dir, cached) = {
@@ -3970,7 +4163,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                     if let Some(m) = cached.as_ref().filter(|m| is_safe_mod_file(&m.file)) {
                         let _ = viper_patch::rollback::unpin(&dir, &m.file);
                     }
-                    let msg = install_store_mod(
+                    // A paid mod only downloads through the account, never the index's public URL.
+                    let msg = if crate::account::is_paid(&id) {
+                        install_from_cloudflare(&dir, &id, cached.clone()).unwrap_or_else(|e| tr!("native.account.installFailed", error = e))
+                    } else { install_store_mod(
                         &id,
                         cached.as_ref(),
                         || {
@@ -3981,7 +4177,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                             Ok(v)
                         },
                         || install_from_cloudflare(&dir, &id, cached.clone()),
-                    );
+                    ) };
                     post_msg(hwnd_raw as HWND, Msg::StoreActionDone(Some(msg)));
                 });
             }
@@ -4893,6 +5089,52 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 }
                 Msg::ClearShadersDone(toast) | Msg::BakeShadersDone(toast) => {
                     s.toast = Some(toast);
+                }
+                Msg::AccountSignedIn(res) => {
+                    s.account_busy = false;
+                    match res {
+                        Ok((account, token)) => {
+                            s.toast = Some(tr!("native.account.signedIn", name = account.username));
+                            s.account = Some(account);
+                            s.account_token = Some(token);
+                            s.account_error = None;
+                            drop(s);
+                            spawn_account_sync(hwnd);
+                            redraw_state();
+                            return 0;
+                        }
+                        Err(e) => s.account_error = Some(e),
+                    }
+                }
+                Msg::AccountSynced(AccountSync { catalog, me, owned }) => {
+                    s.purchases_loading = false;
+                    s.account_loading = false;
+                    s.purchases_error = None;
+                    match catalog {
+                        Ok(list) => s.paid_mods = list,
+                        Err(e) => s.purchases_error = Some(e),
+                    }
+                    let mut expired = false;
+                    match me {
+                        Some(Ok(Some(a))) => {
+                            s.account = Some(a);
+                            s.account_error = None;
+                        }
+                        Some(Ok(None)) => expired = true,
+                        Some(Err(e)) => s.account_error = Some(e),
+                        None => {}
+                    }
+                    match owned {
+                        Some(Ok(Some(ids))) => s.owned_mods = ids,
+                        Some(Ok(None)) => expired = true,
+                        Some(Err(e)) => s.purchases_error = Some(e),
+                        None => {}
+                    }
+                    // Only a session this sync was about: one signed in meanwhile stays.
+                    if expired && s.account_token.is_some() {
+                        drop_account_session(&mut s);
+                        s.toast = Some(tr!("native.account.sessionExpired"));
+                    }
                 }
                 Msg::DevLoaded(res) => {
                     s.dev_loading = false;

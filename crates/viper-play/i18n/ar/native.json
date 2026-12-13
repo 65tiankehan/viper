@@ -327,5 +327,18 @@
   },
   "native.picker.selectGameFolder": "VIper: اختر مجلد اللعبة",
   "native.game.notFoundIn": "لم يُعثر على ملف exe مدعوم للعبة في {path}. اختر المجلد الذي يحتوي على game_scarlett_master.exe، أو ملف ‎.exe نفسه.",
-  "native.loader.noRoute": "لا يستطيع VIper التحميل داخل {runtime} بعد: تبدأ اللعبة بدون مودات."
+  "native.loader.noRoute": "لا يستطيع VIper التحميل داخل {runtime} بعد: تبدأ اللعبة بدون مودات.",
+  "native.account.badReply": "أرسل viper-mods.com ردًا غير متوقع. حاول مرة أخرى لاحقًا.",
+  "native.account.saveFailed": "تعذّر حفظ تسجيل دخولك على هذا الكمبيوتر: {error}",
+  "native.account.signInRequired": "سجّل الدخول إلى حساب VIper لتنزيل هذا المود.",
+  "native.account.notOwned": "لا تملك هذا المود بعد. اشترِه ثم اضغط تحديث المشتريات.",
+  "native.account.fileNotFound": "لا يوجد تنزيل على viper-mods.com لهذا الإصدار من المود.",
+  "native.account.fileMismatch": "تنزيل {id} ليس الملف المنشور (الحجم أو SHA-256 مختلف).",
+  "native.account.installFailed": "تعذّر التثبيت: {error}",
+  "native.account.signedOut": "تم تسجيل الخروج.",
+  "native.account.signInToBuy": "سجّل الدخول أولًا: يحتاج المتجر إلى اسم مستخدم VIper الخاص بك.",
+  "native.account.buyOpened": "صفحة المتجر مفتوحة في متصفحك. بعد الشراء، ارجع واضغط تحديث المشتريات.",
+  "native.account.noStorePage": "لا توجد صفحة متجر لهذا المود بعد.",
+  "native.account.signedIn": "تم تسجيل الدخول باسم @{name}.",
+  "native.account.sessionExpired": "انتهت جلستك. سجّل الدخول مرة أخرى."
 }

@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: selecciona la carpeta del juego",
   "native.game.notFoundIn": "No se encontró un exe del juego compatible en {path}. Elige la carpeta con game_scarlett_master.exe o el propio .exe.",
-  "native.loader.noRoute": "VIper aún no puede cargarse en {runtime}: el juego se inicia sin mods."
+  "native.loader.noRoute": "VIper aún no puede cargarse en {runtime}: el juego se inicia sin mods.",
+  "native.account.badReply": "viper-mods.com envió una respuesta inesperada. Inténtalo más tarde.",
+  "native.account.saveFailed": "No se pudo guardar tu inicio de sesión en este PC: {error}",
+  "native.account.signInRequired": "Inicia sesión en tu cuenta de VIper para descargar este mod.",
+  "native.account.notOwned": "Todavía no tienes este mod. Cómpralo y pulsa Actualizar compras.",
+  "native.account.fileNotFound": "viper-mods.com no tiene descarga para esta versión del mod.",
+  "native.account.fileMismatch": "La descarga de {id} no es el archivo publicado (el tamaño o el SHA-256 no coinciden).",
+  "native.account.installFailed": "No se pudo instalar: {error}",
+  "native.account.signedOut": "Sesión cerrada.",
+  "native.account.signInToBuy": "Inicia sesión primero: la tienda necesita tu nombre de usuario de VIper.",
+  "native.account.buyOpened": "La página de la tienda está abierta en tu navegador. Después de comprar, vuelve y pulsa Actualizar compras.",
+  "native.account.noStorePage": "Este mod aún no tiene página en la tienda.",
+  "native.account.signedIn": "Sesión iniciada como @{name}.",
+  "native.account.sessionExpired": "Tu sesión terminó. Vuelve a iniciar sesión."
 }

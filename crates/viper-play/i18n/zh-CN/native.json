@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper：选择游戏文件夹",
   "native.game.notFoundIn": "在 {path} 中没有找到受支持的游戏 exe。请选择包含 game_scarlett_master.exe 的文件夹，或直接选择该 .exe。",
-  "native.loader.noRoute": "VIper 暂时无法加载到 {runtime}:游戏将不带模组启动。"
+  "native.loader.noRoute": "VIper 暂时无法加载到 {runtime}:游戏将不带模组启动。",
+  "native.account.badReply": "viper-mods.com 返回了意外的响应。请稍后再试。",
+  "native.account.saveFailed": "无法在此电脑上保存登录信息：{error}",
+  "native.account.signInRequired": "请登录 VIper 账号以下载此模组。",
+  "native.account.notOwned": "你还没有拥有此模组。购买后点击“刷新购买”。",
+  "native.account.fileNotFound": "viper-mods.com 没有此版本模组的下载。",
+  "native.account.fileMismatch": "{id} 的下载不是已发布的文件（大小或 SHA-256 不同）。",
+  "native.account.installFailed": "无法安装：{error}",
+  "native.account.signedOut": "已退出登录。",
+  "native.account.signInToBuy": "请先登录：商店需要你的 VIper 用户名。",
+  "native.account.buyOpened": "商店页面已在浏览器中打开。购买后返回并点击“刷新购买”。",
+  "native.account.noStorePage": "此模组还没有商店页面。",
+  "native.account.signedIn": "已登录为 @{name}。",
+  "native.account.sessionExpired": "会话已结束，请重新登录。"
 }

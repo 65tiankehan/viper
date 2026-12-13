@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper: เลือกโฟลเดอร์เกม",
   "native.game.notFoundIn": "ไม่พบไฟล์ exe ของเกมที่รองรับใน {path} เลือกโฟลเดอร์ที่มี game_scarlett_master.exe หรือเลือกไฟล์ .exe โดยตรง",
-  "native.loader.noRoute": "VIper ยังโหลดเข้า {runtime} ไม่ได้: เกมจะเริ่มโดยไม่มีม็อด"
+  "native.loader.noRoute": "VIper ยังโหลดเข้า {runtime} ไม่ได้: เกมจะเริ่มโดยไม่มีม็อด",
+  "native.account.badReply": "viper-mods.com ตอบกลับมาแบบไม่คาดคิด ลองใหม่ภายหลัง",
+  "native.account.saveFailed": "บันทึกการลงชื่อเข้าใช้บนพีซีนี้ไม่ได้: {error}",
+  "native.account.signInRequired": "ลงชื่อเข้าใช้บัญชี VIper เพื่อดาวน์โหลดม็อดนี้",
+  "native.account.notOwned": "คุณยังไม่ได้เป็นเจ้าของม็อดนี้ ซื้อก่อน แล้วกดรีเฟรชการซื้อ",
+  "native.account.fileNotFound": "viper-mods.com ไม่มีไฟล์ดาวน์โหลดสำหรับม็อดเวอร์ชันนี้",
+  "native.account.fileMismatch": "ไฟล์ที่ดาวน์โหลดของ {id} ไม่ใช่ไฟล์ที่เผยแพร่ (ขนาดหรือ SHA-256 ไม่ตรง)",
+  "native.account.installFailed": "ติดตั้งไม่ได้: {error}",
+  "native.account.signedOut": "ออกจากระบบแล้ว",
+  "native.account.signInToBuy": "ลงชื่อเข้าใช้ก่อน: ร้านค้าต้องใช้ชื่อผู้ใช้ VIper ของคุณ",
+  "native.account.buyOpened": "เปิดหน้าร้านค้าในเบราว์เซอร์แล้ว หลังซื้อเสร็จให้กลับมากดรีเฟรชการซื้อ",
+  "native.account.noStorePage": "ม็อดนี้ยังไม่มีหน้าร้านค้า",
+  "native.account.signedIn": "ลงชื่อเข้าใช้เป็น @{name} แล้ว",
+  "native.account.sessionExpired": "เซสชันหมดอายุ ลงชื่อเข้าใช้อีกครั้ง"
 }

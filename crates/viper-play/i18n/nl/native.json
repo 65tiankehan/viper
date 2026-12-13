@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: selecteer de gamemap",
   "native.game.notFoundIn": "Geen ondersteunde game-exe gevonden in {path}. Kies de map met game_scarlett_master.exe, of de .exe zelf.",
-  "native.loader.noRoute": "VIper kan nog niet in {runtime} laden: de game start zonder mods."
+  "native.loader.noRoute": "VIper kan nog niet in {runtime} laden: de game start zonder mods.",
+  "native.account.badReply": "viper-mods.com gaf een onverwacht antwoord. Probeer het later opnieuw.",
+  "native.account.saveFailed": "Je aanmelding kon niet op deze pc worden opgeslagen: {error}",
+  "native.account.signInRequired": "Meld je aan met je VIper-account om deze mod te downloaden.",
+  "native.account.notOwned": "Je hebt deze mod nog niet. Koop hem en klik dan op Aankopen vernieuwen.",
+  "native.account.fileNotFound": "viper-mods.com heeft geen download voor deze versie van de mod.",
+  "native.account.fileMismatch": "De download van {id} is niet het gepubliceerde bestand (grootte of SHA-256 wijkt af).",
+  "native.account.installFailed": "Installeren mislukt: {error}",
+  "native.account.signedOut": "Afgemeld.",
+  "native.account.signInToBuy": "Meld je eerst aan: de winkel heeft je VIper-gebruikersnaam nodig.",
+  "native.account.buyOpened": "De winkelpagina is geopend in je browser. Kom na het kopen terug en klik op Aankopen vernieuwen.",
+  "native.account.noStorePage": "Deze mod heeft nog geen winkelpagina.",
+  "native.account.signedIn": "Aangemeld als @{name}.",
+  "native.account.sessionExpired": "Je sessie is verlopen. Meld je opnieuw aan."
 }

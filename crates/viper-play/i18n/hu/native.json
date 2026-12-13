@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: játékmappa kiválasztása",
   "native.game.notFoundIn": "Itt nem található támogatott játék-exe: {path}. Válaszd a game_scarlett_master.exe-t tartalmazó mappát, vagy magát az .exe fájlt.",
-  "native.loader.noRoute": "A VIper még nem tud betöltődni ide: {runtime}. A játék modok nélkül indul."
+  "native.loader.noRoute": "A VIper még nem tud betöltődni ide: {runtime}. A játék modok nélkül indul.",
+  "native.account.badReply": "A viper-mods.com váratlan választ küldött. Próbáld újra később.",
+  "native.account.saveFailed": "Nem sikerült menteni a bejelentkezést ezen a gépen: {error}",
+  "native.account.signInRequired": "Jelentkezz be a VIper-fiókodba a mod letöltéséhez.",
+  "native.account.notOwned": "Ez a mod még nem a tiéd. Vásárold meg, majd kattints a Vásárlások frissítése gombra.",
+  "native.account.fileNotFound": "A viper-mods.com-on nincs letöltés a mod ezen verziójához.",
+  "native.account.fileMismatch": "A(z) {id} letöltése nem a közzétett fájl (eltér a méret vagy az SHA-256).",
+  "native.account.installFailed": "A telepítés nem sikerült: {error}",
+  "native.account.signedOut": "Kijelentkeztél.",
+  "native.account.signInToBuy": "Előbb jelentkezz be: a boltnak szüksége van a VIper-felhasználónevedre.",
+  "native.account.buyOpened": "A bolt oldala megnyílt a böngészőben. Vásárlás után térj vissza, és kattints a Vásárlások frissítése gombra.",
+  "native.account.noStorePage": "Ennek a modnak még nincs bolti oldala.",
+  "native.account.signedIn": "Bejelentkezve: @{name}.",
+  "native.account.sessionExpired": "A munkameneted lejárt. Jelentkezz be újra."
 }

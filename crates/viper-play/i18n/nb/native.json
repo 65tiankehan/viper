@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: velg spillmappen",
   "native.game.notFoundIn": "Fant ingen støttet spill-exe i {path}. Velg mappen med game_scarlett_master.exe, eller selve .exe-filen.",
-  "native.loader.noRoute": "VIper kan ikke lastes inn i {runtime} ennå: spillet starter uten mods."
+  "native.loader.noRoute": "VIper kan ikke lastes inn i {runtime} ennå: spillet starter uten mods.",
+  "native.account.badReply": "viper-mods.com sendte et uventet svar. Prøv igjen senere.",
+  "native.account.saveFailed": "Kunne ikke lagre påloggingen på denne PC-en: {error}",
+  "native.account.signInRequired": "Logg på VIper-kontoen din for å laste ned denne moden.",
+  "native.account.notOwned": "Du eier ikke denne moden ennå. Kjøp den, og trykk deretter på Oppdater kjøp.",
+  "native.account.fileNotFound": "viper-mods.com har ingen nedlasting for denne versjonen av moden.",
+  "native.account.fileMismatch": "Nedlastingen av {id} er ikke den publiserte filen (størrelse eller SHA-256 avviker).",
+  "native.account.installFailed": "Kunne ikke installere: {error}",
+  "native.account.signedOut": "Logget av.",
+  "native.account.signInToBuy": "Logg på først: butikken trenger VIper-brukernavnet ditt.",
+  "native.account.buyOpened": "Butikksiden er åpen i nettleseren. Kom tilbake etter kjøpet og trykk på Oppdater kjøp.",
+  "native.account.noStorePage": "Denne moden har ingen butikkside ennå.",
+  "native.account.signedIn": "Logget på som @{name}.",
+  "native.account.sessionExpired": "Økten din er utløpt. Logg på igjen."
 }

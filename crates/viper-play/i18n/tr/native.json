@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: oyun klasörünü seç",
   "native.game.notFoundIn": "{path} içinde desteklenen bir oyun exe'si bulunamadı. game_scarlett_master.exe dosyasının olduğu klasörü veya .exe dosyasının kendisini seç.",
-  "native.loader.noRoute": "VIper henüz {runtime} içine yüklenemiyor: oyun modsuz başlıyor."
+  "native.loader.noRoute": "VIper henüz {runtime} içine yüklenemiyor: oyun modsuz başlıyor.",
+  "native.account.badReply": "viper-mods.com beklenmedik bir yanıt gönderdi. Daha sonra tekrar dene.",
+  "native.account.saveFailed": "Girişin bu bilgisayara kaydedilemedi: {error}",
+  "native.account.signInRequired": "Bu modu indirmek için VIper hesabına giriş yap.",
+  "native.account.notOwned": "Bu moda henüz sahip değilsin. Satın al, ardından Satın alımları yenile'ye bas.",
+  "native.account.fileNotFound": "viper-mods.com'da modun bu sürümü için indirme yok.",
+  "native.account.fileMismatch": "{id} indirmesi yayımlanan dosya değil (boyut veya SHA-256 farklı).",
+  "native.account.installFailed": "Yüklenemedi: {error}",
+  "native.account.signedOut": "Çıkış yapıldı.",
+  "native.account.signInToBuy": "Önce giriş yap: mağazanın VIper kullanıcı adına ihtiyacı var.",
+  "native.account.buyOpened": "Mağaza sayfası tarayıcında açık. Satın aldıktan sonra geri dön ve Satın alımları yenile'ye bas.",
+  "native.account.noStorePage": "Bu modun henüz mağaza sayfası yok.",
+  "native.account.signedIn": "@{name} olarak giriş yapıldı.",
+  "native.account.sessionExpired": "Oturumun sona erdi. Tekrar giriş yap."
 }

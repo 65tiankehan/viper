@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper: chọn thư mục game",
   "native.game.notFoundIn": "Không tìm thấy exe game được hỗ trợ trong {path}. Hãy chọn thư mục có game_scarlett_master.exe, hoặc chính tệp .exe.",
-  "native.loader.noRoute": "VIper chưa thể tải vào {runtime}: game sẽ khởi động không có mod."
+  "native.loader.noRoute": "VIper chưa thể tải vào {runtime}: game sẽ khởi động không có mod.",
+  "native.account.badReply": "viper-mods.com trả về phản hồi không mong đợi. Hãy thử lại sau.",
+  "native.account.saveFailed": "Không thể lưu đăng nhập trên PC này: {error}",
+  "native.account.signInRequired": "Đăng nhập tài khoản VIper để tải mod này.",
+  "native.account.notOwned": "Bạn chưa sở hữu mod này. Hãy mua rồi nhấn Làm mới giao dịch mua.",
+  "native.account.fileNotFound": "viper-mods.com không có bản tải cho phiên bản này của mod.",
+  "native.account.fileMismatch": "Bản tải của {id} không phải tệp đã phát hành (kích thước hoặc SHA-256 khác).",
+  "native.account.installFailed": "Không thể cài đặt: {error}",
+  "native.account.signedOut": "Đã đăng xuất.",
+  "native.account.signInToBuy": "Hãy đăng nhập trước: cửa hàng cần tên người dùng VIper của bạn.",
+  "native.account.buyOpened": "Trang cửa hàng đã mở trong trình duyệt. Sau khi mua, hãy quay lại và nhấn Làm mới giao dịch mua.",
+  "native.account.noStorePage": "Mod này chưa có trang cửa hàng.",
+  "native.account.signedIn": "Đã đăng nhập với tên @{name}.",
+  "native.account.sessionExpired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."
 }

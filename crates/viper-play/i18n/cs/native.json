@@ -306,5 +306,18 @@
   },
   "native.picker.selectGameFolder": "VIper: vyberte složku hry",
   "native.game.notFoundIn": "V {path} nebyl nalezen podporovaný exe hry. Vyberte složku s game_scarlett_master.exe, nebo přímo soubor .exe.",
-  "native.loader.noRoute": "VIper se zatím nedokáže načíst do {runtime}: hra se spustí bez módů."
+  "native.loader.noRoute": "VIper se zatím nedokáže načíst do {runtime}: hra se spustí bez módů.",
+  "native.account.badReply": "viper-mods.com poslal neočekávanou odpověď. Zkus to později.",
+  "native.account.saveFailed": "Přihlášení se na tomto PC nepodařilo uložit: {error}",
+  "native.account.signInRequired": "Přihlas se ke svému účtu VIper, abys mohl stáhnout tento mod.",
+  "native.account.notOwned": "Tento mod ještě nevlastníš. Kup ho a pak klikni na Obnovit nákupy.",
+  "native.account.fileNotFound": "viper-mods.com nemá ke stažení tuto verzi modu.",
+  "native.account.fileMismatch": "Stažený soubor {id} není zveřejněný soubor (liší se velikost nebo SHA-256).",
+  "native.account.installFailed": "Instalace se nezdařila: {error}",
+  "native.account.signedOut": "Odhlášeno.",
+  "native.account.signInToBuy": "Nejdřív se přihlas: obchod potřebuje tvé uživatelské jméno VIper.",
+  "native.account.buyOpened": "Stránka obchodu je otevřená v prohlížeči. Po nákupu se vrať a klikni na Obnovit nákupy.",
+  "native.account.noStorePage": "Tento mod zatím nemá stránku v obchodě.",
+  "native.account.signedIn": "Přihlášen jako @{name}.",
+  "native.account.sessionExpired": "Relace vypršela. Přihlas se znovu."
 }

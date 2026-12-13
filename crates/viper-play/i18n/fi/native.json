@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: valitse pelikansio",
   "native.game.notFoundIn": "Kohteesta {path} ei löytynyt tuettua pelin exe-tiedostoa. Valitse kansio, jossa on game_scarlett_master.exe, tai itse .exe-tiedosto.",
-  "native.loader.noRoute": "VIper ei vielä pysty latautumaan ohjelmaan {runtime}: peli käynnistyy ilman modeja."
+  "native.loader.noRoute": "VIper ei vielä pysty latautumaan ohjelmaan {runtime}: peli käynnistyy ilman modeja.",
+  "native.account.badReply": "viper-mods.com lähetti odottamattoman vastauksen. Yritä myöhemmin uudelleen.",
+  "native.account.saveFailed": "Kirjautumista ei voitu tallentaa tälle tietokoneelle: {error}",
+  "native.account.signInRequired": "Kirjaudu VIper-tilillesi ladataksesi tämän modin.",
+  "native.account.notOwned": "Et omista tätä modia vielä. Osta se ja paina sitten Päivitä ostot.",
+  "native.account.fileNotFound": "viper-mods.comissa ei ole latausta tälle modin versiolle.",
+  "native.account.fileMismatch": "Modin {id} lataus ei ole julkaistu tiedosto (koko tai SHA-256 eroaa).",
+  "native.account.installFailed": "Asennus epäonnistui: {error}",
+  "native.account.signedOut": "Kirjauduttu ulos.",
+  "native.account.signInToBuy": "Kirjaudu ensin: kauppa tarvitsee VIper-käyttäjänimesi.",
+  "native.account.buyOpened": "Kaupan sivu on auki selaimessa. Palaa oston jälkeen ja paina Päivitä ostot.",
+  "native.account.noStorePage": "Tällä modilla ei ole vielä kauppasivua.",
+  "native.account.signedIn": "Kirjautuneena: @{name}.",
+  "native.account.sessionExpired": "Istuntosi päättyi. Kirjaudu uudelleen."
 }

@@ -299,5 +299,18 @@
   },
   "native.picker.selectGameFolder": "VIper: select the game folder",
   "native.game.notFoundIn": "No supported game exe found in {path}. Pick the folder with game_scarlett_master.exe, or the .exe itself.",
-  "native.loader.noRoute": "VIper can't load into {runtime} yet: the game starts without mods."
+  "native.loader.noRoute": "VIper can't load into {runtime} yet: the game starts without mods.",
+  "native.account.badReply": "viper-mods.com sent an unexpected reply. Try again later.",
+  "native.account.saveFailed": "Could not save your sign-in on this PC: {error}",
+  "native.account.signInRequired": "Sign in to your VIper account to download this mod.",
+  "native.account.notOwned": "You don't own this mod yet. Buy it, then press Refresh purchases.",
+  "native.account.fileNotFound": "viper-mods.com has no download for this version of the mod.",
+  "native.account.fileMismatch": "The download of {id} is not the published file (size or SHA-256 differs).",
+  "native.account.installFailed": "Could not install: {error}",
+  "native.account.signedOut": "Signed out.",
+  "native.account.signInToBuy": "Sign in first: the store needs your VIper username.",
+  "native.account.buyOpened": "The store page is open in your browser. After buying, come back and press Refresh purchases.",
+  "native.account.noStorePage": "This mod has no store page yet.",
+  "native.account.signedIn": "Signed in as @{name}.",
+  "native.account.sessionExpired": "Your session ended. Sign in again."
 }

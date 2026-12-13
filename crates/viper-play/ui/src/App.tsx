@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import viperLogo from "./assets/viper-logo.jpg";
 import { DownloadIcon, MyMods, type DevAccount } from "./MyMods";
+import {
+  AccountChip,
+  AccountDialog,
+  BuyButton,
+  PriceChip,
+  RefreshPurchasesButton,
+  ownsMod,
+  paidMod,
+  type AccountState,
+  type PurchasesState,
+} from "./Account";
 import { KeyBindings, isDefaultTrainer, parseKeysSection } from "./KeyBindings";
 import { Changelog } from "./Changelog";
 import { GameFinder } from "./GameFinder";
@@ -321,6 +332,10 @@ export interface LauncherState {
   devError?: string | null;
   devAccount?: DevAccount | null;
   devTokenShown?: string | null;
+  /** The player's viper-mods.com account (the session token stays on the Rust side). */
+  account?: AccountState;
+  /** Paid store mods and the ones the account owns. */
+  purchases?: PurchasesState;
   toast: string | null;
 }
 
@@ -1632,6 +1647,9 @@ export default function App() {
     setSelectedTag(null);
   };
   const [inspectStoreId, setInspectStoreId] = useState<string | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const openAccount = useCallback(() => setAccountOpen(true), []);
+  const closeAccount = useCallback(() => setAccountOpen(false), []);
   // The mod details scroll inside the dialog: focus its body on open so the wheel, arrows,
   // Page Up/Down and Space scroll it straight away, and Escape closes it.
   const inspectBodyRef = useRef<HTMLDivElement | null>(null);
@@ -1808,6 +1826,9 @@ export default function App() {
     setChangelogFocus(next === "changelog" ? focusVersion : null);
     if (next === "marketplace" && isNative && state.storeMods.length === 0 && !state.storeLoading) {
       send({ type: "store_refresh" });
+    } else if (next === "marketplace" && !state.purchases?.loading) {
+      // Bought something in the browser meanwhile: Owned shows without pressing Refresh purchases.
+      send({ type: "purchases_refresh" });
     }
     if (next === "mymods" && isNative && state.devSignedIn) {
       send({ type: "dev_refresh" });
@@ -3606,6 +3627,7 @@ export default function App() {
             </div>
           </div>
         )}
+        {accountOpen && <AccountDialog account={state.account} onClose={closeAccount} />}
 
         {/* PLAY / LAUNCHER TAB */}
         {tab === "play" && (
@@ -4311,6 +4333,8 @@ export default function App() {
                 <p className="view-sub">{t("app.marketplace.sub")}</p>
               </div>
               <div className="view-actions">
+                <AccountChip account={state.account} onSignIn={openAccount} />
+                {(state.purchases?.paid.length ?? 0) > 0 && <RefreshPurchasesButton purchases={state.purchases} />}
                 {hasUpgrades && (
                   <button
                     type="button"
@@ -4522,6 +4546,7 @@ export default function App() {
                   const needsUpdate = Boolean(m.installed && wantsUpdate(m.installed, m.version));
                   const author = normalizeAuthor(m.author);
                   const isFav = favoriteMods.has(m.id);
+                  const paid = paidMod(state.purchases, m.id);
                   const local = m.installed
                     ? state.installedMods.find((x) => x.storeId === m.id || x.file === m.file)
                     : undefined;
@@ -4580,6 +4605,11 @@ export default function App() {
                         <div className="mod-poster-top">
                           <ModStatusPills statuses={statuses} />
                         </div>
+                        {paid && (
+                          <div className="price-chip-slot">
+                            <PriceChip paid={paid} owned={ownsMod(state.purchases, m.id)} />
+                          </div>
+                        )}
                         <span
                           className="dl-badge"
                           title={tn("app.marketplace.downloads", m.downloads || 0)}
@@ -4619,6 +4649,8 @@ export default function App() {
               const author = normalizeAuthor(m.author);
               const isFav = favoriteMods.has(m.id);
               const modTags = normalizeModTags(m.tags);
+              const paid = paidMod(state.purchases, m.id);
+              const owned = ownsMod(state.purchases, m.id);
               return (
                 <div className="modal-backdrop" onClick={() => setInspectStoreId(null)}>
                   <div
@@ -4647,6 +4679,7 @@ export default function App() {
                               {t("app.marketplace.official")}
                             </span>
                           )}
+                          {paid && <PriceChip paid={paid} owned={owned} />}
                           <span>·</span>
                           <span>v{m.version}</span>
                           <span>·</span>
@@ -4742,6 +4775,12 @@ export default function App() {
                         {t("app.gameDir.needed")}
                       </div>
                     )}
+                    {paid && !owned && (
+                      <p className="modal-hint">
+                        {state.account?.signedIn ? t("app.purchases.afterBuying") : t("app.purchases.signInFirst")}
+                      </p>
+                    )}
+                    {state.purchases?.error && paid && <p className="modal-hint">{state.purchases.error}</p>}
                     </div>
                     <div className="modal-actions">
                       <button
@@ -4751,6 +4790,7 @@ export default function App() {
                       >
                         {t("app.common.close")}
                       </button>
+                      {paid && !owned && state.account?.signedIn && <RefreshPurchasesButton purchases={state.purchases} />}
                       {comingSoon ? (
                         <button
                           type="button"
@@ -4786,6 +4826,8 @@ export default function App() {
                             ? t("app.marketplace.updateViperVersion", { version: m.minViperVersion })
                             : t("app.marketplace.updateViperFirst")}
                         </button>
+                      ) : paid && !owned && !m.installed ? (
+                        <BuyButton id={m.id} paid={paid} account={state.account} onSignIn={openAccount} />
                       ) : m.installed ? (
                         <>
                           {needsUpdate && (

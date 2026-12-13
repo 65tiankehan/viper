@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper: ゲームフォルダーを選択",
   "native.game.notFoundIn": "{path} に対応するゲームの exe が見つかりません。game_scarlett_master.exe があるフォルダー、または .exe そのものを選んでください。",
-  "native.loader.noRoute": "VIper はまだ {runtime} に読み込めません。ゲームは MOD なしで起動します。"
+  "native.loader.noRoute": "VIper はまだ {runtime} に読み込めません。ゲームは MOD なしで起動します。",
+  "native.account.badReply": "viper-mods.com から予期しない応答がありました。しばらくしてからもう一度お試しください。",
+  "native.account.saveFailed": "この PC にサインイン情報を保存できませんでした: {error}",
+  "native.account.signInRequired": "この MOD をダウンロードするには VIper アカウントにサインインしてください。",
+  "native.account.notOwned": "この MOD はまだ所有していません。購入してから「購入を更新」を押してください。",
+  "native.account.fileNotFound": "viper-mods.com にこのバージョンの MOD のダウンロードがありません。",
+  "native.account.fileMismatch": "{id} のダウンロードが公開ファイルと一致しません（サイズまたは SHA-256 が異なります）。",
+  "native.account.installFailed": "インストールできませんでした: {error}",
+  "native.account.signedOut": "サインアウトしました。",
+  "native.account.signInToBuy": "先にサインインしてください: ストアには VIper のユーザー名が必要です。",
+  "native.account.buyOpened": "ブラウザでストアページを開きました。購入後、戻って「購入を更新」を押してください。",
+  "native.account.noStorePage": "この MOD にはまだストアページがありません。",
+  "native.account.signedIn": "@{name} としてサインインしました。",
+  "native.account.sessionExpired": "セッションが終了しました。もう一度サインインしてください。"
 }

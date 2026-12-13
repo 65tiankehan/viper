@@ -313,5 +313,18 @@
   },
   "native.picker.selectGameFolder": "VIper: выберите папку игры",
   "native.game.notFoundIn": "В {path} не найден поддерживаемый exe игры. Выберите папку с game_scarlett_master.exe или сам файл .exe.",
-  "native.loader.noRoute": "VIper пока не может загрузиться в {runtime}: игра запускается без модов."
+  "native.loader.noRoute": "VIper пока не может загрузиться в {runtime}: игра запускается без модов.",
+  "native.account.badReply": "viper-mods.com прислал неожиданный ответ. Попробуйте позже.",
+  "native.account.saveFailed": "Не удалось сохранить вход на этом ПК: {error}",
+  "native.account.signInRequired": "Войдите в аккаунт VIper, чтобы скачать этот мод.",
+  "native.account.notOwned": "У вас ещё нет этого мода. Купите его, затем нажмите «Обновить покупки».",
+  "native.account.fileNotFound": "На viper-mods.com нет загрузки для этой версии мода.",
+  "native.account.fileMismatch": "Загруженный {id} не совпадает с опубликованным файлом (другой размер или SHA-256).",
+  "native.account.installFailed": "Не удалось установить: {error}",
+  "native.account.signedOut": "Вы вышли.",
+  "native.account.signInToBuy": "Сначала войдите: магазину нужно ваше имя пользователя VIper.",
+  "native.account.buyOpened": "Страница магазина открыта в браузере. После покупки вернитесь и нажмите «Обновить покупки».",
+  "native.account.noStorePage": "У этого мода пока нет страницы в магазине.",
+  "native.account.signedIn": "Вы вошли как @{name}.",
+  "native.account.sessionExpired": "Сеанс завершён. Войдите снова."
 }

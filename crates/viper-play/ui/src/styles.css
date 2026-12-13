@@ -4315,3 +4315,68 @@ button {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+/* Player account (store header) and paid mods. */
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.account-chip-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cyan);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-modal .field-error {
+  font-size: 12px;
+  color: #f87171;
+}
+
+.account-switch {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cyan);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.account-switch:hover {
+  text-decoration: underline;
+}
+
+.price-chip {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #1c1400;
+  background: #fbbf24;
+  white-space: nowrap;
+}
+
+.price-chip.owned {
+  color: #052e16;
+  background: #4ade80;
+}
+
+.price-chip-slot {
+  position: absolute;
+  bottom: 10px;
+  inset-inline-start: 10px;
+  z-index: 2;
+  pointer-events: none;
+}

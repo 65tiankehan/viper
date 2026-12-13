@@ -292,5 +292,18 @@
   },
   "native.picker.selectGameFolder": "VIper: pilih folder game",
   "native.game.notFoundIn": "Tidak ada exe game yang didukung di {path}. Pilih folder yang berisi game_scarlett_master.exe, atau file .exe-nya langsung.",
-  "native.loader.noRoute": "VIper belum bisa dimuat ke {runtime}: game dimulai tanpa mod."
+  "native.loader.noRoute": "VIper belum bisa dimuat ke {runtime}: game dimulai tanpa mod.",
+  "native.account.badReply": "viper-mods.com mengirim balasan tak terduga. Coba lagi nanti.",
+  "native.account.saveFailed": "Tidak bisa menyimpan login di PC ini: {error}",
+  "native.account.signInRequired": "Masuk ke akun VIper untuk mengunduh mod ini.",
+  "native.account.notOwned": "Kamu belum memiliki mod ini. Beli dulu, lalu tekan Segarkan pembelian.",
+  "native.account.fileNotFound": "viper-mods.com tidak punya unduhan untuk versi mod ini.",
+  "native.account.fileMismatch": "Unduhan {id} bukan file yang dipublikasikan (ukuran atau SHA-256 berbeda).",
+  "native.account.installFailed": "Gagal memasang: {error}",
+  "native.account.signedOut": "Sudah keluar.",
+  "native.account.signInToBuy": "Masuk dulu: toko memerlukan nama pengguna VIper kamu.",
+  "native.account.buyOpened": "Halaman toko terbuka di browser. Setelah membeli, kembali dan tekan Segarkan pembelian.",
+  "native.account.noStorePage": "Mod ini belum punya halaman toko.",
+  "native.account.signedIn": "Masuk sebagai @{name}.",
+  "native.account.sessionExpired": "Sesi kamu berakhir. Masuk lagi."
 }
