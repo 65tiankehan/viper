@@ -617,6 +617,36 @@ fn install_with(
     Ok(())
 }
 
+/// Records a mod installed via the launcher's marketplace path in `mods/.store.toml`, so future
+/// signed-store installs/upgrades/removals stay in sync with `.viper-marketplace.json`.
+pub fn record_installed(dir: &Path, id: &str, file: &str, version: &str, sha256: &str) -> Result<(), String> {
+    let mut state = State::load(dir)?;
+    state.installed.insert(
+        id.to_string(),
+        Installed {
+            file: file.to_string(),
+            version: version.to_string(),
+            sha256: sha256.to_string(),
+        },
+    );
+    state.save(dir)
+}
+
+/// Drops any `mods/.store.toml` record for `id` or `file` (used when the launcher removes a mod
+/// outside `store::remove` so stale records cannot linger).
+pub fn forget_installed(dir: &Path, id: &str, file: &str) -> Result<(), String> {
+    let mut state = State::load(dir)?;
+    let before = state.installed.len();
+    state.installed.remove(id);
+    if !file.is_empty() {
+        state.installed.retain(|_, i| !i.file.eq_ignore_ascii_case(file));
+    }
+    if state.installed.len() != before {
+        state.save(dir)?;
+    }
+    Ok(())
+}
+
 /// Removes mod `id`, if the store installed it. Its settings file stays.
 pub fn remove(dir: &Path, id: &str) -> Result<PathBuf, String> {
     let mut state = State::load(dir)?;

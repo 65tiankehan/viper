@@ -78,6 +78,81 @@ fn sha(p: &Path) -> Option<String> {
     std::fs::read(p).ok().map(|b| crate::signed::sha256_hex(&b))
 }
 
+/// Files copied once when a `game_dir` is first migrated from 0.2, never re-copied on later runs:
+/// re-copying mod DLLs or store metadata on every start would resurrect mods the player deleted,
+/// disabled, or updated in 0.3. Settings and logs written by pre-0.3 mods still sync if newer.
+fn is_once_only_mod_file(rel: &Path) -> bool {
+    let s = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let Some(rest) = s.strip_prefix("mods/") else {
+        return false;
+    };
+    if rest.contains('/') {
+        return rest.starts_with(".rollback/") || rest.starts_with(".disabled/");
+    }
+    rest.ends_with(".dll")
+        || rest.ends_with(".dll.disabled")
+        || rest.ends_with(".ui.html")
+        || rest == ".store.toml"
+        || rest == ".viper-marketplace.json"
+        || rest.starts_with(".built-in")
+        || rest.starts_with(".rollback")
+}
+
+/// Whether `game_dir` is already listed in `home/migrated.toml`.
+fn already_migrated(home: &Path, game_dir: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        #[serde(default)]
+        from: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        #[serde(default)]
+        game_dir: String,
+    }
+    let Ok(text) = std::fs::read_to_string(home.join(RECORD_FILE)) else {
+        return false;
+    };
+    let Ok(rec) = toml::from_str::<Record>(&text) else {
+        return false;
+    };
+    let needle = game_dir.display().to_string();
+    let canon = std::fs::canonicalize(game_dir).ok();
+    rec.from.iter().any(|e| {
+        if e.game_dir == needle {
+            return true;
+        }
+        if let (Some(c), Ok(rc)) = (canon.as_ref(), std::fs::canonicalize(&e.game_dir)) {
+            if c == &rc {
+                return true;
+            }
+        }
+        false
+    })
+}
+
+/// Whether a mod DLL `mods/x.dll` already exists in `home` under its toggled name
+/// (`mods/x.dll.disabled`) or vice versa — never resurrect an enabled copy beside a disabled one.
+fn has_toggled_sibling(home: &Path, rel: &Path) -> bool {
+    let s = rel.to_string_lossy().replace('\\', "/");
+    let lower = s.to_ascii_lowercase();
+    let Some(rest) = s.strip_prefix("mods/") else {
+        return false;
+    };
+    if rest.contains('/') {
+        return false;
+    }
+    let mods_dir = home.join("mods");
+    if lower.ends_with(".dll") {
+        mods_dir.join(format!("{rest}.disabled")).is_file()
+    } else if lower.ends_with(".dll.disabled") {
+        let enabled = &rest[..rest.len() - ".disabled".len()];
+        mods_dir.join(enabled).is_file()
+    } else {
+        false
+    }
+}
+
 /// Copies the mod files of `game_dir` into `home` (see the module docs). Never deletes or changes
 /// anything in `game_dir`; a game folder that is the VIper folder itself is left alone.
 pub fn run(game_dir: &Path, home: &Path) -> Result<Report, String> {
@@ -85,10 +160,15 @@ pub fn run(game_dir: &Path, home: &Path) -> Result<Report, String> {
     if !game_dir.is_dir() || same_dir(game_dir, home) {
         return Ok(r);
     }
+    let migrated_before = already_migrated(home, game_dir);
     let files = files_to_move(game_dir);
     let mut copied = Vec::new();
     for rel in &files {
         let (src, dst) = (game_dir.join(rel), home.join(rel));
+        if (migrated_before && is_once_only_mod_file(rel)) || has_toggled_sibling(home, rel) {
+            r.kept += 1;
+            continue;
+        }
         if dst.is_file() {
             let newer_here = modified(&dst) >= modified(&src);
             if newer_here || sha(&dst) == sha(&src) {
@@ -271,6 +351,39 @@ mod tests {
         assert_eq!(run(&d, &d).unwrap(), Report::default());
         assert_eq!(run(&d.join("nope"), &d.join("h")).unwrap(), Report::default());
         assert!(!d.join("h").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn migrated_game_dir_never_resurrects_deleted_disabled_or_updated_mods() {
+        let d = tmp("no-resurrect");
+        let (g, h) = (d.join("game"), d.join("VIper"));
+        write(&g, "mods/viper_dive_and_shoot.dll", b"MZ old 0.1.11");
+        write(&g, "mods/.viper-marketplace.json", b"{\"installed\":{}}");
+        write(&g, "mods/viper-dive-and-shoot/settings.toml", b"power = 1\n");
+
+        // First migration copies everything.
+        assert_eq!(run(&g, &h).unwrap().copied, 3);
+        assert_eq!(std::fs::read(h.join("mods/viper_dive_and_shoot.dll")).unwrap(), b"MZ old 0.1.11");
+
+        // Player removes the mod in 0.3 (e.g. to reinstall or uninstall): running migrate again must
+        // NOT resurrect the old 0.1.11 DLL from the 0.2 game folder.
+        std::fs::remove_file(h.join("mods/viper_dive_and_shoot.dll")).unwrap();
+        assert_eq!(run(&g, &h).unwrap().copied, 0);
+        assert!(!h.join("mods/viper_dive_and_shoot.dll").exists());
+
+        // Player disables another mod in 0.3: must NOT resurrect an enabled copy beside `.disabled`.
+        write(&g, "mods/viper_extra.dll", b"MZ old extra");
+        write(&h, "mods/viper_extra.dll.disabled", b"MZ disabled extra");
+        assert_eq!(run(&g, &h).unwrap().copied, 0);
+        assert!(!h.join("mods/viper_extra.dll").exists());
+
+        // Newer pre-0.3 mod settings still sync cleanly.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&g, "mods/viper-dive-and-shoot/settings.toml", b"power = 2\n");
+        assert_eq!(run(&g, &h).unwrap().copied, 1);
+        assert_eq!(std::fs::read(h.join("mods/viper-dive-and-shoot/settings.toml")).unwrap(), b"power = 2\n");
+
         std::fs::remove_dir_all(&d).unwrap();
     }
 

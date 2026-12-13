@@ -65,18 +65,19 @@ fn get_checked_mirrored(url: &str, version: &str, size: u64, sha256: &str) -> Re
     crate::mirror::first_of(url, &mirrors, |_| true, |u| fetch::get_checked(u, size, sha256))
 }
 
-/// The addresses of the signed store index: [`source`] first, and when that is the default
-/// (GitLab), the copies on viper-mods.com, GitHub and Codeberg (see
-/// `scripts/publish-store-index.sh`).
+/// The addresses of the signed store index: when using the default source, tries
+/// `viper-mods.com` first (updated immediately on every mod publish), then GitLab, GitHub, and
+/// Codeberg mirrors (see `scripts/publish-store-index.sh`).
 pub fn store_index_urls() -> Vec<String> {
     let src = source();
-    let mut urls = vec![format!("{src}/{}", store::INDEX_FILE)];
     if src == RELEASES_URL {
-        for base in [SITE_RELEASES_URL, GITHUB_RELEASES_URL, CODEBERG_RELEASES_URL] {
-            urls.push(format!("{base}/{}", store::INDEX_FILE));
-        }
+        [SITE_RELEASES_URL, RELEASES_URL, GITHUB_RELEASES_URL, CODEBERG_RELEASES_URL]
+            .into_iter()
+            .map(|base| format!("{base}/{}", store::INDEX_FILE))
+            .collect()
+    } else {
+        vec![format!("{src}/{}", store::INDEX_FILE)]
     }
-    urls
 }
 /// The newest release's manifest.
 pub const MANIFEST_FILE: &str = "update-v1.toml";
@@ -1768,9 +1769,9 @@ mod tests {
             return;
         }
         let urls = store_index_urls();
-        assert_eq!(urls[0], format!("{RELEASES_URL}/store-v1.toml"));
+        assert_eq!(urls[0], format!("{SITE_RELEASES_URL}/store-v1.toml"));
+        assert_eq!(urls[1], format!("{RELEASES_URL}/store-v1.toml"));
         assert_eq!(urls.len(), 4);
-        assert!(urls[1].starts_with("https://viper-mods.com/"));
         assert!(urls.iter().all(|u| u.ends_with("/store-v1.toml")));
     }
 

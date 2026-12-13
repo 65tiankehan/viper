@@ -1308,11 +1308,12 @@ fn installed_version_label(game_dir: &Path, file: &str) -> String {
         return String::new();
     };
     let mods_dir = viper_patch::mods::dir(game_dir);
-    MarketplaceState::load(&mods_dir)
-        .installed
+    let mp = MarketplaceState::load(&mods_dir);
+    // Exact SHA-256 matches (marketplace or signed store) always win over hashless legacy records,
+    // so an old empty-hash record in `.viper-marketplace.json` can never shadow a newer install.
+    mp.installed
         .values()
-        // A record without a hash (older launchers wrote none) still names its file's version.
-        .find(|r| r.file.eq_ignore_ascii_case(file) && (r.sha256.eq_ignore_ascii_case(&sha) || r.sha256.is_empty()))
+        .find(|r| r.file.eq_ignore_ascii_case(file) && r.sha256.eq_ignore_ascii_case(&sha))
         .map(|r| r.version.clone())
         .or_else(|| {
             viper_patch::store::State::load(game_dir).ok().and_then(|st| {
@@ -1323,7 +1324,63 @@ fn installed_version_label(game_dir: &Path, file: &str) -> String {
             })
         })
         .or_else(|| viper_patch::mods::built_in_version(game_dir, file))
+        .or_else(|| {
+            mp.installed
+                .values()
+                .find(|r| r.file.eq_ignore_ascii_case(file) && r.sha256.is_empty())
+                .map(|r| r.version.clone())
+        })
         .unwrap_or_default()
+}
+
+/// Keeps `mods/.viper-marketplace.json` in sync after a signed-store install or upgrade, so stale
+/// version/hash entries from earlier installs never keep showing an old version or "Update" badge.
+fn sync_marketplace_from_store(game_dir: &Path, id: &str, name_hint: Option<&str>) {
+    let Ok(st) = viper_patch::store::State::load(game_dir) else {
+        return;
+    };
+    let Some(inst) = st.installed.get(id) else {
+        return;
+    };
+    let mods_dir = viper_patch::mods::dir(game_dir);
+    let mut mp = MarketplaceState::load(&mods_dir);
+    let prev = mp.installed.get(id).cloned();
+    if let Some(ref p) = prev {
+        remove_renamed_mod_file(&mods_dir, &p.file, &inst.file);
+    }
+    let name = name_hint
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| prev.as_ref().map(|p| p.name.clone()).filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| default_display_name(mod_stem(&inst.file)));
+    let assets = prev.map(|p| p.assets).unwrap_or_default();
+    mp.installed.insert(
+        id.to_string(),
+        MarketplaceRecord {
+            file: inst.file.clone(),
+            name,
+            version: inst.version.clone(),
+            sha256: inst.sha256.clone(),
+            assets,
+        },
+    );
+    mp.save(&mods_dir);
+}
+
+/// Cleans `mods/.viper-marketplace.json`, `.ui.html`, and assets after `store::remove` removes a mod.
+fn forget_marketplace_record(game_dir: &Path, id: &str, file_hint: Option<&str>) {
+    let mods_dir = viper_patch::mods::dir(game_dir);
+    let mut mp = MarketplaceState::load(&mods_dir);
+    let removed_rec = mp.installed.remove(id);
+    if let Some(ref rec) = removed_rec {
+        remove_mod_assets(&mods_dir, &rec.assets);
+        let _ = std::fs::remove_file(mods_dir.join(format!("{}.ui.html", mod_stem(&rec.file))));
+    }
+    if let Some(file) = file_hint.filter(|f| is_safe_mod_file(f)) {
+        let _ = std::fs::remove_file(mods_dir.join(format!("{}.ui.html", mod_stem(file))));
+        mp.installed.retain(|_, r| !r.file.eq_ignore_ascii_case(file));
+    }
+    mp.save(&mods_dir);
 }
 
 /// Rolls DLL `file` back to its kept build `sha256` (`viper_patch::rollback::restore`: checked
@@ -1528,6 +1585,7 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
         let custom_ui_html = std::fs::read_to_string(mods_dir.join(format!("{stem}.ui.html")))
             .or_else(|_| std::fs::read_to_string(mods_dir.join(&stem).join("ui.html")))
             .ok();
+        let current_sha = file_sha256_hex(&path);
         let mp_match = mp_state
             .installed
             .iter()
@@ -1557,10 +1615,18 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             .or_else(|| custom_ui_html.as_deref().and_then(extract_html_title))
             .unwrap_or_else(|| default_display_name(&stem));
         let latest_version = catalog_match.map(|m| m.version.clone());
+        let mp_hash_ver = mp_match
+            .filter(|(_, r)| current_sha.as_deref().is_some_and(|h| !r.sha256.is_empty() && r.sha256.eq_ignore_ascii_case(h)))
+            .map(|(_, r)| r.version.clone());
+        let store_hash_ver = store_match
+            .filter(|(_, i)| current_sha.as_deref().is_some_and(|h| !i.sha256.is_empty() && i.sha256.eq_ignore_ascii_case(h)))
+            .map(|(_, i)| i.version.clone());
         let installed_version = catalog_match
             .and_then(|m| m.installed.clone())
-            .or_else(|| mp_match.map(|(_, r)| r.version.clone()))
+            .or(mp_hash_ver)
+            .or(store_hash_ver)
             .or_else(|| store_match.map(|(_, i)| i.version.clone()))
+            .or_else(|| mp_match.map(|(_, r)| r.version.clone()))
             .or_else(|| builtin_kbm.then(|| viper_patch::mods::built_in_version(game_dir, &dll_name)).flatten());
         let replaced_by = catalog_match.and_then(|c| catalog_successor(store_mods, c)).map(|n| UiReplacement {
             id: n.id.clone(),
@@ -1576,7 +1642,6 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
                     _ => false,
                 });
         let latest_version = replaced_by.as_ref().map(|r| r.version.clone()).or(latest_version);
-        let current_sha = file_sha256_hex(&path);
         let rollback = kept
             .iter()
             .filter(|b| b.file.eq_ignore_ascii_case(&dll_name))
@@ -1838,18 +1903,27 @@ fn get_store_dll(m: &UiStoreMod, paid: bool) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Fetches the latest catalog entry for `id` (applying the player's beta-channel prefs), falling
+/// back to `cached` only when the network fetch fails.
+fn fresh_catalog_mod(game_dir: &Path, id: &str, cached: Option<UiStoreMod>) -> Result<UiStoreMod, String> {
+    match fetch_cloudflare_catalog() {
+        Ok(mut list) => {
+            apply_channels(&mut list, &viper_patch::rollback::Prefs::load(game_dir));
+            if let Some(m) = list.into_iter().find(|m| m.id == id) {
+                return Ok(m);
+            }
+            cached.ok_or_else(|| tr!("native.store.noSuchMod", id = id))
+        }
+        Err(e) => cached.ok_or(e),
+    }
+}
+
 fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>) -> Result<String, String> {
     let paid = crate::account::is_paid(id);
     // A paid mod has no public URL to download from: its SHA-256 is enough.
     let has_download = |m: &UiStoreMod| !m.sha256.is_empty() && (paid || !m.url.is_empty());
-    let from_cache = cached.as_ref().is_some_and(has_download);
-    let mut m = match cached {
-        Some(m) if has_download(&m) => m,
-        _ => fetch_cloudflare_catalog()?
-            .into_iter()
-            .find(|m| m.id == id)
-            .ok_or_else(|| tr!("native.store.noSuchMod", id = id))?,
-    };
+    // Always fetch the live catalog first so Update/Reinstall never installs a stale cached build.
+    let m = fresh_catalog_mod(game_dir, id, cached)?;
     let validate_mod = |m: &UiStoreMod| -> Result<(), String> {
         if !is_safe_mod_file(&m.file) {
             return Err(tr!("native.mods.invalidFileName", file = m.file));
@@ -1870,29 +1944,7 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
         Ok(())
     };
     validate_mod(&m)?;
-    let data = match get_store_dll(&m, paid) {
-        Ok(d) => d,
-        Err(first_err) if from_cache => {
-            // The mod may have been updated in-place on the marketplace after the launcher cached
-            // mods.json; refresh the catalog once and retry with the latest hash/URL.
-            if let Ok(fresh) = fetch_cloudflare_catalog().and_then(|list| {
-                list.into_iter()
-                    .find(|x| x.id == id)
-                    .ok_or_else(|| tr!("native.store.noSuchMod", id = id))
-            }) {
-                if fresh.url != m.url || fresh.size != m.size || !fresh.sha256.eq_ignore_ascii_case(&m.sha256) {
-                    validate_mod(&fresh)?;
-                    m = fresh;
-                    get_store_dll(&m, paid)?
-                } else {
-                    return Err(first_err);
-                }
-            } else {
-                return Err(first_err);
-            }
-        }
-        Err(e) => return Err(e),
-    };
+    let data = get_store_dll(&m, paid)?;
     let mods_dir = viper_patch::mods::dir(game_dir);
     // Assets first: the DLL only goes in once everything it needs is there.
     let assets = install_mod_assets(&mods_dir, &m)?;
@@ -1923,6 +1975,7 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
         },
     );
     mp_state.save(&mods_dir);
+    let _ = viper_patch::store::record_installed(game_dir, &m.id, &m.file, &m.version, &m.sha256);
     Ok(tr!("native.store.installed", name = m.name, version = m.version))
 }
 
@@ -1955,6 +2008,7 @@ fn remove_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>)
         remove_mod_assets(&mods_dir, &rec.assets);
     }
     mp_state.save(&mods_dir);
+    let _ = viper_patch::store::forget_installed(game_dir, id, &m.file);
     if !removed {
         return Err(tr!("native.store.notInstalled", id = id));
     }
@@ -2219,6 +2273,7 @@ fn fetch_store_mods(game_dir: Option<&Path>) -> Result<Vec<UiStoreMod>, String> 
 fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
     let mods_dir = viper_patch::mods::dir(game_dir);
     let mp_state = MarketplaceState::load(&mods_dir);
+    let store_state = viper_patch::store::State::load(game_dir).unwrap_or_default();
     for m in mods.iter_mut() {
         m.installed = None;
         if let Some(min_v) = m.min_viper_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -2246,6 +2301,9 @@ fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
                 && !mp_state.installed.get(&m.id).is_some_and(|r| {
                     disk_sha.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&r.sha256))
                 })
+                && !store_state.installed.get(&m.id).is_some_and(|i| {
+                    disk_sha.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&i.sha256))
+                })
                 && viper_patch::mods::built_in_version(game_dir, &m.file).is_some()
             {
                 // The store's `viper_kbm.dll` is a separate fork that shares the file name. VIper's
@@ -2261,11 +2319,25 @@ fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
             }) {
                 // VIper's own copy of a built-in mod (e.g. the trainer bundled with this launcher).
                 m.installed = Some(v);
-            } else if let Some(rec) = mp_state.installed.get(&m.id) {
-                if rec.version != m.version {
-                    m.installed = Some(rec.version.clone());
+            } else if let Some(ver) = mp_state
+                .installed
+                .get(&m.id)
+                .filter(|r| disk_sha.as_deref().is_some_and(|h| !r.sha256.is_empty() && h.eq_ignore_ascii_case(&r.sha256)))
+                .map(|r| &r.version)
+                .or_else(|| {
+                    store_state
+                        .installed
+                        .get(&m.id)
+                        .filter(|i| disk_sha.as_deref().is_some_and(|h| !i.sha256.is_empty() && h.eq_ignore_ascii_case(&i.sha256)))
+                        .map(|i| &i.version)
+                })
+                .or_else(|| mp_state.installed.get(&m.id).map(|r| &r.version))
+                .or_else(|| store_state.installed.get(&m.id).map(|i| &i.version))
+            {
+                if ver != &m.version {
+                    m.installed = Some(ver.clone());
                 } else {
-                    m.installed = Some(format!("{}-old", rec.version));
+                    m.installed = Some(format!("{ver}-old"));
                 }
             } else {
                 m.installed = Some("outdated".to_string());
@@ -4370,24 +4442,28 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             if let Some(dir) = game_dir {
                 let hwnd_raw = hwnd as isize;
                 std::thread::spawn(move || {
+                    // Refresh the catalog entry so Update/Install compares against the live version,
+                    // never a stale in-memory cache from when the launcher was opened.
+                    let latest = fresh_catalog_mod(&dir, &id, cached.clone()).ok().or(cached);
                     // Update picked by hand: a rollback's pin is over.
-                    if let Some(m) = cached.as_ref().filter(|m| is_safe_mod_file(&m.file)) {
+                    if let Some(m) = latest.as_ref().filter(|m| is_safe_mod_file(&m.file)) {
                         let _ = viper_patch::rollback::unpin(&dir, &m.file);
                     }
                     // A paid mod only downloads through the account, never the index's public URL.
                     let msg = if crate::account::is_paid(&id) {
-                        install_from_cloudflare(&dir, &id, cached.clone()).unwrap_or_else(|e| tr!("native.account.installFailed", error = e))
+                        install_from_cloudflare(&dir, &id, latest.clone()).unwrap_or_else(|e| tr!("native.account.installFailed", error = e))
                     } else { install_store_mod(
                         &id,
-                        cached.as_ref(),
+                        latest.as_ref(),
                         || {
                             let v = viper_patch::store::install(&dir, &id, |l| println!("{l}"))?;
-                            if let Some(m) = cached.as_ref() {
+                            sync_marketplace_from_store(&dir, &id, latest.as_ref().map(|m| m.name.as_str()));
+                            if let Some(m) = latest.as_ref() {
                                 install_mod_ui(&viper_patch::mods::dir(&dir), &m.file, m.ui_url.as_deref());
                             }
                             Ok(v)
                         },
-                        || install_from_cloudflare(&dir, &id, cached.clone()),
+                        || install_from_cloudflare(&dir, &id, latest.clone()),
                     ) };
                     post_msg(hwnd_raw as HWND, Msg::StoreActionDone(Some(msg)));
                 });
@@ -4405,7 +4481,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 let hwnd_raw = hwnd as isize;
                 std::thread::spawn(move || {
                     let msg = match viper_patch::store::remove(&dir, &id) {
-                        Ok(_) => Some(tr!("native.store.removedId", id = id)),
+                        Ok(_) => {
+                            forget_marketplace_record(&dir, &id, cached.as_ref().map(|m| m.file.as_str()));
+                            Some(tr!("native.store.removedId", id = id))
+                        }
                         Err(store_err) => match remove_from_cloudflare(&dir, &id, cached) {
                             Ok(ok_msg) => Some(ok_msg),
                             Err(cf_err) => Some(tr!("native.store.removeFailed", error = cf_err, storeError = store_err)),
@@ -4454,13 +4533,13 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 std::thread::spawn(move || {
                     let mut updated = 0usize;
                     if let Ok(n) = viper_patch::store::upgrade_all(&dir, |l| println!("{l}")) {
+                        for id in &n {
+                            let name_hint = cached_mods.iter().find(|m| m.id == *id).map(|m| m.name.as_str());
+                            sync_marketplace_from_store(&dir, id, name_hint);
+                        }
                         updated += n.len();
                     }
-                    let mods = if cached_mods.is_empty() {
-                        fetch_store_mods(Some(&dir)).unwrap_or_default()
-                    } else {
-                        cached_mods
-                    };
+                    let mods = fetch_store_mods(Some(&dir)).unwrap_or(cached_mods);
                     let mut last_err = None;
                     let prefs = viper_patch::rollback::Prefs::load(&dir);
                     for m in &mods {
@@ -5298,6 +5377,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.store_loading = false;
                     s.toast = toast;
                     if let Some(dir) = Some(mods_base()) {
+                        let mut catalog = std::mem::take(&mut s.store_mods);
+                        mark_installed(&dir, &mut catalog);
+                        s.store_mods = catalog;
                         s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
                         s.store_loading = true;
                         spawn_store_refresh(hwnd, Some(dir));
@@ -6587,6 +6669,49 @@ mod supersede_tests {
         for rel in &placed {
             assert!(!mods.join(rel).exists(), "{rel} should be removed");
         }
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn installed_version_label_prefers_verified_store_hash_over_legacy_empty_hash_record() {
+        let game = tmp_game("version-label-sync");
+        let mods = viper_patch::mods::dir(&game);
+        let dll = "viper_dive_and_shoot.dll";
+        let bytes = b"MZ dive 0.1.12 build";
+        let sha = viper_patch::signed::sha256_hex(bytes);
+        std::fs::write(mods.join(dll), bytes).unwrap();
+
+        // Simulate an older launcher having written a hashless `0.1.11` record in `.viper-marketplace.json`.
+        let mut mp = MarketplaceState::default();
+        mp.installed.insert(
+            "dive-and-shoot".into(),
+            MarketplaceRecord {
+                file: dll.into(),
+                name: "Dive & Shoot".into(),
+                version: "0.1.11".into(),
+                sha256: String::new(),
+                assets: Vec::new(),
+            },
+        );
+        mp.save(&mods);
+
+        // Signed store updates the mod to `0.1.12` with exact SHA-256.
+        viper_patch::store::record_installed(&game, "dive-and-shoot", dll, "0.1.12", &sha).unwrap();
+        assert_eq!(installed_version_label(&game, dll), "0.1.12");
+
+        // Syncing marketplace record from store updates `.viper-marketplace.json` too.
+        sync_marketplace_from_store(&game, "dive-and-shoot", Some("Dive & Shoot"));
+        let synced = MarketplaceState::load(&mods);
+        let rec = synced.installed.get("dive-and-shoot").unwrap();
+        assert_eq!(rec.version, "0.1.12");
+        assert_eq!(rec.sha256, sha);
+
+        // Forgetting removes both records cleanly.
+        forget_marketplace_record(&game, "dive-and-shoot", Some(dll));
+        viper_patch::store::forget_installed(&game, "dive-and-shoot", dll).unwrap();
+        assert!(!MarketplaceState::load(&mods).installed.contains_key("dive-and-shoot"));
+        assert!(!viper_patch::store::State::load(&game).unwrap().installed.contains_key("dive-and-shoot"));
+
         let _ = std::fs::remove_dir_all(&game);
     }
 }

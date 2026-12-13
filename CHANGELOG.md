@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.6 - 2026-12-13
+> Fixed mod updates and reinstalls getting stuck on an older version or resurrecting old 0.2 mods from the game folder. Updating, reinstalling, or removing a mod in the Marketplace now always fetches the newest live release and keeps your installed version badges and files completely in sync.
+
+- **Prevent 0.2 migration from resurrecting deleted/disabled/updated mods**: once a game folder has been migrated into `%LOCALAPPDATA%\VIper` (`migrated.toml`), subsequent starts only sync newer pre-0.3 mod settings/logs and never re-copy old `.dll`, `.dll.disabled`, `.ui.html`, `.store.toml`, or `.viper-marketplace.json` files back from the game folder.
+- **Keep `.store.toml` and `.viper-marketplace.json` in sync**: installing, updating, upgrading all, or removing a mod now updates both state files together, and version detection always prefers verified on-disk SHA-256 matches over legacy hashless records.
+- **Always fetch fresh store index & catalog**: `store_index_urls` now checks `viper-mods.com` first (with GitLab/GitHub/Codeberg mirrors as fallback), and clicking **Install**, **Update**, **Reinstall**, or **Update All** fetches the live catalog before installing and immediately recalculates installed versions on completion.
+
 ## v0.3.5 - 2026-12-13
 > Private mod drops now support 1-click multi-file companion assets with SHA-256 verification and automatic companion runtime supervision across direct Play, VODKA, and Clancy sessions.
 
