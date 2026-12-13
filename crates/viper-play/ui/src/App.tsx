@@ -266,6 +266,26 @@ function runtimeName(exe: string): string {
 }
 
 
+export interface PlayerDropItem {
+  id: string;
+  modId: string;
+  name: string;
+  description?: string;
+  authorName?: string;
+  prerelease?: boolean;
+  file: string;
+  version: string;
+  size: number;
+  sha256: string;
+  notes?: string;
+  hasUi?: boolean;
+  hasThumbnail?: boolean;
+  thumbnailDataUrl?: string | null;
+  createdAt?: string;
+  expiresAt?: string;
+  downloadedAt?: string | null;
+}
+
 export interface LauncherState {
   version: string;
   steps: StepItem[];
@@ -339,6 +359,9 @@ export interface LauncherState {
   account?: AccountState;
   /** Paid store mods and the ones the account owns. */
   purchases?: PurchasesState;
+  /** Targeted test/hotfix mod builds sent specifically to this player's account. */
+  playerDrops?: PlayerDropItem[];
+  playerDropBusyId?: string | null;
   toast: string | null;
 }
 
@@ -3302,6 +3325,59 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="content">
+        {(state.playerDrops?.length ?? 0) > 0 && (
+          <section className="player-drops-banner" aria-label="Private builds sent to you">
+            <div className="player-drops-head">
+              <strong>
+                Private build{state.playerDrops!.length > 1 ? "s" : ""} sent to you
+                {state.account?.username ? ` (@${state.account.username})` : ""}
+              </strong>
+              <span>Session-locked to your account. Previous version is automatically backed up for 1-click rollback in Installed Mods.</span>
+            </div>
+            <div className="player-drops-list">
+              {state.playerDrops!.map((d) => {
+                const busy = state.playerDropBusyId === d.id;
+                const installedMatch = state.installedMods.find(
+                  (im) =>
+                    (im.storeId === d.modId || im.file.toLowerCase() === d.file.toLowerCase()) &&
+                    im.storeVersion === d.version,
+                );
+                return (
+                  <div key={d.id} className="player-drop-row">
+                    <div className="player-drop-info">
+                      <div className="player-drop-title">
+                        <span>{d.name || d.modId}</span>
+                        <span className="player-drop-badge">v{d.version}</span>
+                        {d.prerelease && <span className="player-drop-prerelease-pill">Private Pre-Release</span>}
+                        {installedMatch && <span className="player-drop-installed">Installed ✓</span>}
+                      </div>
+                      {d.description && <div className="player-drop-notes">{d.description}</div>}
+                      {d.notes && <div className="player-drop-notes">{d.notes}</div>}
+                    </div>
+                    <div className="player-drop-actions">
+                      <button
+                        type="button"
+                        className="btn-primary btn-sm"
+                        disabled={busy || Boolean(state.playerDropBusyId)}
+                        onClick={() => send({ type: "install_player_drop", id: d.id })}
+                      >
+                        {busy ? "Installing…" : installedMatch ? "Reinstall" : d.prerelease ? "Install Pre-Release" : "Install Test Build"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        disabled={busy || Boolean(state.playerDropBusyId)}
+                        onClick={() => send({ type: "dismiss_player_drop", id: d.id })}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
         {runtimeModalOpen && (
           <div className="modal-backdrop" onClick={() => setRuntimeModalOpen(false)}>
             <div className="runtime-modal" onClick={(e) => e.stopPropagation()}>
@@ -4541,6 +4617,77 @@ export default function App() {
                 <p className="status-primary">{t("app.marketplace.loadError")}</p>
                 <p className="status-secondary">{state.storeError}</p>
               </div>
+            )}
+
+            {(state.playerDrops?.filter((d) => d.prerelease).length ?? 0) > 0 && (
+              <section className="private-prereleases-section" aria-label="Private Pre-Release Access">
+                <div className="private-prereleases-head">
+                  <h3>
+                    Private Pre-Release Access
+                    <span className="player-drop-prerelease-pill">Invite Only</span>
+                  </h3>
+                  <span>
+                    Visible only to allowlisted testers
+                    {state.account?.username ? ` (@${state.account.username})` : ""} — not listed in the public marketplace.
+                  </span>
+                </div>
+                <div className="mod-grid">
+                  {state.playerDrops!
+                    .filter((d) => d.prerelease)
+                    .map((d) => {
+                      const busy = state.playerDropBusyId === d.id;
+                      const installedMatch = state.installedMods.find(
+                        (im) =>
+                          (im.storeId === d.modId || im.file.toLowerCase() === d.file.toLowerCase()) &&
+                          im.storeVersion === d.version,
+                      );
+                      return (
+                        <article key={d.id} className="mod-poster-card private-prerelease-card">
+                          <div className="mod-poster-media">
+                            {d.thumbnailDataUrl ? (
+                              <img src={d.thumbnailDataUrl} alt={d.name || d.modId} loading="lazy" />
+                            ) : (
+                              <div className="mod-thumb-fallback">
+                                <span className="mod-thumb-monogram">{modMonogram(d.name || d.modId)}</span>
+                                <span className="mod-thumb-label">{d.modId}</span>
+                              </div>
+                            )}
+                            <div className="private-prerelease-chip-slot">
+                              <span className="player-drop-prerelease-pill">Private Pre-Release</span>
+                            </div>
+                            <div className="mod-poster-scrim" />
+                          </div>
+                          <div className="mod-poster-footer">
+                            <div className="mod-poster-title-wrap">
+                              <h3>{d.name || d.modId}</h3>
+                              <div className="mod-poster-author-row">
+                                <span className="mod-poster-author">
+                                  by {d.authorName || "VIper"} · v{d.version}
+                                </span>
+                                {installedMatch && <span className="player-drop-installed">Installed ✓</span>}
+                              </div>
+                              {(d.description || d.notes) && (
+                                <p className="player-drop-notes" style={{ margin: "4px 0 0" }}>
+                                  {d.description || d.notes}
+                                </p>
+                              )}
+                            </div>
+                            <div className="player-drop-actions" style={{ marginTop: 8 }}>
+                              <button
+                                type="button"
+                                className="btn-primary btn-sm"
+                                disabled={busy || Boolean(state.playerDropBusyId)}
+                                onClick={() => send({ type: "install_player_drop", id: d.id })}
+                              >
+                                {busy ? "Installing…" : installedMatch ? "Reinstall" : "Install Pre-Release"}
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                </div>
+              </section>
             )}
 
             {state.storeLoading && state.storeMods.length === 0 ? (

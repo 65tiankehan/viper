@@ -344,6 +344,8 @@ enum Msg {
     AccountSignedIn(Result<(crate::account::Account, String), String>),
     /// The account, the paid mods and the ones it owns, read again (`account_sync`).
     AccountSynced(AccountSync),
+    /// A targeted player drop install or dismiss finished.
+    PlayerDropDone(Result<String, String>),
     /// My Mods: an edit / withdraw finished (toast); the account is reloaded after.
     DevActionDone(Result<String, String>),
     /// Background update check after toggling "Become Beta Tester" finished.
@@ -756,6 +758,9 @@ struct UiState<'a> {
     account: UiAccount<'a>,
     /// Paid store mods and the ones the account owns.
     purchases: UiPurchases<'a>,
+    /// Targeted private builds / unlisted pre-releases assigned to this signed-in account.
+    player_drops: &'a [crate::account::PlayerDrop],
+    player_drop_busy_id: Option<&'a str>,
     toast: Option<&'a str>,
     /// Why the last path the player gave has no game exe (shown under the path field).
     game_find_error: Option<&'a str>,
@@ -788,6 +793,7 @@ struct AccountSync {
     catalog: Result<Vec<crate::account::PaidMod>, String>,
     me: Option<Result<Option<crate::account::Account>, String>>,
     owned: Option<Result<Option<Vec<String>>, String>>,
+    drops: Option<Result<Option<Vec<crate::account::PlayerDrop>>, String>>,
 }
 
 #[derive(Deserialize)]
@@ -799,6 +805,8 @@ enum IpcAction {
     AccountSignOut,
     PurchasesRefresh,
     BuyMod { id: String },
+    InstallPlayerDrop { id: String },
+    DismissPlayerDrop { id: String },
     Ready,
     Play,
     QuickPlay,
@@ -1010,6 +1018,8 @@ struct Shared {
     owned_mods: Vec<String>,
     purchases_loading: bool,
     purchases_error: Option<String>,
+    player_drops: Vec<crate::account::PlayerDrop>,
+    player_drop_busy_id: Option<String>,
     toast: Option<String>,
     game_find_error: Option<String>,
     game_finding: bool,
@@ -1098,6 +1108,8 @@ impl Shared {
             owned_mods: Vec::new(),
             purchases_loading: false,
             purchases_error: None,
+            player_drops: Vec::new(),
+            player_drop_busy_id: None,
             toast: None,
             game_find_error: None,
             game_finding: false,
@@ -1154,6 +1166,7 @@ impl Shared {
         self.account = old.account;
         self.paid_mods = old.paid_mods;
         self.owned_mods = old.owned_mods;
+        self.player_drops = old.player_drops;
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
         if let Some(dir) = Some(mods_base()) {
             mark_installed(&dir, &mut self.store_mods);
@@ -2992,6 +3005,8 @@ fn build_ui_script(s: &Shared) -> Option<String> {
             loading: s.purchases_loading,
             error: s.purchases_error.as_deref(),
         },
+        player_drops: &s.player_drops,
+        player_drop_busy_id: s.player_drop_busy_id.as_deref(),
         toast: s.toast.as_deref(),
         game_find_error: s.game_find_error.as_deref(),
         game_finding: s.game_finding,
@@ -3428,7 +3443,11 @@ fn spawn_account_sync(hwnd: HWND) {
             (Some(Ok(Some(_))), Some(t)) => Some(crate::account::fetch_owned(t)),
             _ => None,
         };
-        post_msg(hwnd_raw as HWND, Msg::AccountSynced(AccountSync { catalog, me, owned }));
+        let drops = match (&me, token.as_deref()) {
+            (Some(Ok(Some(_))), Some(t)) => Some(crate::account::fetch_player_drops(t)),
+            _ => None,
+        };
+        post_msg(hwnd_raw as HWND, Msg::AccountSynced(AccountSync { catalog, me, owned, drops }));
     });
 }
 
@@ -3460,7 +3479,59 @@ fn drop_account_session(s: &mut Shared) -> Option<String> {
     crate::account::clear_token();
     s.account = None;
     s.owned_mods.clear();
+    s.player_drops.clear();
+    s.player_drop_busy_id = None;
     s.account_token.take()
+}
+
+/// Downloads and installs a targeted player drop / private pre-release with SHA-256 verification
+/// and automatic backup of any existing DLL for 1-click rollback.
+fn install_player_drop(game_dir: &Path, drop: &crate::account::PlayerDrop) -> Result<String, String> {
+    if !is_safe_mod_file(&drop.file) {
+        return Err(format!("Refusing unsafe mod filename: {}", drop.file));
+    }
+    let mods_dir = viper_patch::mods::dir(game_dir);
+    std::fs::create_dir_all(&mods_dir)
+        .map_err(|e| io_failed(tr!("native.io.cannotCreate", path = mods_dir.display(), error = e), &e))?;
+    let data = crate::account::download_player_drop(&drop.id, drop.size, &drop.sha256)?;
+    let prev = installed_version_label(game_dir, &drop.file);
+    viper_patch::rollback::keep_before_replace(
+        game_dir,
+        &drop.file,
+        &drop.sha256,
+        viper_patch::rollback::Label {
+            version: &prev,
+            id: &drop.mod_id,
+            replaced_by: "",
+        },
+        |_| {},
+    );
+    place_mod_file(&mods_dir, &drop.file, &data)?;
+    if drop.has_ui {
+        if let Ok(ui_bytes) = crate::account::download_player_drop_ui(&drop.id) {
+            let ui_path = mods_dir.join(format!("{}.ui.html", mod_stem(&drop.file)));
+            let _ = viper_patch::fetch::write_atomic(&ui_path, &ui_bytes);
+        }
+    }
+    let mut st = MarketplaceState::load(&mods_dir);
+    let prev_assets = st
+        .installed
+        .get(&drop.mod_id)
+        .map(|r| r.assets.clone())
+        .unwrap_or_default();
+    let label = if drop.name.is_empty() { drop.mod_id.as_str() } else { drop.name.as_str() };
+    st.installed.insert(
+        drop.mod_id.clone(),
+        MarketplaceRecord {
+            file: drop.file.clone(),
+            name: label.to_string(),
+            version: drop.version.clone(),
+            sha256: drop.sha256.clone(),
+            assets: prev_assets,
+        },
+    );
+    st.save(&mods_dir);
+    Ok(format!("Installed {label} v{} (previous version backed up)", drop.version))
 }
 
 /// Starts a My Mods action with the saved token; `f` runs in the background and gives the toast.
@@ -3559,6 +3630,46 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             if let Some(link) = link {
                 let _ = std::process::Command::new("explorer.exe").arg(link).spawn();
             }
+        }
+        IpcAction::InstallPlayerDrop { id } => {
+            let drop_item = {
+                let mut s = state();
+                if s.player_drop_busy_id.is_some() {
+                    return;
+                }
+                let Some(d) = s.player_drops.iter().find(|d| d.id == id).cloned() else {
+                    return;
+                };
+                s.player_drop_busy_id = Some(id);
+                d
+            };
+            redraw_state();
+            let base = mods_base();
+            let hwnd_raw = hwnd as isize;
+            std::thread::spawn(move || {
+                let res = install_player_drop(&base, &drop_item);
+                post_msg(hwnd_raw as HWND, Msg::PlayerDropDone(res));
+            });
+        }
+        IpcAction::DismissPlayerDrop { id } => {
+            let token = {
+                let mut s = state();
+                if s.player_drop_busy_id.is_some() {
+                    return;
+                }
+                let Some(t) = s.account_token.clone() else {
+                    return;
+                };
+                s.player_drop_busy_id = Some(id.clone());
+                t
+            };
+            redraw_state();
+            let hwnd_raw = hwnd as isize;
+            std::thread::spawn(move || {
+                let res = crate::account::dismiss_player_drop(&token, &id)
+                    .map(|()| "Dismissed private build.".to_string());
+                post_msg(hwnd_raw as HWND, Msg::PlayerDropDone(res));
+            });
         }
         IpcAction::Play
         | IpcAction::QuickPlay
@@ -5118,7 +5229,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         Err(e) => s.account_error = Some(e),
                     }
                 }
-                Msg::AccountSynced(AccountSync { catalog, me, owned }) => {
+                Msg::AccountSynced(AccountSync { catalog, me, owned, drops }) => {
                     s.purchases_loading = false;
                     s.account_loading = false;
                     s.purchases_error = None;
@@ -5142,11 +5253,35 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         Some(Err(e)) => s.purchases_error = Some(e),
                         None => {}
                     }
+                    match drops {
+                        Some(Ok(Some(list))) => s.player_drops = list,
+                        Some(Ok(None)) => expired = true,
+                        Some(Err(_)) => {}
+                        None => {
+                            if s.account_token.is_none() {
+                                s.player_drops.clear();
+                            }
+                        }
+                    }
                     // Only a session this sync was about: one signed in meanwhile stays.
                     if expired && s.account_token.is_some() {
                         drop_account_session(&mut s);
                         s.toast = Some(tr!("native.account.sessionExpired"));
                     }
+                }
+                Msg::PlayerDropDone(res) => {
+                    s.player_drop_busy_id = None;
+                    match res {
+                        Ok(msg) => s.toast = Some(msg),
+                        Err(e) => s.toast = Some(e),
+                    }
+                    let dir = mods_base();
+                    mark_installed(&dir, &mut s.store_mods);
+                    s.installed_mods = scan_installed_mods(&dir, &s.store_mods);
+                    drop(s);
+                    spawn_account_sync(hwnd);
+                    redraw_state();
+                    return 0;
                 }
                 Msg::DevLoaded(res) => {
                     s.dev_loading = false;

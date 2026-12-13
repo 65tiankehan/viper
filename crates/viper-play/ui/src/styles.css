@@ -4452,3 +4452,157 @@ button {
   z-index: 2;
   pointer-events: none;
 }
+
+/* Targeted player drops & private pre-release builds */
+.player-drops-banner {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.16), rgba(34, 211, 238, 0.12));
+  border: 1px solid rgba(192, 132, 252, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.player-drops-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.player-drops-head strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f3e8ff;
+}
+
+.player-drops-head span {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.player-drops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-drop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(12, 16, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
+}
+
+.player-drop-info {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.player-drop-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.player-drop-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(192, 132, 252, 0.22);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+}
+
+.player-drop-prerelease-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 62, 138, 0.28), rgba(168, 85, 247, 0.34));
+  color: #fff;
+  border: 1px solid rgba(255, 62, 138, 0.5);
+}
+
+.player-drop-installed {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4ade80;
+}
+
+.player-drop-notes {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.player-drop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.private-prereleases-section {
+  margin-bottom: 20px;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 62, 138, 0.1), rgba(168, 85, 247, 0.12));
+  border: 1px solid rgba(255, 62, 138, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.private-prereleases-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.private-prereleases-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.private-prereleases-head span {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.mod-poster-card.private-prerelease-card {
+  border-color: rgba(255, 62, 138, 0.45);
+  cursor: default;
+}
+
+.private-prerelease-chip-slot {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 2;
+  pointer-events: none;
+}

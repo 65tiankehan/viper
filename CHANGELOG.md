@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.3 - 2026-12-13
+> Developers and maintainers can now deliver private test/hotfix builds and unlisted pre-release mods exclusively to one or multiple signed-in VIper accounts (`@username`). Private builds and DLLs are strictly session-gated server-side with zero public catalog exposure, and install in one click with automatic rollback backup.
+
+- **Targeted player drops & multi-user private pre-releases**: when signed in to your `viper-mods.com` account, private test builds or unlisted pre-release mods assigned to your `@username` appear automatically inside the launcher (top banner + **Private Pre-Release Access** cards in the Marketplace), complete with authenticated thumbnails, SHA-256 verification, 1-click install, and automatic backup of any previous version for instant rollback in **Installed Mods**.
+- **Anti-bypass delivery & admin controls**: private pre-release mods never appear in `mods.json`, `store-v1.toml`, or public routes; DLLs, UIs, and thumbnails require a verified allowlisted session with `Cache-Control: private, no-store` headers and support live adding/removing testers or revoking access immediately.
+
 ## v0.3.2 - 2026-12-13
 > VIper now loads automatically into Clancy (`clancy.exe` / `Clancy Launcher.exe`) via `%LOCALAPPDATA%\clancy\mods`, whether you start the game from Clancy Launcher or through VIper. Picking `Clancy Launcher.exe` now runs `bin\clancy.exe` with Clancy's own environment (including `CLANCY_SDL_PATH`, upscaler folders, and `CLANCY_DATA_DIR`).
 

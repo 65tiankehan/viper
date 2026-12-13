@@ -47,6 +47,43 @@ pub struct PaidMod {
     pub purchase_url: String,
 }
 
+/// A private mod build or unlisted pre-release sent specifically to this signed-in account (`/api/player-drops/mine`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerDrop {
+    pub id: String,
+    pub mod_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub prerelease: bool,
+    pub file: String,
+    pub version: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub has_ui: bool,
+    #[serde(default)]
+    pub has_thumbnail: bool,
+    /// Authenticated thumbnail fetched in Rust and encoded as a `data:` URI (never leaks a public URL).
+    #[serde(default)]
+    pub thumbnail_data_url: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub expires_at: String,
+    #[serde(default)]
+    pub downloaded_at: Option<String>,
+}
+
 /// Whether `t` can be a session token (printable ASCII, no spaces, sane length): anything else
 /// would break the header or the config line it is written into.
 pub fn is_token(t: &str) -> bool {
@@ -380,6 +417,100 @@ pub fn download_error(status: u16, body: &[u8]) -> String {
     }
 }
 
+/// Active targeted mod builds sent to this account; `None` when the session is no longer valid.
+pub fn fetch_player_drops(token: &str) -> Result<Option<Vec<PlayerDrop>>, String> {
+    #[derive(Deserialize)]
+    struct Reply {
+        #[serde(default)]
+        drops: Vec<PlayerDrop>,
+    }
+    let (status, reply) = request("GET", &format!("{SITE}/api/player-drops/mine"), Some(token), None, 4 << 20)?;
+    if status == 401 {
+        return Ok(None);
+    }
+    let v = json_reply(status, &reply)?;
+    let mut r: Reply = serde_json::from_value(v).map_err(|_| tr!("native.account.badReply"))?;
+    for d in &mut r.drops {
+        if d.has_thumbnail {
+            if let Ok(Some(data_url)) = download_player_drop_thumbnail_with(token, &d.id) {
+                d.thumbnail_data_url = Some(data_url);
+            }
+        }
+    }
+    Ok(Some(r.drops))
+}
+
+/// Downloads a private pre-release thumbnail with the authenticated session and encodes it as a data URI.
+fn download_player_drop_thumbnail_with(token: &str, drop_id: &str) -> Result<Option<String>, String> {
+    let url = format!("{SITE}/api/player-drops/{}/thumbnail", url_component(drop_id));
+    let (status, body) = request("GET", &url, Some(token), None, 2 << 20)?;
+    if status != 200 || body.is_empty() {
+        return Ok(None);
+    }
+    let mime = if body.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if body.starts_with(&[0xff, 0xd8, 0xff]) {
+        "image/jpeg"
+    } else if body.len() >= 12 && &body[..4] == b"RIFF" && &body[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(format!("data:{mime};base64,{}", encode_base64(&body))))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+/// Downloads a targeted player drop DLL with the saved session and checks exact size + SHA-256.
+pub fn download_player_drop(drop_id: &str, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
+    let token = load_token().ok_or_else(|| tr!("native.account.signInRequired"))?;
+    if size == 0 || size > MAX_MOD || sha256.is_empty() {
+        return Err(tr!("native.store.missingDownload", id = drop_id));
+    }
+    let url = format!("{SITE}/api/player-drops/{}/file", url_component(drop_id));
+    let (status, body) = request("GET", &url, Some(&token), None, size)?;
+    if status != 200 {
+        return Err(download_error(status, &body));
+    }
+    if body.len() as u64 != size || !viper_patch::signed::sha256_hex(&body).eq_ignore_ascii_case(sha256) {
+        return Err(tr!("native.account.fileMismatch", id = drop_id));
+    }
+    Ok(body)
+}
+
+/// Downloads an optional custom `.ui.html` attached to a targeted player drop.
+pub fn download_player_drop_ui(drop_id: &str) -> Result<Vec<u8>, String> {
+    let token = load_token().ok_or_else(|| tr!("native.account.signInRequired"))?;
+    let url = format!("{SITE}/api/player-drops/{}/ui", url_component(drop_id));
+    let (status, body) = request("GET", &url, Some(&token), None, 4 << 20)?;
+    if status != 200 {
+        return Err(download_error(status, &body));
+    }
+    Ok(body)
+}
+
+/// Dismisses a targeted player drop from the player's launcher banner.
+pub fn dismiss_player_drop(token: &str, drop_id: &str) -> Result<(), String> {
+    let url = format!("{SITE}/api/player-drops/{}/dismiss", url_component(drop_id));
+    let (status, reply) = request("POST", &url, Some(token), None, 1 << 16)?;
+    let _ = json_reply(status, &reply)?;
+    Ok(())
+}
+
 /// Downloads paid mod `id` at `version` with the saved session, and checks it is `size` bytes with
 /// SHA-256 `sha256` (as the store catalog says). Never from a mirror.
 pub fn download_mod(id: &str, version: &str, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
@@ -455,6 +586,23 @@ mod tests {
         assert_eq!((a.username.as_str(), t.as_str()), ("ann", "tok_0123456789"));
         assert!(session(serde_json::json!({"ok": true})).is_err());
         assert_eq!(json_reply(409, br#"{"error":"taken","message":"That username is taken."}"#), Err("That username is taken.".into()));
+    }
+
+    #[test]
+    fn player_drop_parse() {
+        let d: PlayerDrop = serde_json::from_str(
+            r#"{"id":"pd_abc12345","modId":"secret-mod","name":"Secret Pre-Release","description":"Early build","authorName":"VIper","prerelease":true,"file":"viper_secret_mod.dll","version":"0.1.0-pre.1","size":1024,"sha256":"deadbeef","notes":"Test fix","hasUi":true,"hasThumbnail":true,"createdAt":"2026-12-13T17:00:00Z","expiresAt":"2026-12-20T17:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(d.mod_id, "secret-mod");
+        assert_eq!(d.version, "0.1.0-pre.1");
+        assert!(d.prerelease);
+        assert!(d.has_ui);
+        assert!(d.has_thumbnail);
+        assert_eq!(d.description, "Early build");
+        assert_eq!(encode_base64(b"hello"), "aGVsbG8=");
+        assert_eq!(encode_base64(b"hi"), "aGk=");
+        assert_eq!(encode_base64(b"a"), "YQ==");
     }
 
     #[test]
