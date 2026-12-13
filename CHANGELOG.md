@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.5 - 2026-12-13
+> Private mod drops now support 1-click multi-file companion assets with SHA-256 verification and automatic companion runtime supervision across direct Play, VODKA, and Clancy sessions.
+
+- **1-click companion assets on private Player Drops**: targeted private builds and pre-releases can now bundle companion files (e.g. `multiplayer/mp-link.exe`, `multiplayer/mp-server.exe`, `mp-ui/...`), validated for strict relative paths, SHA-256 verified, and atomically installed into `%LOCALAPPDATA%\VIper\mods` in a single click alongside automatic rollback backup and clean stale-asset removal.
+- **Automatic companion runtime wiring & supervision**: automatically sets `MP_UI_EXE` when companion `mp-ui/mp-ui.exe` is installed under the VIper mods folder (unless overridden or present in the game folder) and supervises a companion `mp-link` forwarder (with UDP `127.0.0.1:7790` occupancy check) across direct Play, `--attach`, and open-GUI live VODKA/Clancy sessions.
+
 ## v0.3.4 - 2026-12-13
 > Mods with interactive 3D in-hand web phone UIs (like Crime Syndicate v0.5.0) now work out of the box across every runtime. VIper automatically downloads the Chromium phone surface host once on first use and manages its lifecycle cleanly alongside your game.
 
