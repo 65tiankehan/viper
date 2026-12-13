@@ -153,7 +153,7 @@ class Texts {
  */
 class RowView {
 	public static inline var W = 792.0;
-	public static inline var H = 44.0;
+	public static inline var H = 45.0;
 	/** Where the label sits, and where it sits on the highlighted row (it slides there). */
 	static inline var LABEL_X = 32.0;
 	static inline var LABEL_HI_X = 42.0;
@@ -178,8 +178,8 @@ class RowView {
 		var f = new Shape();
 		front.addChild(f);
 		fg = f.graphics;
-		label = Texts.make(front, false, 27, Draw.TEXT, TextFormatAlign.LEFT);
-		detail = Texts.make(front, false, 23, Draw.VIOLET, TextFormatAlign.RIGHT);
+		label = Texts.make(front, false, 30, Draw.TEXT, TextFormatAlign.LEFT);
+		detail = Texts.make(front, false, 26, Draw.VIOLET, TextFormatAlign.RIGHT);
 		dot = new Shape();
 		front.addChild(dot);
 	}
@@ -200,7 +200,7 @@ class RowView {
 		plain();
 		var kind = f[0];
 		var x = label.x;
-		Texts.put(label, x, 5, W - 300, f.length > 1 ? f[1] : "", Draw.TEXT);
+		Texts.put(label, x, 3, W - 300, f.length > 1 ? f[1] : "", Draw.TEXT);
 		label.width = label.textWidth + 8;
 		labelTarget = hi ? LABEL_HI_X : LABEL_X;
 		if (snap) label.x = labelTarget;
@@ -210,7 +210,7 @@ class RowView {
 		if (kind == "s") right = W - 52;
 		if (kind == "0" || kind == "1") toggle(kind == "1");
 		if (kind == "0" || kind == "1") right = W - 80;
-		Texts.put(detail, right - 260, 8, 260, f.length > 2 ? f[2] : "", hi ? 0xEDE6FF : Draw.VIOLET);
+		Texts.put(detail, right - 280, 6, 280, f.length > 2 ? f[2] : "", hi ? 0xEDE6FF : Draw.VIOLET);
 		follow();
 		setVisible(true);
 	}
@@ -221,7 +221,7 @@ class RowView {
 		fg.clear();
 		plain();
 		labelTarget = LABEL_X;
-		Texts.put(label, LABEL_X, 5, W - 64, s, Draw.DIM);
+		Texts.put(label, LABEL_X, 3, W - 64, s, Draw.DIM);
 		detail.visible = false;
 		dot.visible = false;
 		setVisible(true);
@@ -281,7 +281,7 @@ class RowView {
  */
 class Highlight extends Sprite {
 	static inline var W = 792.0;
-	static inline var H = 44.0;
+	static inline var H = 45.0;
 	var pulse:Shape;
 	var target = 0.0;
 	var flash = 0.0;
@@ -338,20 +338,20 @@ class Highlight extends Sprite {
 
 class MenuView extends Sprite {
 	/** Where the menu sits on the 1920x1080 stage, and its size there (1.0 = the design size). */
-	static inline var X = 56.0;
-	static inline var Y = 48.0;
-	public static inline var SCALE = 0.62;
+	static inline var X = 40.0;
+	static inline var Y = 20.0;
+	public static inline var SCALE = 0.93;
 	static inline var MAX_ROWS = 10;
 
 	// The design: banner, then title bar, path line, rows, description and footer.
 	static inline var L = 12.0;
 	static inline var W = 792.0;
 	static inline var TITLE_Y = 263.0;
-	static inline var TITLE_H = 53.0;
-	static inline var PATH_Y = 320.0;
-	static inline var PATH_H = 36.0;
-	static inline var ROWS_Y = 364.0;
-	static inline var ROW_STEP = 51.0;
+	static inline var TITLE_H = 54.0;
+	static inline var PATH_Y = 321.0;
+	static inline var PATH_H = 38.0;
+	static inline var ROWS_Y = 365.0;
+	static inline var ROW_STEP = 50.0;
 
 	var bg:Shape;
 	var title:TextField;
@@ -375,12 +375,12 @@ class MenuView extends Sprite {
 		banner();
 		bg = new Shape();
 		addChild(bg);
-		title = Texts.make(this, true, 33, Draw.TEXT, TextFormatAlign.LEFT);
-		counter = Texts.make(this, false, 28, 0x5AD8F5, TextFormatAlign.RIGHT);
-		path = Texts.make(this, false, 21, Draw.DIM, TextFormatAlign.LEFT);
-		searchLabel = Texts.make(this, false, 21, Draw.CYAN, TextFormatAlign.LEFT);
+		title = Texts.make(this, true, 36, Draw.TEXT, TextFormatAlign.LEFT);
+		counter = Texts.make(this, false, 30, 0x5AD8F5, TextFormatAlign.RIGHT);
+		path = Texts.make(this, false, 24, Draw.DIM, TextFormatAlign.LEFT);
+		searchLabel = Texts.make(this, false, 24, Draw.CYAN, TextFormatAlign.LEFT);
 		makeRows();
-		description = Texts.make(this, false, 23, 0xEEF1F8, TextFormatAlign.LEFT);
+		description = Texts.make(this, false, 26, 0xEEF1F8, TextFormatAlign.LEFT);
 		description.wordWrap = true;
 		description.multiline = true;
 		makeHints();
@@ -437,7 +437,7 @@ class MenuView extends Sprite {
 
 	function makeHints() {
 		for (i in 0...6) {
-			var t = Texts.make(this, false, 21, 0xDFE4EE, TextFormatAlign.CENTER);
+			var t = Texts.make(this, false, 24, 0xDFE4EE, TextFormatAlign.CENTER);
 			hints.push(t);
 		}
 	}
@@ -467,7 +467,7 @@ class MenuView extends Sprite {
 		if (lines.length == 0) rows[0].message(noMatches == null ? "No matches" : noMatches);
 		var shown = lines.length == 0 ? 1 : lines.length;
 		scrollbar(counterText, highlighted, shown);
-		var y = ROWS_Y + shown * ROW_STEP + 8;
+		var y = ROWS_Y + shown * ROW_STEP + 6;
 		y = descriptionBox(y, descriptionText);
 		footer(y, hintsText);
 		visible = true;
@@ -484,8 +484,8 @@ class MenuView extends Sprite {
 		Draw.hgrad(g, L, TITLE_Y, W, TITLE_H, 0x1C3246, 0x3A1E50, 0.88, 0.88);
 		g.drawRect(L, TITLE_Y, W, TITLE_H);
 		g.endFill();
-		Texts.put(title, L + 32, TITLE_Y + 6, W - 220, titleText, Draw.TEXT);
-		Texts.put(counter, L + W - 200, TITLE_Y + 9, 176, counterText, 0x5AD8F5);
+		Texts.put(title, L + 32, TITLE_Y + 4, W - 220, titleText, Draw.TEXT);
+		Texts.put(counter, L + W - 200, TITLE_Y + 8, 176, counterText, 0x5AD8F5);
 	}
 
 	function pathLine(search:String, searchText:String, pathText:String) {
@@ -494,15 +494,15 @@ class MenuView extends Sprite {
 		g.drawRect(L, PATH_Y, W, PATH_H);
 		g.endFill();
 		var label = searchText == null ? "Search:" : searchText;
-		if (search == null) Texts.put(path, L + 32, PATH_Y + 5, W - 64, pathText == null ? "" : pathText, Draw.DIM);
+		if (search == null) Texts.put(path, L + 32, PATH_Y + 3, W - 64, pathText == null ? "" : pathText, Draw.DIM);
 		searchLabel.visible = search != null;
 		if (search != null) searchField(label, search);
 	}
 
 	function searchField(label:String, search:String) {
-		Texts.put(searchLabel, L + 32, PATH_Y + 5, 300, label, Draw.CYAN);
+		Texts.put(searchLabel, L + 32, PATH_Y + 3, 300, label, Draw.CYAN);
 		var lx = L + 32 + searchLabel.textWidth + 10;
-		Texts.put(path, lx, PATH_Y + 5, L + W - 32 - lx, search + "_", Draw.TEXT);
+		Texts.put(path, lx, PATH_Y + 3, L + W - 32 - lx, search + "_", Draw.TEXT);
 	}
 
 	function showRows(lines:Array<String>, highlighted:Int, snap:Bool) {
@@ -519,7 +519,7 @@ class MenuView extends Sprite {
 		if (count == null || count <= MAX_ROWS) return;
 		var position = Std.parseInt(StringTools.trim(parts[0]));
 		var top = position - 1 - (highlighted < 0 ? 0 : highlighted);
-		var track = shown * ROW_STEP - 7;
+		var track = shown * ROW_STEP - 5;
 		var thumb = Math.max(24, track * MAX_ROWS / count);
 		var g = bg.graphics;
 		g.beginFill(0x2A3646, 0.7);
@@ -534,9 +534,9 @@ class MenuView extends Sprite {
 	function descriptionBox(y:Float, text:String):Float {
 		description.visible = text != null && text != "";
 		if (!description.visible) return y;
-		Texts.put(description, L + 30, y + 14, W - 60, text, 0xEEF1F8);
+		Texts.put(description, L + 28, y + 12, W - 56, text, 0xEEF1F8);
 		description.autoSize = TextFieldAutoSize.LEFT;
-		var h = description.height + 26;
+		var h = description.height + 22;
 		var g = bg.graphics;
 		Draw.hgrad(g, L, y, W, h, 0x13263A, 0x2C1844, 0.9, 0.9);
 		Draw.poly(g, Draw.box(L, y, W, h, 14, 14, 14, 14), 0, 0);
@@ -561,12 +561,12 @@ class MenuView extends Sprite {
 		var lines = text == null || text == "" ? [] : text.split("\n");
 		for (t in hints) t.visible = false;
 		if (lines.length == 0) return;
-		var h = lines.length * 36 + 12;
+		var h = lines.length * 38 + 10;
 		var g = bg.graphics;
 		Draw.fillBox(g, Draw.box(L + 4, y, W - 8, h, 0, 0, 12, 12), 0x121A25, 0.88);
 		Draw.outline(g, L + 4, y, W - 8, h, [0.0, 0, 12, 12], 1.2, 0x3A4658, 0x3A4658, 0.9);
 		var n = 0;
-		for (i in 0...lines.length) n = hintLine(lines[i].split("\t"), y + 6 + i * 36, n);
+		for (i in 0...lines.length) n = hintLine(lines[i].split("\t"), y + 4 + i * 38, n);
 	}
 
 	function hintLine(items:Array<String>, y:Float, n:Int):Int {
