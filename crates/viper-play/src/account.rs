@@ -47,6 +47,17 @@ pub struct PaidMod {
     pub purchase_url: String,
 }
 
+/// A companion asset file bundled with a targeted player drop (placed under `mods/<path>`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerDropAsset {
+    pub path: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
+}
+
 /// A private mod build or unlisted pre-release sent specifically to this signed-in account (`/api/player-drops/mine`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,12 +87,34 @@ pub struct PlayerDrop {
     /// Authenticated thumbnail fetched in Rust and encoded as a `data:` URI (never leaks a public URL).
     #[serde(default)]
     pub thumbnail_data_url: Option<String>,
+    /// Optional companion files placed under `mods/<asset.path>` when installing this drop.
+    #[serde(default)]
+    pub assets: Vec<PlayerDropAsset>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
     pub expires_at: String,
     #[serde(default)]
     pub downloaded_at: Option<String>,
+}
+
+/// Validates a companion asset relative path for a player drop:
+/// non-empty, <= 200 bytes, forward slashes only, no leading/trailing `/`, no `.` or `..`
+/// segments, no `\`, no `:`, no control characters, and only `[A-Za-z0-9._/-]`.
+pub fn is_safe_asset_rel_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.len() > 200 {
+        return false;
+    }
+    if rel.starts_with('/') || rel.ends_with('/') || rel.contains('\\') || rel.contains(':') {
+        return false;
+    }
+    if !rel
+        .bytes()
+        .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'/' | b'-'))
+    {
+        return false;
+    }
+    rel.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
 /// Whether `t` can be a session token (printable ASCII, no spaces, sane length): anything else
@@ -492,6 +525,93 @@ pub fn download_player_drop(drop_id: &str, size: u64, sha256: &str) -> Result<Ve
     Ok(body)
 }
 
+/// Builds the authenticated download URL for a companion asset on a targeted player drop,
+/// percent-encoding each path segment cleanly.
+pub fn player_drop_asset_url(drop_id: &str, rel_path: &str) -> Result<String, String> {
+    if !is_safe_asset_rel_path(rel_path) {
+        return Err(format!("Refusing unsafe companion asset path: {rel_path}"));
+    }
+    let encoded_rel: String = rel_path
+        .split('/')
+        .map(url_component)
+        .collect::<Vec<_>>()
+        .join("/");
+    Ok(format!("{SITE}/api/player-drops/{}/asset/{encoded_rel}", url_component(drop_id)))
+}
+
+/// Downloads a companion asset for a targeted player drop with the saved session and checks
+/// exact byte length + lowercase SHA-256.
+pub fn download_player_drop_asset(
+    drop_id: &str,
+    rel_path: &str,
+    expected_size: u64,
+    expected_sha256: &str,
+) -> Result<Vec<u8>, String> {
+    let token = load_token().ok_or_else(|| tr!("native.account.signInRequired"))?;
+    let url = player_drop_asset_url(drop_id, rel_path)?;
+    if expected_size == 0 || expected_size > MAX_MOD || expected_sha256.is_empty() {
+        return Err(tr!("native.store.missingDownload", id = format!("{drop_id}/{rel_path}")));
+    }
+    let (status, body) = request("GET", &url, Some(&token), None, expected_size)?;
+    if status != 200 {
+        return Err(download_error(status, &body));
+    }
+    if body.len() as u64 != expected_size || !viper_patch::signed::sha256_hex(&body).eq_ignore_ascii_case(expected_sha256) {
+        return Err(tr!("native.account.fileMismatch", id = format!("{drop_id}/{rel_path}")));
+    }
+    Ok(body)
+}
+
+/// Validates every companion asset in `assets` up front, then downloads (via `fetch`), verifies
+/// exact byte length + SHA-256, and atomically writes each file under `mods_dir/<asset.path>`.
+/// Files already on disk with the exact expected size and SHA-256 are skipped without re-downloading.
+pub fn install_player_drop_assets_with<F>(
+    mods_dir: &std::path::Path,
+    assets: &[PlayerDropAsset],
+    mut fetch: F,
+) -> Result<Vec<String>, String>
+where
+    F: FnMut(&PlayerDropAsset) -> Result<Vec<u8>, String>,
+{
+    let mut seen = std::collections::HashSet::with_capacity(assets.len());
+    let mut targets = Vec::with_capacity(assets.len());
+    for a in assets {
+        if !is_safe_asset_rel_path(&a.path) {
+            return Err(format!("Refusing unsafe companion asset path: {}", a.path));
+        }
+        if a.size == 0 || a.size > MAX_MOD || a.sha256.is_empty() {
+            return Err(format!("Invalid companion asset metadata for {}", a.path));
+        }
+        let lower = a.path.to_ascii_lowercase();
+        if !seen.insert(lower) {
+            return Err(format!("Duplicate companion asset path: {}", a.path));
+        }
+        let mut dest = mods_dir.to_path_buf();
+        for seg in a.path.split('/') {
+            dest.push(seg);
+        }
+        targets.push((a, dest));
+    }
+
+    let mut installed = Vec::with_capacity(targets.len());
+    for (a, dest) in targets {
+        let already_valid = std::fs::metadata(&dest)
+            .ok()
+            .filter(|m| m.is_file() && m.len() == a.size)
+            .and_then(|_| std::fs::read(&dest).ok())
+            .is_some_and(|existing| viper_patch::signed::sha256_hex(&existing).eq_ignore_ascii_case(&a.sha256));
+        if !already_valid {
+            let bytes = fetch(a)?;
+            if bytes.len() as u64 != a.size || !viper_patch::signed::sha256_hex(&bytes).eq_ignore_ascii_case(&a.sha256) {
+                return Err(tr!("native.account.fileMismatch", id = a.path));
+            }
+            viper_patch::fetch::write_atomic(&dest, &bytes)?;
+        }
+        installed.push(a.path.clone());
+    }
+    Ok(installed)
+}
+
 /// Downloads an optional custom `.ui.html` attached to a targeted player drop.
 pub fn download_player_drop_ui(drop_id: &str) -> Result<Vec<u8>, String> {
     let token = load_token().ok_or_else(|| tr!("native.account.signInRequired"))?;
@@ -590,6 +710,7 @@ mod tests {
 
     #[test]
     fn player_drop_parse() {
+        // Legacy payload without `assets` still parses cleanly for backward compatibility.
         let d: PlayerDrop = serde_json::from_str(
             r#"{"id":"pd_abc12345","modId":"secret-mod","name":"Secret Pre-Release","description":"Early build","authorName":"VIper","prerelease":true,"file":"viper_secret_mod.dll","version":"0.1.0-pre.1","size":1024,"sha256":"deadbeef","notes":"Test fix","hasUi":true,"hasThumbnail":true,"createdAt":"2026-12-13T17:00:00Z","expiresAt":"2026-12-20T17:00:00Z"}"#,
         )
@@ -600,9 +721,128 @@ mod tests {
         assert!(d.has_ui);
         assert!(d.has_thumbnail);
         assert_eq!(d.description, "Early build");
+        assert!(d.assets.is_empty());
         assert_eq!(encode_base64(b"hello"), "aGVsbG8=");
         assert_eq!(encode_base64(b"hi"), "aGk=");
         assert_eq!(encode_base64(b"a"), "YQ==");
+
+        // Payload with companion `assets[]` deserializes paths, sizes, and hashes cleanly.
+        let with_assets: PlayerDrop = serde_json::from_str(
+            r#"{"id":"pd_mp123456","modId":"multiplayer","file":"viper_multiplayer.dll","version":"0.5.0","size":2048,"sha256":"abcd","assets":[{"path":"multiplayer/mp-link.exe","size":4096,"sha256":"1111"},{"path":"mp-ui/ui/index.html","size":512,"sha256":"2222"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(with_assets.assets.len(), 2);
+        assert_eq!(with_assets.assets[0].path, "multiplayer/mp-link.exe");
+        assert_eq!(with_assets.assets[0].size, 4096);
+        assert_eq!(with_assets.assets[0].sha256, "1111");
+        assert_eq!(with_assets.assets[1].path, "mp-ui/ui/index.html");
+    }
+
+    #[test]
+    fn player_drop_asset_paths_and_urls() {
+        assert!(is_safe_asset_rel_path("multiplayer/mp-link.exe"));
+        assert!(is_safe_asset_rel_path("multiplayer/mp-server.exe"));
+        assert!(is_safe_asset_rel_path("mp-ui/mp-ui.exe"));
+        assert!(is_safe_asset_rel_path("mp-ui/WebView2Loader.dll"));
+        assert!(is_safe_asset_rel_path("mp-ui/ui/index.html"));
+
+        for bad in [
+            "",
+            "/leading/slash.exe",
+            "trailing/slash/",
+            "../escape.exe",
+            "multiplayer/../escape.exe",
+            "./dot.exe",
+            "multiplayer/./dot.exe",
+            "multiplayer//double.exe",
+            "multiplayer\\backslash.exe",
+            "C:/drive.exe",
+            "has space.exe",
+            "ctrl\x07.exe",
+            &"a".repeat(201),
+        ] {
+            assert!(!is_safe_asset_rel_path(bad), "expected unsafe asset path to be rejected: {bad:?}");
+            assert!(player_drop_asset_url("pd_abc12345", bad).is_err());
+        }
+
+        assert_eq!(
+            player_drop_asset_url("pd_abc12345", "mp-ui/ui/index.html").unwrap(),
+            "https://viper-mods.com/api/player-drops/pd_abc12345/asset/mp-ui/ui/index.html"
+        );
+    }
+
+    #[test]
+    fn player_drop_asset_placement_and_verification() {
+        let dir = std::env::temp_dir().join(format!("viper-pda-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let files: Vec<(&str, &[u8])> = vec![
+            ("multiplayer/mp-link.exe", b"fake-mp-link-exe"),
+            ("multiplayer/mp-server.exe", b"fake-mp-server-exe"),
+            ("mp-ui/mp-ui.exe", b"fake-mp-ui-exe"),
+            ("mp-ui/WebView2Loader.dll", b"fake-webview2-loader"),
+            ("mp-ui/ui/index.html", b"<!doctype html><html>mp-ui</html>"),
+        ];
+        let assets: Vec<PlayerDropAsset> = files
+            .iter()
+            .map(|(p, bytes)| PlayerDropAsset {
+                path: (*p).to_string(),
+                size: bytes.len() as u64,
+                sha256: viper_patch::signed::sha256_hex(bytes),
+            })
+            .collect();
+
+        // First install downloads and places all nested files atomically.
+        let mut fetched = 0usize;
+        let placed = install_player_drop_assets_with(&dir, &assets, |a| {
+            fetched += 1;
+            let bytes = files.iter().find(|(p, _)| *p == a.path).unwrap().1;
+            Ok(bytes.to_vec())
+        })
+        .unwrap();
+        assert_eq!(fetched, 5);
+        assert_eq!(placed.len(), 5);
+        for (rel, expected) in &files {
+            assert_eq!(std::fs::read(dir.join(rel)).unwrap(), *expected);
+        }
+
+        // Second install skips already-verified files without re-downloading.
+        let mut fetched_again = 0usize;
+        install_player_drop_assets_with(&dir, &assets, |_| {
+            fetched_again += 1;
+            Ok(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(fetched_again, 0);
+
+        // Unsafe path aborts up front before calling fetch or touching disk.
+        let bad_assets = vec![
+            assets[0].clone(),
+            PlayerDropAsset {
+                path: "../outside.exe".into(),
+                size: 4,
+                sha256: viper_patch::signed::sha256_hex(b"evil"),
+            },
+        ];
+        let mut called = false;
+        assert!(install_player_drop_assets_with(&dir, &bad_assets, |_| {
+            called = true;
+            Ok(b"evil".to_vec())
+        })
+        .is_err());
+        assert!(!called, "unsafe asset list must fail validation before fetching");
+
+        // SHA-256 mismatch is rejected before writing.
+        let mismatch = vec![PlayerDropAsset {
+            path: "mp-ui/tampered.bin".into(),
+            size: 4,
+            sha256: viper_patch::signed::sha256_hex(b"good"),
+        }];
+        assert!(install_player_drop_assets_with(&dir, &mismatch, |_| Ok(b"evil".to_vec())).is_err());
+        assert!(!dir.join("mp-ui/tampered.bin").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

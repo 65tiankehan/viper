@@ -1814,6 +1814,18 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             }
         }
     }
+    // If a mod (such as a Player Drop) shipped companion `mp-ui/mp-ui.exe` under the VIper mods
+    // folder and the game folder does not have its own `mp-ui/mp-ui.exe`, expose it via
+    // `MP_UI_EXE` unless already set in the environment or Custom Runtime Settings.
+    if !no_mods
+        && std::env::var_os("MP_UI_EXE").is_none()
+        && !custom_env_pairs.iter().any(|(k, _)| k.eq_ignore_ascii_case("MP_UI_EXE"))
+    {
+        if let Some(mp_ui) = resolve_mp_ui_exe(&game_dir, &viper_home) {
+            println!("mp-ui          MP_UI_EXE={}", mp_ui.display());
+            cmd.env("MP_UI_EXE", &mp_ui);
+        }
+    }
     // Apply user-configured custom CLI args (logged here) and environment variables last so
     // user overrides always win over launcher defaults.
     if !custom_args.is_empty() {
@@ -1829,6 +1841,11 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         .parent()
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty());
+    let mut companion_link = if no_mods {
+        CompanionLinkGuard::none()
+    } else {
+        start_companion_mp_link(&viper_home, &game_dir, &program_dir)
+    };
     let mut child = cmd.spawn().map_err(|e| match &chosen_runtime {
         ChosenRuntime::Victory(rt) => tr!("native.launch.cannotStartRuntime", path = rt.display(), error = e),
         ChosenRuntime::Custom { name, .. } => tr!("native.launch.cannotStartCustomRuntime", name = name, error = e),
@@ -1862,6 +1879,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     #[cfg(windows)]
     let exit_code = follow_restarts(child.id(), watch.stop(), exit_code);
     surface.stop();
+    companion_link.stop();
     if !offline_mode && viper_patch::update::is_beta_tester(&program_dir) {
         if let Some(log_id) = beta_logs::upload_session_logs(&program_dir, &game_dir, &rt_label, exit_code) {
             println!("beta logs uploaded: {log_id} (24h retention)");
@@ -2200,6 +2218,111 @@ fn is_shell_or_script_wrapper(path: &std::path::Path) -> bool {
     )
 }
 
+/// Resolves a companion `mp-ui/mp-ui.exe` shipped under the VIper mods folder (or `<game>/mods`)
+/// when `<game>/mp-ui/mp-ui.exe` is not already present. Returns `None` when the game folder
+/// already has its own `mp-ui/mp-ui.exe` (so the mod's default path is left untouched).
+fn resolve_mp_ui_exe(game_dir: &std::path::Path, viper_home: &std::path::Path) -> Option<PathBuf> {
+    if game_dir.join("mp-ui").join("mp-ui.exe").is_file() {
+        return None;
+    }
+    let home_candidate = viper_patch::mods::dir(viper_home).join("mp-ui").join("mp-ui.exe");
+    if home_candidate.is_file() {
+        return Some(home_candidate);
+    }
+    let game_mods_candidate = viper_patch::mods::dir(game_dir).join("mp-ui").join("mp-ui.exe");
+    if game_mods_candidate.is_file() {
+        return Some(game_mods_candidate);
+    }
+    None
+}
+
+/// Ordered directories searched for companion binaries (such as `mp-link.exe` / `mp-server.exe`)
+/// installed alongside a mod or player drop.
+fn companion_search_dirs(
+    viper_home: &std::path::Path,
+    game_dir: &std::path::Path,
+    program_dir: &std::path::Path,
+) -> Vec<PathBuf> {
+    let home_mods = viper_patch::mods::dir(viper_home);
+    let game_mods = viper_patch::mods::dir(game_dir);
+    vec![
+        home_mods.join("multiplayer"),
+        home_mods,
+        game_mods.join("multiplayer"),
+        game_mods,
+        program_dir.to_path_buf(),
+    ]
+}
+
+/// Finds `name` (with `.exe` on Windows) in the first directory of `dirs` that contains it.
+fn find_companion_binary(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
+}
+
+/// RAII guard for a companion `mp-link` forwarder started alongside the game session.
+struct CompanionLinkGuard(Option<std::process::Child>);
+
+impl CompanionLinkGuard {
+    fn none() -> Self {
+        Self(None)
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for CompanionLinkGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Starts a companion `mp-link` forwarder on `127.0.0.1:7790` when installed alongside mods
+/// (e.g. via a Player Drop). No-op when `mp-link` is not installed.
+fn start_companion_mp_link(
+    viper_home: &std::path::Path,
+    game_dir: &std::path::Path,
+    program_dir: &std::path::Path,
+) -> CompanionLinkGuard {
+    let dirs = companion_search_dirs(viper_home, game_dir, program_dir);
+    let Some(exe) = find_companion_binary(&dirs, "mp-link") else {
+        return CompanionLinkGuard::none();
+    };
+    let index_url = std::env::var("VIPER_MP_INDEX")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| account::SITE.to_string());
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(["--listen", "127.0.0.1:7790", "--index", &index_url])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match cmd.spawn() {
+        Ok(child) => {
+            println!("mp-link        started {} (127.0.0.1:7790)", exe.display());
+            CompanionLinkGuard(Some(child))
+        }
+        Err(e) => {
+            eprintln!("VIper: could not start {}: {e}", exe.display());
+            CompanionLinkGuard::none()
+        }
+    }
+}
+
 /// `runtime = "<path>"` under `[viper]` in the game folder's viper.toml, if set.
 fn runtime_setting(game_dir: &std::path::Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(game_dir.join("viper.toml")).ok()?;
@@ -2516,5 +2639,48 @@ stream_budget = 2000 # 6GB card cap
         assert!(has_cli_flag(&args, "--console"));
         assert!(has_cli_flag(&args, "--stream-budget"));
         assert!(!has_cli_flag(&args, "--fps"));
+    }
+
+    #[test]
+    fn resolves_companion_mp_ui_and_mp_link_locations() {
+        let root = std::env::temp_dir().join(format!("viper-mp-comp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let home = root.join("home");
+        let prog = root.join("prog");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&prog).unwrap();
+
+        // Nothing installed yet -> None.
+        assert_eq!(resolve_mp_ui_exe(&game, &home), None);
+
+        // Installed under VIper home mods/mp-ui/mp-ui.exe -> resolved.
+        let home_ui = viper_patch::mods::dir(&home).join("mp-ui").join("mp-ui.exe");
+        std::fs::create_dir_all(home_ui.parent().unwrap()).unwrap();
+        std::fs::write(&home_ui, b"MZ").unwrap();
+        assert_eq!(resolve_mp_ui_exe(&game, &home), Some(home_ui.clone()));
+
+        // If game_dir/mp-ui/mp-ui.exe exists, leave it to the game's default path (None).
+        let game_ui = game.join("mp-ui").join("mp-ui.exe");
+        std::fs::create_dir_all(game_ui.parent().unwrap()).unwrap();
+        std::fs::write(&game_ui, b"MZ").unwrap();
+        assert_eq!(resolve_mp_ui_exe(&game, &home), None);
+
+        // Companion binary search prefers <viper_home>/mods/multiplayer over <game>/mods/multiplayer.
+        let dirs = companion_search_dirs(&home, &game, &prog);
+        assert_eq!(find_companion_binary(&dirs, "mp-link"), None);
+        let bin_name = if cfg!(windows) { "mp-link.exe" } else { "mp-link" };
+        let game_link = viper_patch::mods::dir(&game).join("multiplayer").join(bin_name);
+        std::fs::create_dir_all(game_link.parent().unwrap()).unwrap();
+        std::fs::write(&game_link, b"bin").unwrap();
+        assert_eq!(find_companion_binary(&dirs, "mp-link"), Some(game_link));
+
+        let home_link = viper_patch::mods::dir(&home).join("multiplayer").join(bin_name);
+        std::fs::create_dir_all(home_link.parent().unwrap()).unwrap();
+        std::fs::write(&home_link, b"bin").unwrap();
+        assert_eq!(find_companion_binary(&dirs, "mp-link"), Some(home_link));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

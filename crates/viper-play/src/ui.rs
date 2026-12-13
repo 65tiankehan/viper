@@ -1685,10 +1685,10 @@ fn install_mod_assets(mods_dir: &Path, m: &UiStoreMod) -> Result<Vec<String>, St
     Ok(done)
 }
 
-/// Removes asset files recorded for a marketplace mod.
+/// Removes asset files recorded for a marketplace mod or targeted player drop.
 fn remove_mod_assets(mods_dir: &Path, assets: &[String]) {
     for rel in assets {
-        if asset_path_ok(rel) {
+        if asset_path_ok(rel) || crate::account::is_safe_asset_rel_path(rel) {
             if let Some(p) = safe_mods_subpath(mods_dir, rel) {
                 let _ = std::fs::remove_file(p);
             }
@@ -3540,16 +3540,27 @@ fn drop_account_session(s: &mut Shared) -> Option<String> {
     s.account_token.take()
 }
 
-/// Downloads and installs a targeted player drop / private pre-release with SHA-256 verification
-/// and automatic backup of any existing DLL for 1-click rollback.
+/// Downloads and installs a targeted player drop / private pre-release (plus any optional
+/// companion assets) with SHA-256 verification and automatic backup of any existing DLL for
+/// 1-click rollback.
 fn install_player_drop(game_dir: &Path, drop: &crate::account::PlayerDrop) -> Result<String, String> {
     if !is_safe_mod_file(&drop.file) {
         return Err(format!("Refusing unsafe mod filename: {}", drop.file));
+    }
+    for a in &drop.assets {
+        if !crate::account::is_safe_asset_rel_path(&a.path) {
+            return Err(format!("Refusing unsafe companion asset path: {}", a.path));
+        }
     }
     let mods_dir = viper_patch::mods::dir(game_dir);
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| io_failed(tr!("native.io.cannotCreate", path = mods_dir.display(), error = e), &e))?;
     let data = crate::account::download_player_drop(&drop.id, drop.size, &drop.sha256)?;
+    // Companion assets first: the DLL only goes in once every asset is downloaded, verified, and
+    // atomically written under `mods_dir`.
+    let installed_assets = crate::account::install_player_drop_assets_with(&mods_dir, &drop.assets, |a| {
+        crate::account::download_player_drop_asset(&drop.id, &a.path, a.size, &a.sha256)
+    })?;
     let prev = installed_version_label(game_dir, &drop.file);
     viper_patch::rollback::keep_before_replace(
         game_dir,
@@ -3575,7 +3586,18 @@ fn install_player_drop(game_dir: &Path, drop: &crate::account::PlayerDrop) -> Re
         .get(&drop.mod_id)
         .map(|r| r.assets.clone())
         .unwrap_or_default();
+    let final_assets = if installed_assets.is_empty() {
+        prev_assets
+    } else {
+        let stale: Vec<String> = prev_assets
+            .into_iter()
+            .filter(|old| !installed_assets.iter().any(|cur| cur.eq_ignore_ascii_case(old)))
+            .collect();
+        remove_mod_assets(&mods_dir, &stale);
+        installed_assets
+    };
     let label = if drop.name.is_empty() { drop.mod_id.as_str() } else { drop.name.as_str() };
+    let asset_count = drop.assets.len();
     st.installed.insert(
         drop.mod_id.clone(),
         MarketplaceRecord {
@@ -3583,11 +3605,19 @@ fn install_player_drop(game_dir: &Path, drop: &crate::account::PlayerDrop) -> Re
             name: label.to_string(),
             version: drop.version.clone(),
             sha256: drop.sha256.clone(),
-            assets: prev_assets,
+            assets: final_assets,
         },
     );
     st.save(&mods_dir);
-    Ok(format!("Installed {label} v{} (previous version backed up)", drop.version))
+    if asset_count > 0 {
+        Ok(format!(
+            "Installed {label} v{} (+{asset_count} companion asset{}, previous version backed up)",
+            drop.version,
+            if asset_count == 1 { "" } else { "s" }
+        ))
+    } else {
+        Ok(format!("Installed {label} v{} (previous version backed up)", drop.version))
+    }
 }
 
 /// Starts a My Mods action with the saved token; `f` runs in the background and gives the toast.
@@ -6530,6 +6560,27 @@ mod supersede_tests {
         assert_eq!(back.pinned.as_deref(), Some("0.2.11"));
         assert!(!back.has_update && back.replaced_by.is_some());
         assert!(MarketplaceState::load(&mods).installed.contains_key(&old.id));
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn remove_mod_assets_cleans_player_drop_companion_binaries() {
+        let game = tmp_game("drop-assets-clean");
+        let mods = viper_patch::mods::dir(&game);
+        let placed = vec![
+            "multiplayer/mp-link.exe".to_string(),
+            "mp-ui/mp-ui.exe".to_string(),
+            "mp-ui/ui/index.html".to_string(),
+        ];
+        for rel in &placed {
+            let p = mods.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"data").unwrap();
+        }
+        remove_mod_assets(&mods, &placed);
+        for rel in &placed {
+            assert!(!mods.join(rel).exists(), "{rel} should be removed");
+        }
         let _ = std::fs::remove_dir_all(&game);
     }
 }
