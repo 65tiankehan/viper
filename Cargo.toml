@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/viper-layout", "crates/viper-rt", "crates/viper", "crates/viper-patch", "crates/viper-release", "crates/viper-play"]
+members = ["surface/protocol", "crates/viper-layout", "crates/viper-rt", "crates/viper", "crates/viper-patch", "crates/viper-release", "crates/viper-play"]
 # Mods are cross-built for x86_64-pc-windows-msvc with their own settings (see build.sh).
 exclude = ["mods", "private/bundle", "private/mods"]
 

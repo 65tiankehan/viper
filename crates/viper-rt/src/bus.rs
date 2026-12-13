@@ -88,6 +88,12 @@ pub const KIND_SPEECH_HOST: u8 = 5;
 pub const SPEECH_HOST_NAME: &str = "speech_host";
 /// The event that carries a speech line (or a clear) from any mod to the speech host.
 pub const SPEECH_EVENT: &str = "viper.speech";
+/// A mod's 3D phone app export (name = app id, help = display title).
+pub const KIND_PHONE_APP: u8 = 6;
+/// A mod's 3D phone surface host capability (name [`PHONE_HOST_NAME`], help = level as decimal text):
+/// the highest-level mod owns the `UiMovieRtDrawCmd` vtable hook and `phone_surface.shm`.
+pub const KIND_PHONE_HOST: u8 = 7;
+pub const PHONE_HOST_NAME: &str = "phone_host";
 
 pub const CALL_OK: i32 = 0;
 pub const CALL_NO_EXPORT: i32 = -1;

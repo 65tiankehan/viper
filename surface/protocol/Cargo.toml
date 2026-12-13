@@ -1,0 +1,14 @@
+[package]
+name = "viper-surface"
+description = "Shared-memory protocol between a surface producer (browser, emulator, any app) and the game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# File-backed mappings for producers and tools (hosts, viewers). The game side stays no_std.
+std = ["dep:memmap2"]
+
+[dependencies]
+memmap2 = { version = "0.9", optional = true }

@@ -8,4 +8,5 @@ repository.workspace = true
 
 [dependencies]
 viper-layout = { path = "../viper-layout" }
+viper-surface = { path = "../../surface/protocol" }
 libm = "0.2"

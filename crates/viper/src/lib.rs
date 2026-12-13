@@ -70,6 +70,7 @@ pub mod native_mesh;
 pub mod native_vehicle;
 pub mod outfit_drawables;
 pub mod ped_state;
+pub mod phone;
 mod player_ped;
 pub mod query;
 pub mod profile;
@@ -113,6 +114,7 @@ pub use interior::Interior;
 pub use items::{Item, ItemInfo, Wallet};
 pub use menu::{Menu, MenuHandler, Page, Row};
 pub use ped_state::{DamageType, DeathState};
+pub use phone::{PhoneApp, PhoneAppInfo, PhoneSession, PhoneSource};
 pub use registry::{Mod, ModInfo};
 pub use scaleform::{GameMovie, Movie, MovieArg, MovieValue};
 pub use schedule::{Flow, Sequence, TaskId};
@@ -129,6 +131,7 @@ pub use viper_rt::hooks;
 pub use viper_rt::keys::{Binding, Chord, Key};
 pub use viper_rt::math::{Rotation, Vec3};
 pub use viper_rt::pad::{self, PadButton, PadState};
+pub use viper_rt::surface;
 pub use world::{weather, Date, WeatherState};
 
 /// Host Windows process primitives (PEB-resolved Win32 APIs and runtime mutex) for low-level mods.

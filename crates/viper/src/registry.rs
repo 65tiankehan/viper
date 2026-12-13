@@ -8,6 +8,7 @@ use viper_rt::config::{self, Config, SECTION_KEYS, SECTION_MOD};
 use viper_rt::keys::{parse_bindings, Binding, Chord, Hotkeys};
 
 use crate::menu::MenuHandler;
+use crate::phone::PhoneApp;
 use crate::{Game, Result};
 
 pub(crate) type ActionFn = Box<dyn FnMut(&Game<'_>) -> Result<()>>;
@@ -42,6 +43,8 @@ pub struct Mod {
     pub(crate) actions: Vec<Action>,
     /// The mod's menus: the index of each one's open/close action, and its handler.
     pub(crate) menus: Vec<(usize, Box<dyn MenuHandler>)>,
+    /// The mod's 3D in-hand phone app (rendered via `viper-surface`), if registered.
+    pub(crate) phone_app: Option<(usize, Box<dyn PhoneApp>)>,
     config: Config,
     pub(crate) problems: Vec<String>,
     pub(crate) handlers: crate::events::Handlers,
@@ -59,6 +62,7 @@ impl Mod {
             on_unload: Vec::new(),
             actions: Vec::new(),
             menus: Vec::new(),
+            phone_app: None,
             config,
             problems: Vec::new(),
             handlers: Default::default(),
@@ -127,6 +131,21 @@ impl Mod {
         if self.actions.len() > before {
             self.menus.push((before, Box::new(handler)));
         }
+        self
+    }
+
+    /// Registers a 3D in-hand phone app ([`PhoneApp`]) rendered onto GTA VI's phone screen via
+    /// the [`viper::surface`](crate::surface) shared-memory protocol (CEF, Servo, Android emulator,
+    /// or any freeform `surface.toml` producer).
+    ///
+    /// Also registers an optional unbound `"phone_toggle"` action so players can rebind a hotkey
+    /// in **Key Bindings** to switch between the mod's phone UI and the stock phone UI (in addition
+    /// to pressing `Tab` or `Y` while holding the phone).
+    pub fn phone_app(&mut self, app: impl PhoneApp + 'static) -> &mut Self {
+        let before = self.actions.len();
+        self.add("phone_toggle", Vec::new(), Box::new(|_| Ok(())));
+        let idx = if self.actions.len() > before { before } else { usize::MAX };
+        self.phone_app = Some((idx, Box::new(app)));
         self
     }
 

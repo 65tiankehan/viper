@@ -142,6 +142,8 @@ struct Runtime {
     /// The mod's unload hooks (hot reload, see [`unload`]).
     on_unload: Vec<crate::registry::StartFn>,
     menus: Vec<MenuRuntime>,
+    phone_toggle_action: usize,
+    phone: Option<crate::phone::PhoneRuntime>,
     images: ImageRuntime,
     /// The mod's name on the bus (the controller menu picker lists it).
     bus_name: String,
@@ -530,6 +532,10 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
     };
     let mut m = m;
     let menus = core::mem::take(&mut m.menus);
+    let (phone_toggle_action, phone) = match m.phone_app.take() {
+        Some((idx, app)) => (idx, Some(crate::phone::PhoneRuntime::new(app))),
+        None => (usize::MAX, None),
+    };
     let mut state = State::with_model_wait(settings.model_wait_ms);
     state.info = m.info.clone();
     state.storage = crate::storage::Storage::new(name, merged, saved);
@@ -554,6 +560,10 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
     }
     // Every mod can draw every mod's speech lines; the bus elects one.
     listed.push((bus::KIND_SPEECH_HOST, bus::SPEECH_HOST_NAME.into(), alloc::format!("{}", crate::speech::HOST_LEVEL)));
+    if let Some(ref p) = phone {
+        listed.push((bus::KIND_PHONE_APP, p.info().id.clone(), p.info().title.clone()));
+        listed.push((bus::KIND_PHONE_HOST, bus::PHONE_HOST_NAME.into(), String::from("1")));
+    }
     // SAFETY: BUSY is held (we are inside `dispatch`).
     unsafe { *EXPORTS.0.get() = exports };
     match bus::Bus::open() {
@@ -595,6 +605,8 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
                 mr
             })
             .collect(),
+        phone_toggle_action,
+        phone,
         images: ImageRuntime::default(),
         bus_name: name.into(),
         chord: Default::default(),
@@ -633,6 +645,9 @@ impl Runtime {
             mr.render();
         }
         self.images.render(String::new());
+        if let Some(phone) = self.phone.as_mut() {
+            phone.unload(&game);
+        }
         self.speech.shutdown(&game);
         crate::button_prompt::unload(&self.state);
         if let Some(b) = &self.state.borrow().events.bus {
@@ -731,10 +746,22 @@ impl Runtime {
         // Block game keyboard & controller controls on EVERY hook tick (~30 Hz across worker
         // threads), not just the home thread, and keep blocking briefly after closing so pressing
         // Esc or B to close the menu never leaks through to the game.
+        let mut phone_blocked = false;
+        if menu_block_until <= now && !self.state.borrow().menu_allow_game_input {
+            if let Some(phone) = self.phone.as_mut() {
+                let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
+                if phone.wants_control_block(&table, &pad_state, now) {
+                    let until = now.saturating_add(90);
+                    bus::set_menu_blocking_until(until);
+                    viper_rt::engine::controls::disable_all_for(90);
+                    phone_blocked = true;
+                }
+            }
+        }
         if menu_block_until > now && !self.state.borrow().menu_allow_game_input {
             bus::set_menu_blocking_until(menu_block_until);
             block_menu_game_controls();
-        } else if self.pad_host && !self.state.borrow().menu_allow_game_input {
+        } else if !phone_blocked && self.pad_host && !self.state.borrow().menu_allow_game_input {
             // Another mod's menu is up (or just closed). Mods from older VIper revisions disable a
             // list of control names, many of which this game doesn't have (the phone, most melee),
             // and let the game's controls back 350 ms after their menu closes even while the B /
@@ -806,6 +833,11 @@ impl Runtime {
         for i in run {
             if let Some(k) = self.menus.iter().position(|mr| mr.index == i) {
                 self.toggle_menu(k, now);
+            } else if i == self.phone_toggle_action {
+                if let Some(phone) = self.phone.as_mut() {
+                    let game = Game::new(&self.state, now);
+                    phone.toggle_web_mode(&game);
+                }
             } else if self.menus.iter().any(|mr| mr.menu.is_open()) {
                 // A press queued before the menu opened.
             } else if !self.retries.iter().any(|&(r, _)| r == i) {
@@ -825,6 +857,11 @@ impl Runtime {
         let spec = crate::textures::image_spec(&self.state.borrow());
         self.images.render(spec);
         self.speech_tick(now);
+        if let Some(phone) = self.phone.as_mut() {
+            let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
+            let game = Game::new(&self.state, now);
+            phone.step(&game, &table, &pad_state, now);
+        }
         let report = self.state.borrow_mut().profiler.due(now);
         if report {
             Game::new(&self.state, now).log_profile();

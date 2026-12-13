@@ -3671,6 +3671,60 @@ pub fn optional_imports(timestamp: u32) -> &'static [ImportSlot] {
 }
 
 // =================================================================================================
+// Native RAGE9 dynamic textures (SgaImage) & 3D phone screen render target
+// =================================================================================================
+
+site!(
+    /// `bool SgaImageDesc_Init(desc, dim, w, h, d, mips, fmt, ...)`: initializes a 14-byte `SgaImageDesc`.
+    SGA_IMAGE_DESC_INIT, 0x0501_F4A0, [0x56 0x53 0x44 0x0f 0xb7 0x5c 0x24 0x50 0x8a 0x44 0x24 0x40 0x44 0x8a 0x54 0x24]);
+site!(
+    /// `SgaImage* SgaImage_Create(...)`: allocates a GPU or CPU-upload `SgaImage` (`mem_type=2, usage=0x100, cpu_flags=1` for upload staging).
+    SGA_IMAGE_CREATE, 0x0034_BEB0, [0x41 0x57 0x41 0x56 0x41 0x55 0x41 0x54 0x56 0x57 0x55 0x53 0x48 0x83 0xec 0x68]);
+site!(
+    /// `bool SgaImage_Map(SgaImageMapContext*)`: maps a CPU-upload staging `SgaImage` via `ID3D12Resource::Map`.
+    SGA_IMAGE_MAP, 0x0512_1690, [0x41 0x57 0x41 0x56 0x41 0x55 0x41 0x54 0x56 0x57 0x55 0x53 0x48 0x81 0xec 0xf8]);
+site!(
+    /// `void SgaImage_Unmap(SgaImageMapContext*)`: unmaps a previously mapped `SgaImage`.
+    SGA_IMAGE_UNMAP, 0x04E8_ABE0, [0x49 0x89 0xc8 0x48 0x8b 0x49 0x10 0x48 0x85 0xc9 0x75 0x01 0xc3 0x49 0x8b 0x50]);
+site!(
+    /// `void SgaImage_Release(SgaImage*)`: atomically decrements `ref_count` (`+0x46`) and releases on 0.
+    SGA_IMAGE_RELEASE, 0x04FB_0380, [0x56 0x48 0x83 0xec 0x20 0x66 0xb8 0xff 0xff 0x66 0xf0 0x0f 0xc1 0x41 0x46 0x0f]);
+site!(
+    /// `void SgaGraphicsContext_TransitionResource(gfx_ctx, flags, img, subres, state)`:
+    /// transitions an `SgaImage` on the render thread (`280`=COPY_SRC, `281`=COPY_DST, `259`=SRV|NON_PIXEL).
+    SGA_GFX_TRANSITION_RESOURCE, 0x04DB_CE00, [0x41 0x57 0x41 0x56 0x41 0x55 0x41 0x54 0x56 0x57 0x55 0x53 0x48 0x81 0xec 0x08]);
+site!(
+    /// `u8 SgaGraphicsContext_CopyTextureRegion(gfx_ctx, dst_desc, src_desc)`: copies a staging image into a GPU/RT image.
+    SGA_GFX_COPY_TEXTURE_REGION, 0x052D_D400, [0x48 0x81 0xc1 0x80 0x27 0x01 0x00 0xe9 0x04 0x6e 0x21 0xfb 0xcc 0xcc 0xcc 0xcc]);
+site!(
+    /// `void RtScope_Pop(RtScopeGuard*)`: pops the active RT scope and transitions `rtv->image` to state 259.
+    /// Also used at `+0x26` (`0x0011_9AE6`) to detect runner-patched TLS helpers (e.g. Darner `0xE8 rel32`).
+    RT_SCOPE_POP, 0x0011_9AC0, [0x56 0x57 0x48 0x83 0xec 0x38 0x8b 0x05 0x60 0xf0 0xce 0x06 0x65 0x48 0x8b 0x14]);
+site!(
+    /// `void UiMovieRtDrawCmd_Execute(cmd)`: concrete UI movie render-target draw command (`rtv = *(cmd + 0x70)`).
+    /// Renders the 3D in-hand phone screen (`512x1024`, `DXGI_FORMAT_R8G8B8A8_UNORM_SRGB`).
+    UI_MOVIE_RT_DRAW_CMD_EXECUTE, 0x0011_8C10, [0x56 0x57 0x48 0x83 0xec 0x38 0xc5 0xf8 0x10 0x05 0xc2 0xce 0x09 0x06 0x48 0x89]);
+site!(
+    /// `u8 UiRenderTargetDrawCmd_Execute(cmd)`: generic UI render-target draw command (`rtv = *(cmd + 0x88)`).
+    UI_RT_DRAW_CMD_EXECUTE, 0x0234_95A0, [0x56 0x57 0x48 0x83 0xec 0x58 0x83 0x79 0x30 0xff 0x48 0x89 0xce 0x0f 0x95 0xc0]);
+site!(
+    /// `bool Ped_IsHoldingPhone(ped_handle)`: checks whether a ped's `joaat("phone")` slot is active.
+    PED_IS_HOLDING_PHONE, 0x00FC_DF70, [0x56 0x57 0x48 0x83 0xec 0x28 0x81 0xf9 0xff 0xff 0x01 0x00 0x0f 0x84 0x83 0x00]);
+
+/// Concrete `UiMovieRtDrawCmd` vtable (`vt[5]` = [`UI_MOVIE_RT_DRAW_CMD_EXECUTE`]).
+pub const UI_MOVIE_RT_DRAW_CMD_VTABLE: u32 = 0x061B_B960;
+pub const VT_UI_MOVIE_RT_EXECUTE: u32 = 5;
+/// `UiRenderTargetDrawCmd` vtable (`vt[5]` = [`UI_RT_DRAW_CMD_EXECUTE`]).
+pub const UI_RT_DRAW_CMD_VTABLE: u32 = 0x061B_B460;
+pub const VT_UI_RT_EXECUTE: u32 = 5;
+/// Global `u16` upper bound for `SgaImage::state_tracker_idx - 1` before calling `SgaGraphicsContext_TransitionResource`.
+pub const SGA_STATE_TRACKER_MAX: u32 = 0x0A94_3AB8;
+/// Static TLS index global read by `RtScope_Pop`.
+pub const GAME_TLS_INDEX: u32 = 0x06E0_8B2C;
+/// Offset inside `RtScope_Pop` (`+0x26`) where `mov rax, gs:[0x58]` sits (patched to `call rel32` by Darner).
+pub const RT_SCOPE_POP_TLS_LOAD_RVA: u32 = 0x0011_9AE6;
+
+// =================================================================================================
 
 /// The supported build.
 pub const SUPPORTED: Build = Build {
@@ -4380,8 +4434,31 @@ pub const SUPPORTED: Build = Build {
         PTFX_LOOPED_SET_COLOUR,
         PTFX_LOOPED_SET_ALPHA,
         PTFX_LOOPED_SET_SCALE,
+        SGA_IMAGE_DESC_INIT,
+        SGA_IMAGE_CREATE,
+        SGA_IMAGE_MAP,
+        SGA_IMAGE_UNMAP,
+        SGA_IMAGE_RELEASE,
+        SGA_GFX_TRANSITION_RESOURCE,
+        SGA_GFX_COPY_TEXTURE_REGION,
+        RT_SCOPE_POP,
+        UI_MOVIE_RT_DRAW_CMD_EXECUTE,
+        UI_RT_DRAW_CMD_EXECUTE,
+        PED_IS_HOLDING_PHONE,
     ],
     vtable_slots: &[
+        VtableSlot {
+            name: "UiMovieRtDrawCmd::Execute",
+            vtable: UI_MOVIE_RT_DRAW_CMD_VTABLE,
+            slot: VT_UI_MOVIE_RT_EXECUTE,
+            target: UI_MOVIE_RT_DRAW_CMD_EXECUTE.rva,
+        },
+        VtableSlot {
+            name: "UiRenderTargetDrawCmd::Execute",
+            vtable: UI_RT_DRAW_CMD_VTABLE,
+            slot: VT_UI_RT_EXECUTE,
+            target: UI_RT_DRAW_CMD_EXECUTE.rva,
+        },
         VtableSlot {
             name: "AS3MovieRoot::SetVariable",
             vtable: AS3_ROOT_VTABLE,

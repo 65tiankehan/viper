@@ -39,6 +39,7 @@ pub mod log;
 pub mod math;
 pub mod pad;
 pub mod script;
+pub mod surface;
 pub mod sys;
 pub mod ui;
 pub mod win32;
