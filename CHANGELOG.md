@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.10 - 2026-12-13
+> You can now sign in to (or create) your viper-mods.com account directly inside the 0.3 beta launcher, including support for paid store mods. When signed in as a Beta Tester, automatic session and crash logs are now linked to your verified `@username` so support can look up your logs immediately.
+
+- **viper-mods.com player accounts & paid mods**: sign in or create an account from the sidebar drawer or Mod Store tab. Your session token is stored securely in Windows Credential Manager (`VIper/account-session`), sent to `viper-mods.com` only via `curl` stdin (never on the command line or to the UI), and unlocks paid store mod downloads and ownership sync.
+- **Username-linked automatic beta logs**: when Beta Tester is enabled and you are signed in, automatic post-session and UI-failure beta-log uploads authenticate with your session token so the server records your verified `@username` alongside the anonymized client ID (never trusting unverified client-supplied usernames; signed-out uploads continue anonymously).
+- **Improved beta log collection & redaction**: collects up to the 12 newest `mods/*.log` files alongside `viper-core.log`, runtime `crashes.log`, `viper.log`, and `launcher.log` within the 240 KB cap, and redacts Unix `/home/` and `/Users/` paths in addition to Windows user paths and developer tokens.
+
 ## v0.3.0-beta.9 - 2026-12-13
 > The new mod menu now opens reliably in-game (fixing the invisible menu on F4 in the 0.3 Default Mod). VODKA's `--runtime` CLI launch and Bake/Clear Shaders buttons now work with VODKA's own commands and folders, and custom `.cmd`/shell wrapper scripts no longer trigger a false "can't load into cmd.exe" warning.
 
