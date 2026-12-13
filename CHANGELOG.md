@@ -6,6 +6,14 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.0-beta.9 - 2026-12-13
+> The new mod menu now opens reliably in-game (fixing the invisible menu on F4 in the 0.3 Default Mod). VODKA's `--runtime` CLI launch and Bake/Clear Shaders buttons now work with VODKA's own commands and folders, and custom `.cmd`/shell wrapper scripts no longer trigger a false "can't load into cmd.exe" warning.
+
+- **New mod menu & Default Mod (0.3.0-beta.9)**: replaced the menu banner's JPEG tag (which GTA VI's Scaleform does not decode) with lossless paletted RGBA (`DefineBitsLossless2`) and removed the `defaultTextFormat` read that could crash Scaleform, fixing `"the movie didn't take the update"` on F4. Rebuilt the bundled Default Mod so beta testers get the working menu on next start.
+- **VODKA CLI `--runtime`**: `viper --runtime <vodka.exe>` now absolutizes relative paths (and resolves names on `PATH`) before changing into the game folder, and includes the `--runtime` executable in the loader pass so `<vodka_dir>\mods\viper_asi.dll` is installed even for one-off builds.
+- **VODKA Bake & Clear Shaders**: **Bake Shaders** now runs `vodka.exe prepare-shaders "<game_dir>" --pipelines` with VODKA's `LARP_*` launcher environment (also unwrapping `vodka-launcher.exe`), and **Clear Shaders** uses VODKA's cache directory fallback instead of VIctory's.
+- **Custom shell/script wrappers**: custom commands invoking `cmd.exe`, PowerShell, or `.cmd`/`.bat`/`.ps1` wrappers no longer show a false-positive `"VIper can't load into cmd.exe yet"` notice.
+
 ## v0.3.0-beta.8 - 2026-12-13
 > VIper now gets into VODKA: it goes into VODKA's own mods folder, also when you picked VODKA's launcher. When VIper can't get into a runtime, the launcher says so instead of starting the game quietly without mods.
 
