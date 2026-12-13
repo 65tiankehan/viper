@@ -43,6 +43,10 @@ export function isDefaultTrainer(stem: string): boolean {
   return stem.toLowerCase() === "viper_trainer";
 }
 
+export function isMultiplayerMod(stem: string): boolean {
+  return stem.toLowerCase() === "viper_multiplayer";
+}
+
 export function isUtilityModWithoutMenu(stem: string): boolean {
   const lower = stem.toLowerCase();
   return lower === "viper_kbm" || lower === "viper_hotload";
@@ -167,9 +171,24 @@ function normalizeKeyName(raw: string): string {
     right: "Right",
     pause: "Pause",
     capslock: "CapsLock",
+    semicolon: "Semicolon",
+    equal: "Equal",
+    equals: "Equal",
     comma: "Comma",
     minus: "Minus",
     period: "Period",
+    slash: "Slash",
+    "/": "Slash",
+    backquote: "Backquote",
+    grave: "Backquote",
+    tilde: "Backquote",
+    bracketleft: "BracketLeft",
+    lbracket: "BracketLeft",
+    backslash: "Backslash",
+    bracketright: "BracketRight",
+    rbracket: "BracketRight",
+    quote: "Quote",
+    apostrophe: "Quote",
     numpadadd: "NumpadAdd",
     numpadplus: "NumpadAdd",
     numpadsubtract: "NumpadSubtract",
@@ -225,9 +244,17 @@ function keyboardEventToChord(e: KeyboardEvent): string | null {
       ArrowRight: "Right",
       Pause: "Pause",
       CapsLock: "CapsLock",
+      Semicolon: "Semicolon",
+      Equal: "Equal",
       Comma: "Comma",
       Minus: "Minus",
       Period: "Period",
+      Slash: "Slash",
+      Backquote: "Backquote",
+      BracketLeft: "BracketLeft",
+      Backslash: "Backslash",
+      BracketRight: "BracketRight",
+      Quote: "Quote",
     };
     keyName = codeMap[code] ?? null;
   }
@@ -243,7 +270,7 @@ function keyboardEventToChord(e: KeyboardEvent): string | null {
 function prettifyAction(action: string): string {
   const known = TRAINER_OPTIONAL_ACTIONS.find((a) => a.action === action);
   if (known) return known.label();
-  if (action === "menu") return t("keys.tag.modMenu");
+  if (action === "menu" || action === "mp_menu") return t("keys.tag.modMenu");
   return action
     .split("_")
     .filter(Boolean)
@@ -310,16 +337,27 @@ export function KeyBindings({
     for (const mod of sortedMods) {
       const keys = parseKeysSection(mod.configText || "");
       const trainer = isDefaultTrainer(mod.name);
+      const multiplayer = isMultiplayerMod(mod.name);
       const utility = isUtilityModWithoutMenu(mod.name);
+      const menuAction = multiplayer ? "mp_menu" : "menu";
 
-      if (!utility || keys.menu !== undefined) {
-        const rawMenu = keys.menu !== undefined ? keys.menu : trainer ? "F4, M" : "none";
+      if (!utility || keys[menuAction] !== undefined || keys.menu !== undefined) {
+        const rawMenu =
+          keys[menuAction] !== undefined
+            ? keys[menuAction]
+            : keys.menu !== undefined
+              ? keys.menu
+              : trainer
+                ? "F4, M"
+                : multiplayer
+                  ? "F5"
+                  : "none";
         const chords = parseBindingChords(rawMenu);
         const menuEntry: BindingEntry = {
           modName: mod.name,
           modDisplayName: mod.displayName,
           enabled: mod.enabled,
-          action: "menu",
+          action: menuAction,
           actionLabel: trainer ? t("keys.tag.trainerMenu") : t("keys.tag.modMenu"),
           chords,
           rawBinding: chords.length > 0 ? chords.join(", ") : "none",
@@ -351,7 +389,7 @@ export function KeyBindings({
       }
 
       for (const [action, rawVal] of Object.entries(keys)) {
-        if (action === "menu") continue;
+        if (action === menuAction || (multiplayer && action === "menu")) continue;
         if (trainer && TRAINER_OPTIONAL_ACTIONS.some((o) => o.action === action)) continue;
         const chords = parseBindingChords(rawVal);
         const entry: BindingEntry = {
