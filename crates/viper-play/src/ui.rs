@@ -2609,21 +2609,83 @@ fn mods_base() -> PathBuf {
     viper_patch::loader::home().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Background 3D phone surface supervisor (and companion `mp-link` forwarder, if installed) when
-/// the launcher GUI stays open beside a live game (e.g. VODKA/Clancy or `--attach`).
-static LIVE_SURFACE: Mutex<Option<(u32, crate::surface_host::SurfaceSupervisor, crate::CompanionLinkGuard)>> =
-    Mutex::new(None);
+struct LiveSession {
+    pid: u32,
+    surface: crate::surface_host::SurfaceSupervisor,
+    link: crate::CompanionLinkGuard,
+    beta_logs: crate::beta_logs::PeriodicBetaLogs,
+    program_dir: PathBuf,
+    game_dir: PathBuf,
+    runtime_label: String,
+}
 
-/// Stops any background 3D phone surface supervisor and companion `mp-link` owned by the launcher GUI.
-pub fn stop_live_surface() {
-    if let Some((_, sup, mut link)) = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        sup.stop();
-        link.stop();
+impl LiveSession {
+    fn stop_without_final_upload(mut self) {
+        self.surface.stop();
+        self.link.stop();
+        self.beta_logs.stop();
+    }
+
+    fn finish_after_game_exit(mut self) {
+        self.surface.stop();
+        self.link.stop();
+        if self.beta_logs.is_enabled() {
+            std::thread::spawn(move || {
+                self.beta_logs.stop();
+                let sid = self.beta_logs.effective_session_id(Some(self.pid));
+                if let Some(log_id) = crate::beta_logs::upload_session_logs_for_session(
+                    &self.program_dir,
+                    &self.game_dir,
+                    &self.runtime_label,
+                    None,
+                    Some(&sid),
+                ) {
+                    println!("beta logs uploaded: {log_id} (24h retention)");
+                }
+            });
+        } else {
+            self.beta_logs.stop();
+        }
+    }
+
+    /// Runs synchronously after the launcher window was closed while a game is still running:
+    /// keeps 3D phone surface, companion `mp-link`, and post-exit crash/log upload alive until
+    /// `self.pid` closes, then uploads the final exit bundle and returns.
+    fn wait_in_background_until_game_exit(mut self) {
+        let exit_code = crate::attach::wait_exit(self.pid);
+        self.surface.stop();
+        self.link.stop();
+        self.beta_logs.stop();
+        if self.beta_logs.is_enabled() {
+            let sid = self.beta_logs.effective_session_id(Some(self.pid));
+            if let Some(log_id) = crate::beta_logs::upload_session_logs_for_session(
+                &self.program_dir,
+                &self.game_dir,
+                &self.runtime_label,
+                exit_code,
+                Some(&sid),
+            ) {
+                println!("beta logs uploaded: {log_id} (24h retention)");
+            }
+        }
     }
 }
 
-/// Ensures a background 3D phone surface supervisor (and companion `mp-link`, if installed) is
-/// running while `running` names a live game, and tears both down as soon as the game exits.
+/// Background 3D phone surface supervisor, companion `mp-link` forwarder, and periodic beta log
+/// uploader when the launcher GUI stays open beside a live game (e.g. VODKA/Clancy or `--attach`).
+static LIVE_SURFACE: Mutex<Option<LiveSession>> = Mutex::new(None);
+
+/// Stops any background 3D phone surface supervisor, companion `mp-link`, and periodic beta log
+/// uploader owned by the launcher GUI.
+pub fn stop_live_surface() {
+    if let Some(live) = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        live.stop_without_final_upload();
+    }
+}
+
+/// Ensures a background 3D phone surface supervisor, companion `mp-link`, and periodic beta log
+/// uploader are running while `running` names a live game, and tears them down as soon as the
+/// game exits (uploading a final beta log snapshot on exit when enabled).
 fn sync_live_surface(
     running: Option<&viper_patch::loader::StatusFile>,
     fallback_game_dir: Option<&Path>,
@@ -2633,12 +2695,11 @@ fn sync_live_surface(
     let mut slot = LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner());
     match live {
         Some(st) => {
-            if slot.as_ref().is_some_and(|(pid, _, _)| *pid == st.pid) {
+            if slot.as_ref().is_some_and(|s| s.pid == st.pid) {
                 return;
             }
-            if let Some((_, old, mut old_link)) = slot.take() {
-                old.stop();
-                old_link.stop();
+            if let Some(old) = slot.take() {
+                old.finish_after_game_exit();
             }
             let program_dir = viper_patch::cli::program_dir();
             let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
@@ -2652,20 +2713,40 @@ fn sync_live_surface(
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(PathBuf::from);
+            let runtime_label = Path::new(&st.runtime_exe)
+                .file_name()
+                .filter(|n| !n.is_empty())
+                .map(|n| format!("live:{}", n.to_string_lossy()))
+                .unwrap_or_else(|| "live".to_string());
             let link = crate::start_companion_mp_link(&viper_home, &game_dir, &program_dir);
-            let sup = crate::surface_host::SurfaceSupervisor::start(
-                game_dir,
-                program_dir,
+            let surface = crate::surface_host::SurfaceSupervisor::start(
+                game_dir.clone(),
+                program_dir.clone(),
                 viper_home,
                 runtime_dir,
                 offline_mode,
             );
-            *slot = Some((st.pid, sup, link));
+            let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+            let beta_logs = crate::beta_logs::PeriodicBetaLogs::start(
+                program_dir.clone(),
+                game_dir.clone(),
+                runtime_label.clone(),
+                Some(st.pid),
+                beta_enabled,
+            );
+            *slot = Some(LiveSession {
+                pid: st.pid,
+                surface,
+                link,
+                beta_logs,
+                program_dir,
+                game_dir,
+                runtime_label,
+            });
         }
         None => {
-            if let Some((_, old, mut old_link)) = slot.take() {
-                old.stop();
-                old_link.stop();
+            if let Some(old) = slot.take() {
+                old.finish_after_game_exit();
             }
         }
     }
@@ -5713,6 +5794,65 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             PAINT_BG.load(Ordering::Relaxed) as LRESULT
         }
         WM_CLOSE => {
+            // If an externally launched game is currently running beside this launcher, close and
+            // destroy the window immediately (so reopening viper.exe works cleanly), release any
+            // held title, and stay silently in the background until that game exits so phone
+            // surfaces, companion mp-link, and the final exit/crash beta log upload still run.
+            let active_live = if PAINT_FAILED.load(Ordering::Relaxed) {
+                None
+            } else {
+                LIVE_SURFACE.lock().unwrap_or_else(|e| e.into_inner()).take()
+            };
+            if let Some(live) = active_live {
+                crate::attach::let_go();
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+                unsafe { DestroyWindow(hwnd) };
+                live.wait_in_background_until_game_exit();
+                std::process::exit(0);
+            }
+            let attached_pid = if PAINT_FAILED.load(Ordering::Relaxed) {
+                0
+            } else {
+                crate::attach::ATTACHED.load(Ordering::Acquire)
+            };
+            if attached_pid != 0 {
+                let (offline_mode, fallback_game_dir) = {
+                    let s = state();
+                    (s.offline_mode, s.game_dir.clone())
+                };
+                let program_dir = viper_patch::cli::program_dir();
+                if !offline_mode && viper_patch::update::is_beta_tester(&program_dir) {
+                    crate::attach::let_go();
+                    unsafe { ShowWindow(hwnd, SW_HIDE) };
+                    unsafe { DestroyWindow(hwnd) };
+                    let viper_home = viper_patch::loader::home().unwrap_or_else(|| program_dir.clone());
+                    let st = viper_patch::loader::status_of(&viper_home, attached_pid);
+                    let game_dir = st
+                        .as_ref()
+                        .filter(|s| !s.game_exe.is_empty())
+                        .and_then(|s| Path::new(&s.game_exe).parent().map(PathBuf::from))
+                        .or(fallback_game_dir)
+                        .unwrap_or_else(|| program_dir.clone());
+                    let rt_label = st
+                        .as_ref()
+                        .filter(|s| !s.runtime_exe.is_empty())
+                        .and_then(|s| Path::new(&s.runtime_exe).file_name())
+                        .map(|n| format!("attach:{}", n.to_string_lossy()))
+                        .unwrap_or_else(|| "attach".to_string());
+                    let exit_code = crate::attach::wait_exit(attached_pid);
+                    let sid = crate::beta_logs::core_session_id(attached_pid);
+                    if let Some(log_id) = crate::beta_logs::upload_session_logs_for_session(
+                        &program_dir,
+                        &game_dir,
+                        &rt_label,
+                        exit_code,
+                        sid.as_deref(),
+                    ) {
+                        println!("beta logs uploaded: {log_id} (24h retention)");
+                    }
+                    std::process::exit(0);
+                }
+            }
             stop_live_surface();
             if PAINT_FAILED.load(Ordering::Relaxed) {
                 unsafe { DestroyWindow(hwnd) };

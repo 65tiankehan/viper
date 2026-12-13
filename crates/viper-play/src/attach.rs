@@ -135,24 +135,34 @@ pub fn play() -> Option<u32> {
     Some(pid)
 }
 
-/// Waits until process `pid` exits (used to keep the 3D phone surface host alive for an attached
-/// game and cleanly terminate it as soon as the game closes).
+/// Waits until process `pid` exits (used to keep the 3D phone surface host and periodic beta log
+/// uploader alive for an attached game and cleanly terminate them as soon as the game closes).
+/// Returns the Windows process exit code when available.
 #[cfg(windows)]
-pub fn wait_exit(pid: u32) {
+pub fn wait_exit(pid: u32) -> Option<i32> {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE,
+    };
     // SAFETY: handle is opened and closed cleanly within this function.
     unsafe {
-        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if !h.is_null() {
-            WaitForSingleObject(h, INFINITE);
-            CloseHandle(h);
+        let h = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
         }
+        WaitForSingleObject(h, INFINITE);
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(h, &mut code) != 0;
+        CloseHandle(h);
+        ok.then_some(code as i32)
     }
 }
 
 #[cfg(not(windows))]
-pub fn wait_exit(_pid: u32) {}
+pub fn wait_exit(_pid: u32) -> Option<i32> {
+    None
+}
 
 /// The launcher is closing: a held title goes on at once (not 10 s later).
 pub fn let_go() {

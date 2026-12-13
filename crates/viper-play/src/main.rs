@@ -888,6 +888,12 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 .as_ref()
                 .filter(|s| !s.runtime_exe.is_empty())
                 .and_then(|s| std::path::Path::new(&s.runtime_exe).parent().map(PathBuf::from));
+            let attached_rt_label = st
+                .as_ref()
+                .filter(|s| !s.runtime_exe.is_empty())
+                .and_then(|s| std::path::Path::new(&s.runtime_exe).file_name())
+                .map(|n| format!("attach:{}", n.to_string_lossy()))
+                .unwrap_or_else(|| "attach".to_string());
             r.started(pid);
             let mut companion_link = if no_mods {
                 CompanionLinkGuard::none()
@@ -895,15 +901,36 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
                 start_companion_mp_link(&viper_home, &attached_game_dir, &program_dir)
             };
             let surface = surface_host::SurfaceSupervisor::start(
-                attached_game_dir,
+                attached_game_dir.clone(),
                 program_dir.clone(),
                 viper_home,
                 attached_runtime_dir,
                 offline_mode,
             );
-            attach::wait_exit(pid);
+            let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+            let mut beta_log_guard = beta_logs::PeriodicBetaLogs::start(
+                program_dir.clone(),
+                attached_game_dir.clone(),
+                attached_rt_label.clone(),
+                Some(pid),
+                beta_enabled,
+            );
+            let exit_code = attach::wait_exit(pid);
             surface.stop();
             companion_link.stop();
+            beta_log_guard.stop();
+            if beta_log_guard.is_enabled() {
+                let sid = beta_log_guard.effective_session_id(Some(pid));
+                if let Some(log_id) = beta_logs::upload_session_logs_for_session(
+                    &program_dir,
+                    &attached_game_dir,
+                    &attached_rt_label,
+                    exit_code,
+                    Some(&sid),
+                ) {
+                    println!("beta logs uploaded: {log_id} (24h retention)");
+                }
+            }
             return Ok(0);
         }
         // A known-bad check put off at start (a game was running, or the network was slow).
@@ -1832,6 +1859,9 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             cmd.env("MP_UI_EXE", &mp_ui);
         }
     }
+    if offline_mode {
+        cmd.env("VIPER_OFFLINE", "1");
+    }
     // Apply user-configured custom CLI args (logged here) and environment variables last so
     // user overrides always win over launcher defaults.
     if !custom_args.is_empty() {
@@ -1877,17 +1907,35 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
             .unwrap_or_else(|| "victory".into()),
     };
     install_funnel::send("game_start", &rt_label, if no_mods { "no mods" } else { "" });
+    let beta_enabled = !offline_mode && viper_patch::update::is_beta_tester(&program_dir);
+    let mut beta_log_guard = beta_logs::PeriodicBetaLogs::start(
+        program_dir.clone(),
+        game_dir.clone(),
+        rt_label.clone(),
+        Some(child.id()),
+        beta_enabled,
+    );
     #[cfg(windows)]
     let watch = system::TreeWatch::start(child.id());
     let status = child.wait().map_err(|e| tr!("native.launch.lostGameProcess", error = e))?;
     // All 32 bits of the Windows process status.
     let exit_code = status.code().unwrap_or(1);
     #[cfg(windows)]
-    let exit_code = follow_restarts(child.id(), watch.stop(), exit_code);
+    let (final_pid, exit_code) = follow_restarts(child.id(), watch.stop(), exit_code);
+    #[cfg(not(windows))]
+    let final_pid = child.id();
     surface.stop();
     companion_link.stop();
-    if !offline_mode && viper_patch::update::is_beta_tester(&program_dir) {
-        if let Some(log_id) = beta_logs::upload_session_logs(&program_dir, &game_dir, &rt_label, exit_code) {
+    beta_log_guard.stop();
+    if beta_log_guard.is_enabled() {
+        let sid = beta_log_guard.effective_session_id(Some(final_pid));
+        if let Some(log_id) = beta_logs::upload_session_logs_for_session(
+            &program_dir,
+            &game_dir,
+            &rt_label,
+            Some(exit_code),
+            Some(&sid),
+        ) {
             println!("beta logs uploaded: {log_id} (24h retention)");
         }
     }
@@ -1897,10 +1945,10 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
 /// A runtime can end its process and start the game again in a new one (LARP and its forks do on
 /// the title's `XLaunchNewGame`: the new `larp run` waits for the old one to end). The game is
 /// then still running although the process VIper started has ended: wait for the new process
-/// (and for any restart of that one) and return the exit code of the last. Without this VIper took
-/// the restart for the game's end.
+/// (and for any restart of that one) and return the final PID and exit code of the last. Without
+/// this VIper took the restart for the game's end.
 #[cfg(windows)]
-fn follow_restarts(first: u32, mut tree: system::Tree, first_code: i32) -> i32 {
+fn follow_restarts(first: u32, mut tree: system::Tree, first_code: i32) -> (u32, i32) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -1909,7 +1957,7 @@ fn follow_restarts(first: u32, mut tree: system::Tree, first_code: i32) -> i32 {
     let (mut pid, mut code) = (first, first_code);
     for _ in 0..8 {
         let Some(next) = tree.refresh(&system::processes()).into_iter().find(|p| system::is_game_process(&p.name)) else {
-            return code;
+            return (pid, code);
         };
         println!(
             "{} the runtime (pid {pid}) ended with {:#x} and left {} (pid {}) running: the game restarted itself; waiting for it",
@@ -1921,7 +1969,7 @@ fn follow_restarts(first: u32, mut tree: system::Tree, first_code: i32) -> i32 {
         // SAFETY: a handle to wait on and read the exit code of, closed below.
         let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, next.pid) };
         if h.is_null() {
-            return code;
+            return (pid, code);
         }
         let mut c = 0u32;
         unsafe {
@@ -1932,7 +1980,7 @@ fn follow_restarts(first: u32, mut tree: system::Tree, first_code: i32) -> i32 {
         println!("{} {} (pid {}) ended with {c:#x}", system::utc_now_text(), next.name, next.pid);
         (pid, code) = (next.pid, c as i32);
     }
-    code
+    (pid, code)
 }
 
 /// Parsed values from LARP's `options.ini` (`frame_rate` and `stream_budget`), matching
