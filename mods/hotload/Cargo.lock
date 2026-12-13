@@ -10,7 +10,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "viper"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "viper-rt",
 ]
@@ -24,11 +24,11 @@ dependencies = [
 
 [[package]]
 name = "viper-layout"
-version = "0.3.8"
+version = "0.3.9"
 
 [[package]]
 name = "viper-rt"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "libm",
  "viper-layout",

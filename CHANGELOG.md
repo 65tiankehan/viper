@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.9 - 2026-12-13
+> Automatic crash report and session log uploads now have their own dedicated **Autosend Crash Reports & Logs** toggle right below **Become Beta Tester**, so anyone can opt in or out independently of the beta release channel. Also fixes multiplayer menu key remapping (`mp_menu` vs `menu`) and adds support for Slash/OEM keys.
+
+- **Separate "Autosend Crash Reports & Logs" toggle**: decoupled automatic 60 s in-game and post-exit/crash log uploads (`upload_logs` in `.viper-update-state.toml`, respected by both `viper_core.dll` and `viper.exe`) from **Become Beta Tester**, placed directly beneath it in the launcher drawer across all 29 languages (existing Beta Testers keep log uploads enabled until toggled off).
+- **Multiplayer key remapping & OEM keys**: fixed `mp_menu` vs `menu` keybind remapping and added support for Slash and OEM keys in the keybind editor and runtime.
+
 ## v0.3.8 - 2026-12-13
 > Beta Tester session logs now upload automatically every 60 seconds directly from `viper_core.dll` while the game is running — working across every launch method (`viper.exe`, VODKA, Clancy, AmerLauncher, LARP, or even with the launcher closed). Legacy game-folder `viper.log` and `multiplayer.log` files are now included automatically too.
 
