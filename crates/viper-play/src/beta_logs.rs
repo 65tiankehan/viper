@@ -1,13 +1,15 @@
 //! Automatic anonymized session/crash log upload for Beta Testers (24-hour server retention,
 //! hard 256 KB server cap). Runs best-effort after the game exits; never blocks or fails launch.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 const UPLOAD_URL: &str = "https://viper-mods.com/api/beta-logs";
 const MAX_VIPER_LOG_BYTES: usize = 96 * 1024;
 const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
+const MAX_MOD_LOG_FILES: usize = 12;
+const MAX_COLLECTED_VIPER_BYTES: usize = 152 * 1024;
 const MAX_LAUNCHER_LOG_BYTES: usize = 40 * 1024;
 const MAX_JSON_BODY_BYTES: usize = 240 * 1024;
 
@@ -77,6 +79,39 @@ pub fn redact_log(input: &str) -> String {
                 i += 1;
             }
             continue;
+        }
+        // Redact Unix `/home/<name>/` or `/Users/<name>/` (Wine/Proton/macOS logs)
+        if bytes[i] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+            let prefix = if i + 6 < bytes.len()
+                && bytes[i + 1..i + 5].eq_ignore_ascii_case(b"home")
+                && bytes[i + 5] == b'/'
+            {
+                Some((6usize, "home"))
+            } else if i + 7 < bytes.len()
+                && bytes[i + 1..i + 6].eq_ignore_ascii_case(b"users")
+                && bytes[i + 6] == b'/'
+            {
+                Some((7usize, "Users"))
+            } else {
+                None
+            };
+            if let Some((skip, dir)) = prefix {
+                out.push('/');
+                out.push_str(dir);
+                out.push('/');
+                out.push_str("<user>");
+                i += skip;
+                while i < bytes.len()
+                    && bytes[i] != b'/'
+                    && bytes[i] != b'\\'
+                    && !bytes[i].is_ascii_whitespace()
+                    && bytes[i] != b'"'
+                    && bytes[i] != b'\''
+                {
+                    i += 1;
+                }
+                continue;
+            }
         }
         // Advance one UTF-8 char.
         let ch = input[i..].chars().next().unwrap();
@@ -218,8 +253,8 @@ fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
         }
         // Newest mod logs first so the most relevant session logs fit inside the cap.
         logs.sort_by(|a, b| b.0.cmp(&a.0));
-        for (_, name, path) in logs.into_iter().take(8) {
-            if out.len() >= MAX_VIPER_LOG_BYTES + 32 * 1024 {
+        for (_, name, path) in logs.into_iter().take(MAX_MOD_LOG_FILES) {
+            if out.len() >= MAX_COLLECTED_VIPER_BYTES {
                 break;
             }
             let tail = read_tail(&path, MAX_MOD_LOG_BYTES);
@@ -234,6 +269,22 @@ fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
         }
     }
     redact_log(&out)
+}
+
+/// Builds the curl `-K -` stdin configuration for beta-log uploads.
+///
+/// Always sets `Content-Type: application/json`, and includes `Authorization: Bearer <token>`
+/// when a valid session token is present. Invalid tokens (containing quotes, backslashes,
+/// whitespace, or control characters) are ignored so the upload still succeeds anonymously and
+/// can never inject curl config directives.
+fn build_curl_config(token: Option<&str>) -> String {
+    let mut cfg = String::from("header = \"Content-Type: application/json\"\n");
+    if let Some(t) = token.filter(|t| crate::account::is_token(t)) {
+        cfg.push_str("header = \"Authorization: Bearer ");
+        cfg.push_str(t);
+        cfg.push_str("\"\n");
+    }
+    cfg
 }
 
 /// Best-effort upload of the session's redacted `viper.log` + per-mod `mods/*.log` +
@@ -293,20 +344,31 @@ pub fn upload_session_logs(
     let tmp_path = std::env::temp_dir().join(format!("viper-betalog-{}.json", std::process::id()));
     std::fs::write(&tmp_path, &body).ok()?;
 
+    // Read the player's viper-mods.com session token (Windows Credential Manager) and pass it
+    // strictly via curl stdin (`-K -`), never on the command line, disk, or logs.
+    let token = crate::account::load_token();
+    let curl_config = build_curl_config(token.as_deref());
+
     let mut cmd = Command::new("curl");
+    #[cfg(windows)]
+    cmd.arg("--ssl-revoke-best-effort");
     cmd.args([
         "-fsS",
+        "--proto",
+        "=https",
+        "--tlsv1.2",
         "--max-time",
         "6",
         "-X",
         "POST",
-        "-H",
-        "Content-Type: application/json",
+        "-K",
+        "-",
         "--data-binary",
     ])
     .arg(format!("@{}", tmp_path.display()))
+    .arg("--")
     .arg(UPLOAD_URL)
-    .stdin(Stdio::null())
+    .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
     #[cfg(windows)]
@@ -315,7 +377,15 @@ pub fn upload_session_logs(
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
-    let output = cmd.output().ok();
+    let output = match cmd.spawn() {
+        Ok(mut child) => {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(curl_config.as_bytes());
+            }
+            child.wait_with_output().ok()
+        }
+        Err(_) => None,
+    };
     let _ = std::fs::remove_file(&tmp_path);
     let out = output?;
     if !out.status.success() {
@@ -329,22 +399,52 @@ pub fn upload_session_logs(
 mod tests {
     use super::*;
 
-    /// "Users", split so this file holds no literal user-profile path.
+    /// "Users" and "home", split so this file holds no literal user-profile path.
     const U: &str = concat!("Use", "rs");
+    const H: &str = concat!("ho", "me");
 
     #[test]
     fn redacts_windows_usernames_and_dev_tokens() {
         let token = format!("vpr_{}", "a".repeat(64));
         let raw = format!(
-            "Loading C:\\{U}\\Alice\\Desktop\\GTA6\\mods\\foo.dll with token {token} and D:/{U}/Bob/test"
+            "Loading C:\\{U}\\Alice\\Desktop\\GTA6\\mods\\foo.dll with token {token} and D:/{U}/Bob/test and /{H}/carol/game and /{U}/dave/app"
         );
         let cleaned = redact_log(&raw);
         assert!(!cleaned.contains("Alice"));
         assert!(!cleaned.contains("Bob"));
+        assert!(!cleaned.contains("carol"));
+        assert!(!cleaned.contains("dave"));
         assert!(!cleaned.contains(&token));
         assert!(cleaned.contains(&format!("C:\\{U}\\<user>\\Desktop\\GTA6\\mods\\foo.dll")));
         assert!(cleaned.contains("vpr_<redacted>"));
         assert!(cleaned.contains(&format!("D:/{U}/<user>/test")));
+        assert!(cleaned.contains(&format!("/{H}/<user>/game")));
+        assert!(cleaned.contains(&format!("/{U}/<user>/app")));
+    }
+
+    #[test]
+    fn curl_config_formats_bearer_header_and_rejects_unsafe_tokens() {
+        let anon = build_curl_config(None);
+        assert_eq!(anon, "header = \"Content-Type: application/json\"\n");
+
+        let authed = build_curl_config(Some("tok_0123456789abcdef_-.~"));
+        assert_eq!(
+            authed,
+            "header = \"Content-Type: application/json\"\nheader = \"Authorization: Bearer tok_0123456789abcdef_-.~\"\n"
+        );
+
+        // Quotes, newlines, backslashes, spaces, or short strings can never inject curl options.
+        for bad in [
+            "",
+            "short",
+            "tok\"injected\nurl = https://evil.example",
+            "tok_12345678\r\nheader = X-Evil: 1",
+            "tok_12345678\\escape",
+            "tok_1234 5678",
+        ] {
+            let cfg = build_curl_config(Some(bad));
+            assert_eq!(cfg, "header = \"Content-Type: application/json\"\n", "must reject {bad:?}");
+        }
     }
 
     #[test]
@@ -380,11 +480,16 @@ mod tests {
     fn collects_viper_and_per_mod_logs_redacted() {
         let dir = std::env::temp_dir().join(format!("viper-modlogs-test-{}", std::process::id()));
         let mods_dir = dir.join("mods");
+        let logs_dir = dir.join("logs");
         std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        std::fs::write(logs_dir.join("viper-core.log"), "core init ok\n").unwrap();
         std::fs::write(dir.join("viper.log"), format!("boot C:\\{U}\\Bob\\game\n")).unwrap();
         std::fs::write(mods_dir.join("npc_slot_unequip.log"), "stripped 4 peds\n").unwrap();
         let out = collect_viper_and_mod_logs(&dir);
         let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.contains("--- viper-core.log ---"));
+        assert!(out.contains("core init ok"));
         assert!(out.contains(&format!("boot C:\\{U}\\<user>\\game")));
         assert!(out.contains("=== mods/npc_slot_unequip.log ==="));
         assert!(out.contains("stripped 4 peds"));

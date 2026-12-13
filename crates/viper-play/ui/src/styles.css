@@ -4316,7 +4316,22 @@ button {
   overflow-wrap: anywhere;
 }
 
-/* Player account (store header) and paid mods. */
+/* Player account (drawer & store header) and paid mods. */
+.drawer-account {
+  display: flex;
+  margin-bottom: 4px;
+}
+
+.drawer-account .account-chip {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.drawer-account > button {
+  width: 100%;
+  justify-content: center;
+}
+
 .account-chip {
   display: inline-flex;
   align-items: center;

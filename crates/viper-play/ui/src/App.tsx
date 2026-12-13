@@ -3198,6 +3198,10 @@ export default function App() {
             </div>
             )}
 
+            <div className="drawer-account">
+              <AccountChip account={state.account} onSignIn={openAccount} />
+            </div>
+
             {state.betaVisible && (
               <label className="beta-toggle">
                 <input
