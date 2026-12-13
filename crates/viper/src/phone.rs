@@ -301,6 +301,7 @@ pub(crate) struct PhoneRuntime {
     web_mode: bool,
     was_active: bool,
     closing_until: u64,
+    suppress_veh_exit_until: u64,
     last_heartbeat_ms: u64,
     last_tick_ms: u64,
     keys: KeyPresses,
@@ -319,6 +320,7 @@ impl PhoneRuntime {
             web_mode: true,
             was_active: false,
             closing_until: 0,
+            suppress_veh_exit_until: 0,
             last_heartbeat_ms: 0,
             last_tick_ms: 0,
             keys: KeyPresses::new(),
@@ -349,7 +351,18 @@ impl PhoneRuntime {
         pad_state: &PadState,
         now: u64,
     ) -> bool {
-        if !self.was_active || !self.web_mode || !surface::is_phone_rendering(now) {
+        let phone_rendering = surface::is_phone_rendering(now);
+        if phone_rendering && (pad_state.buttons & pad::BTN_Y) != 0 {
+            self.suppress_veh_exit_until = now.saturating_add(650);
+        }
+        // Pressing Triangle/Y while the 3D phone is open toggles Web Phone <-> Stock UI.
+        // Suppress vehicle exit/enter on every tick while the phone is up (in BOTH web and
+        // stock modes) and briefly after releasing Y so toggling never jumps out of a car/heli.
+        if phone_rendering || now < self.suppress_veh_exit_until {
+            crate::controls::disable_raw(crate::controls::Control::named("INPUT_VEH_EXIT"));
+            crate::controls::disable_raw(crate::controls::Control::named("INPUT_ENTER"));
+        }
+        if !self.was_active || !self.web_mode || !phone_rendering {
             return false;
         }
         let close_down = table.is_down(Key::Backspace)
