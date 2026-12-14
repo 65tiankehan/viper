@@ -3221,14 +3221,17 @@ export default function App() {
               <img className="drawer-banner-img" src={viperBanner} alt="VIper Mods" />
             </button>
             <div className="drawer-banner-meta">
-              <button
-                type="button"
-                className="version-pill version-pill-btn"
-                title={t("app.drawer.viewChangelog")}
-                onClick={() => handleOpenTab("changelog")}
-              >
-                v{state.version}
-              </button>
+              <div className="drawer-version-group">
+                <span className="version-pill">v{state.version}</span>
+                <button
+                  type="button"
+                  className={`whats-new-link ${effectiveTab === "changelog" ? "active" : ""}`}
+                  title={t("app.drawer.viewChangelog")}
+                  onClick={() => handleOpenTab("changelog")}
+                >
+                  What&apos;s new?
+                </button>
+              </div>
               <button
                 type="button"
                 className="drawer-toggle"
@@ -3414,31 +3417,6 @@ export default function App() {
                 )}
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${effectiveTab === "changelog" ? "active" : ""}`}
-            onClick={() => handleOpenTab("changelog")}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
-              <rect
-                x="2.5"
-                y="2"
-                width="11"
-                height="12"
-                rx="1.8"
-                stroke="currentColor"
-                strokeWidth="1.4"
-              />
-              <path
-                d="M5.2 5.5H10.8M5.2 8.2H10.8M5.2 10.9H8.6"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-              />
-            </svg>
-            {drawerOpen && <span className="nav-label">{t("app.nav.changelog")}</span>}
           </button>
 
           {drawerOpen && <div className="nav-section-label">{t("app.nav.creators")}</div>}
