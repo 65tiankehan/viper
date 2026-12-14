@@ -113,7 +113,7 @@ pub use interior::Interior;
 pub use items::{Item, ItemInfo, Wallet};
 pub use menu::{Menu, MenuHandler, Page, Row};
 pub use ped_state::{DamageType, DeathState};
-pub use registry::{Mod, ModInfo};
+pub use registry::{Button, Mod, ModInfo};
 pub use scaleform::{GameMovie, Movie, MovieArg, MovieValue};
 pub use schedule::{Flow, Sequence, TaskId};
 pub use scripts::Script;
@@ -434,4 +434,124 @@ macro_rules! register {
             }
         };
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __buttons_join {
+    () => { "" };
+    ($x:expr) => { $x };
+    ($x:expr, $($rest:expr),+) => {
+        ::core::concat!($x, ",", $crate::__buttons_join!($($rest),+))
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __buttons_opt_str {
+    () => { "null" };
+    ($s:literal) => { ::core::stringify!($s) };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __buttons_opt_bool {
+    () => { "false" };
+    (true) => { "true" };
+    (false) => { "false" };
+}
+
+/// Statically declares a mod's bindable buttons in the `VIPER_BUTTONS` PE export so the VIper
+/// Launcher can display button names, optional descriptions, primary-button flags, and resolve
+/// priority-ordered default keybindings before the game launches.
+///
+/// ```ignore
+/// viper::buttons! {
+///     menu {
+///         name: "Open Menu",
+///         description: "Open or close the mod menu",
+///         defaults: ["Ctrl+Y", "Ctrl+P", "F9"],
+///         primary: true,
+///     },
+///     nitro {
+///         name: "Nitro Boost",
+///         description: "Give your current vehicle a speed burst",
+///         defaults: ["Ctrl+N", "Alt+N"],
+///     },
+/// }
+/// ```
+#[macro_export]
+macro_rules! buttons {
+    ($(
+        $id:ident {
+            name: $name:literal
+            $(, description: $desc:literal)?
+            $(, defaults: [$($def:literal),* $(,)?])?
+            $(, primary: $primary:tt)?
+            $(,)?
+        }
+    ),* $(,)?) => {
+        const __VIPER_BUTTONS_JSON: &str = ::core::concat!(
+            "[",
+            $crate::__buttons_join!(
+                $(
+                    ::core::concat!(
+                        "{\"id\":\"",
+                        ::core::stringify!($id),
+                        "\",\"name\":",
+                        ::core::stringify!($name),
+                        ",\"description\":",
+                        $crate::__buttons_opt_str!($($desc)?),
+                        ",\"defaults\":[",
+                        $crate::__buttons_join!($($(::core::stringify!($def)),*)?),
+                        "],\"primary\":",
+                        $crate::__buttons_opt_bool!($($primary)?),
+                        "}"
+                    )
+                ),*
+            ),
+            "]\0"
+        );
+
+        #[unsafe(no_mangle)]
+        #[used]
+        pub static VIPER_BUTTONS: [u8; __VIPER_BUTTONS_JSON.len()] = {
+            let mut buf = [0u8; __VIPER_BUTTONS_JSON.len()];
+            let src = __VIPER_BUTTONS_JSON.as_bytes();
+            let mut i = 0;
+            while i < src.len() {
+                buf[i] = src[i];
+                i += 1;
+            }
+            buf
+        };
+    };
+}
+
+#[cfg(test)]
+mod buttons_macro_tests {
+    mod sample {
+        crate::buttons! {
+            menu {
+                name: "Open Menu",
+                description: "Toggle the main menu",
+                defaults: ["Ctrl+Y", "Ctrl+P", "F9"],
+                primary: true,
+            },
+            quick_heal {
+                name: "Quick Heal",
+            },
+        }
+    }
+
+    #[test]
+    fn buttons_macro_emits_valid_nul_terminated_json() {
+        let raw = &sample::VIPER_BUTTONS;
+        assert_eq!(raw.last(), Some(&0u8));
+        let text = core::str::from_utf8(&raw[..raw.len() - 1]).unwrap();
+        assert_eq!(
+            text,
+            r#"[{"id":"menu","name":"Open Menu","description":"Toggle the main menu","defaults":["Ctrl+Y","Ctrl+P","F9"],"primary":true},{"id":"quick_heal","name":"Quick Heal","description":null,"defaults":[],"primary":false}]"#
+        );
+    }
 }

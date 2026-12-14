@@ -1,27 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import type { InstalledModItem } from "./App";
+import type { InstalledModItem, KeyRemapRule, ModButtonSpec } from "./App";
 import { getLanguage, t, tn, tx } from "./i18n";
 
-const F_KEYS = [
-  "F1",
-  "F2",
-  "F3",
-  "F4",
-  "F5",
-  "F6",
-  "F7",
-  "F8",
-  "F9",
-  "F10",
-  "F11",
-  "F12",
-] as const;
-
-const AUTO_ASSIGN_KEYS = ["F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"] as const;
-
-/** The Default Mod's optional actions; `label()` is read at render so a language switch shows at once. */
+/** The Default Mod's optional actions (fallback when an older trainer DLL lacks `VIPER_BUTTONS`). */
 const TRAINER_OPTIONAL_ACTIONS: { action: string; label: () => string }[] = [
   { action: "spawn_vehicle", label: () => t("keys.action.spawnVehicle") },
+  { action: "fix_vehicle", label: () => "Fix Vehicle" },
   { action: "give_weapons", label: () => t("keys.action.giveWeapons") },
   { action: "clear_wanted", label: () => t("keys.action.clearWanted") },
   { action: "never_wanted", label: () => t("keys.action.neverWanted") },
@@ -29,11 +13,11 @@ const TRAINER_OPTIONAL_ACTIONS: { action: string; label: () => string }[] = [
   { action: "spawn_companion", label: () => t("keys.action.spawnCompanion") },
   { action: "spawn_prop", label: () => t("keys.action.spawnProp") },
   { action: "teleport_waypoint", label: () => t("keys.action.teleportWaypoint") },
+  { action: "max_all_stats", label: () => "Max All Stats" },
   { action: "inspect", label: () => t("keys.action.inspect") },
   { action: "look", label: () => t("keys.action.look") },
 ];
 
-// Intl.ListFormat isn't in this project's TS lib yet; every WebView we run on has it.
 function joinList(items: string[], type: "conjunction" | "unit" = "conjunction"): string {
   const LF = (Intl as unknown as { ListFormat?: new (l: string, o: object) => { format(v: string[]): string } }).ListFormat;
   return LF ? new LF(getLanguage(), { style: "short", type }).format(items) : items.join(", ");
@@ -65,7 +49,7 @@ export function parseKeysSection(toml: string): Record<string, string> {
     const eq = line.indexOf("=");
     if (eq <= 0) continue;
     const rawKey = line.slice(0, eq).trim().toLowerCase();
-    let rawVal = line.slice(eq + 1).trim();
+    const rawVal = line.slice(eq + 1).trim();
     let val = "";
     if (rawVal.startsWith('"')) {
       const m = rawVal.match(/^"((?:\\.|[^"\\])*)"/);
@@ -188,7 +172,7 @@ function normalizeKeyName(raw: string): string {
 }
 
 /** Converts a browser `KeyboardEvent` into a VIper chord string, or `null` if modifier-only/unsupported. */
-function keyboardEventToChord(e: KeyboardEvent): string | null {
+export function keyboardEventToChord(e: KeyboardEvent): string | null {
   if (e.key === "Control" || e.key === "Shift" || e.key === "Alt" || e.key === "Meta") {
     return null;
   }
@@ -243,7 +227,7 @@ function keyboardEventToChord(e: KeyboardEvent): string | null {
 function prettifyAction(action: string): string {
   const known = TRAINER_OPTIONAL_ACTIONS.find((a) => a.action === action);
   if (known) return known.label();
-  if (action === "menu") return t("keys.tag.modMenu");
+  if (action === "menu") return "Primary Button";
   return action
     .split("_")
     .filter(Boolean)
@@ -251,51 +235,134 @@ function prettifyAction(action: string): string {
     .join(" ");
 }
 
-export interface BindingEntry {
+/** Returns all bindable buttons for a VIper mod (from `VIPER_BUTTONS` PE export, or inferred fallback). */
+function buttonsForMod(mod: InstalledModItem): ModButtonSpec[] {
+  if ((mod.framework || "viper").toLowerCase() === "vise") {
+    return [];
+  }
+  if (mod.buttons && mod.buttons.length > 0) {
+    return [...mod.buttons].sort((a, b) => (a.primary === b.primary ? 0 : a.primary ? -1 : 1));
+  }
+  const out: ModButtonSpec[] = [];
+  const trainer = isDefaultTrainer(mod.name);
+  const utility = isUtilityModWithoutMenu(mod.name);
+  if (!utility) {
+    out.push({
+      id: "menu",
+      name: trainer ? "Open Trainer Menu" : "Primary Button",
+      description: trainer ? "Open or close the VIper Trainer menu" : "Open this mod's main menu",
+      defaults: trainer ? ["F4", "M"] : [],
+      primary: true,
+    });
+  }
+  if (trainer) {
+    for (const opt of TRAINER_OPTIONAL_ACTIONS) {
+      out.push({
+        id: opt.action,
+        name: opt.label(),
+        description: null,
+        defaults: [],
+        primary: false,
+      });
+    }
+  }
+  const existing = parseKeysSection(mod.configText || "");
+  for (const id of Object.keys(existing)) {
+    if (!out.some((b) => b.id.toLowerCase() === id.toLowerCase())) {
+      out.push({
+        id,
+        name: prettifyAction(id),
+        description: null,
+        defaults: [],
+        primary: id === "menu",
+      });
+    }
+  }
+  return out;
+}
+
+export interface BindingCardItem {
+  kind: "button" | "remap";
+  keyId: string;
+  chords: string[];
   modName: string;
   modDisplayName: string;
   enabled: boolean;
-  action: string;
-  actionLabel: string;
-  chords: string[];
-  rawBinding: string;
-  isMenu: boolean;
-  isDefaultTrainer: boolean;
+  /** Button id (e.g. `"menu"`, `"nitro_boost"`) for native buttons. */
+  action?: string;
+  /** Button display name shown on the right. */
+  buttonName: string;
+  description?: string | null;
+  primary?: boolean;
+  isDefaultTrainer?: boolean;
+  /** Emulated key for remap cards. */
+  emulate?: string;
+  remapId?: string;
+  framework: string;
 }
 
 export interface KeyBindingsProps {
   installedMods: InstalledModItem[];
+  keyRemaps: KeyRemapRule[];
   onSetKeybind: (modName: string, action: string, binding: string) => void;
   onResetKeybind: (modName: string, action: string) => void;
   onAutoAssign: () => void;
+  onSaveKeyRemap: (rule: { id?: string; modName: string; trigger: string; emulate: string; label: string }) => void;
+  onDeleteKeyRemap: (id: string) => void;
 }
 
 export function KeyBindings({
   installedMods,
+  keyRemaps,
   onSetKeybind,
   onResetKeybind,
   onAutoAssign,
+  onSaveKeyRemap,
+  onDeleteKeyRemap,
 }: KeyBindingsProps) {
-  // Which `(modName, action)` is currently listening for a keypress
-  const [capturing, setCapturing] = useState<{ modName: string; action: string } | null>(null);
-  // A catalog key, translated at render.
-  const [captureError, setCaptureError] = useState<string | null>(null);
   const lang = getLanguage();
-  const [showTrainerOptional, setShowTrainerOptional] = useState(false);
-  const [selectedKeyFilter, setSelectedKeyFilter] = useState<string | null>(null);
+  // Live rebind capture on an existing card
+  const [capturing, setCapturing] = useState<
+    | { kind: "button"; modName: string; action: string }
+    | { kind: "remap-trigger"; rule: KeyRemapRule }
+    | null
+  >(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
 
-  const { menuEntries, otherEntries, keyUsage, conflicts } = useMemo(() => {
-    const menus: BindingEntry[] = [];
-    const others: BindingEntry[] = [];
-    const usage = new Map<string, BindingEntry[]>();
+  // "+ New Key Binding" modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKind, setModalKind] = useState<"button" | "remap">("button");
+  const [draftMod, setDraftMod] = useState("");
+  const [draftButtonId, setDraftButtonId] = useState("");
+  const [draftTrigger, setDraftTrigger] = useState("");
+  const [draftEmulate, setDraftEmulate] = useState("");
+  const [draftLabel, setDraftLabel] = useState("");
+  const [modalListening, setModalListening] = useState<"trigger" | "emulate" | null>(null);
 
-    const recordUsage = (entry: BindingEntry) => {
-      if (!entry.enabled) return;
-      for (const chord of entry.chords) {
-        const k = chord.toLowerCase();
-        const list = usage.get(k) ?? [];
-        list.push(entry);
-        usage.set(k, list);
+  const viperMods = useMemo(
+    () =>
+      installedMods
+        .filter((m) => (m.framework || "viper").toLowerCase() !== "vise" && !isUtilityModWithoutMenu(m.name))
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [installedMods],
+  );
+
+  const allRemappableMods = useMemo(
+    () => [...installedMods].sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [installedMods],
+  );
+
+  const { cards, keyUsage, conflicts } = useMemo(() => {
+    const items: BindingCardItem[] = [];
+    const usage = new Map<string, BindingCardItem[]>();
+
+    const record = (item: BindingCardItem) => {
+      if (!item.enabled) return;
+      for (const c of item.chords) {
+        const k = c.toLowerCase();
+        const arr = usage.get(k) ?? [];
+        arr.push(item);
+        usage.set(k, arr);
       }
     };
 
@@ -308,69 +375,93 @@ export function KeyBindings({
     });
 
     for (const mod of sortedMods) {
+      if ((mod.framework || "viper").toLowerCase() === "vise") continue;
       const keys = parseKeysSection(mod.configText || "");
       const trainer = isDefaultTrainer(mod.name);
-      const utility = isUtilityModWithoutMenu(mod.name);
+      const buttons = buttonsForMod(mod);
+      const buttonById = new Map<string, ModButtonSpec>(buttons.map((b) => [b.id.toLowerCase(), b]));
 
-      if (!utility || keys.menu !== undefined) {
-        const rawMenu = keys.menu !== undefined ? keys.menu : trainer ? "F4, M" : "none";
-        const chords = parseBindingChords(rawMenu);
-        const menuEntry: BindingEntry = {
-          modName: mod.name,
-          modDisplayName: mod.displayName,
-          enabled: mod.enabled,
-          action: "menu",
-          actionLabel: trainer ? t("keys.tag.trainerMenu") : t("keys.tag.modMenu"),
+      // Show every primary button (even if currently unbound) + any bound button/action.
+      const seenActions = new Set<string>();
+      for (const btn of buttons) {
+        const id = btn.id.toLowerCase();
+        const raw =
+          keys[id] !== undefined
+            ? keys[id]
+            : trainer && id === "menu"
+              ? "F4, M"
+              : "none";
+        const chords = parseBindingChords(raw);
+        if (!btn.primary && chords.length === 0) continue;
+        seenActions.add(id);
+        const item: BindingCardItem = {
+          kind: "button",
+          keyId: `btn:${mod.name}:${id}`,
           chords,
-          rawBinding: chords.length > 0 ? chords.join(", ") : "none",
-          isMenu: true,
+          modName: mod.name,
+          modDisplayName: mod.displayName || mod.name,
+          enabled: mod.enabled,
+          action: id,
+          buttonName: btn.name,
+          description: btn.description,
+          primary: btn.primary,
           isDefaultTrainer: trainer,
+          framework: "viper",
         };
-        menus.push(menuEntry);
-        recordUsage(menuEntry);
-      }
-
-      if (trainer) {
-        for (const opt of TRAINER_OPTIONAL_ACTIONS) {
-          const raw = keys[opt.action] ?? "none";
-          const chords = parseBindingChords(raw);
-          const entry: BindingEntry = {
-            modName: mod.name,
-            modDisplayName: mod.displayName,
-            enabled: mod.enabled,
-            action: opt.action,
-            actionLabel: opt.label(),
-            chords,
-            rawBinding: chords.length > 0 ? chords.join(", ") : "none",
-            isMenu: false,
-            isDefaultTrainer: true,
-          };
-          others.push(entry);
-          recordUsage(entry);
-        }
+        items.push(item);
+        record(item);
       }
 
       for (const [action, rawVal] of Object.entries(keys)) {
-        if (action === "menu") continue;
-        if (trainer && TRAINER_OPTIONAL_ACTIONS.some((o) => o.action === action)) continue;
+        const id = action.toLowerCase();
+        if (seenActions.has(id)) continue;
         const chords = parseBindingChords(rawVal);
-        const entry: BindingEntry = {
-          modName: mod.name,
-          modDisplayName: mod.displayName,
-          enabled: mod.enabled,
-          action,
-          actionLabel: prettifyAction(action),
+        if (chords.length === 0) continue;
+        const spec = buttonById.get(id);
+        const item: BindingCardItem = {
+          kind: "button",
+          keyId: `btn:${mod.name}:${id}`,
           chords,
-          rawBinding: chords.length > 0 ? chords.join(", ") : "none",
-          isMenu: false,
+          modName: mod.name,
+          modDisplayName: mod.displayName || mod.name,
+          enabled: mod.enabled,
+          action: id,
+          buttonName: spec?.name ?? prettifyAction(id),
+          description: spec?.description ?? null,
+          primary: spec?.primary ?? id === "menu",
           isDefaultTrainer: trainer,
+          framework: "viper",
         };
-        others.push(entry);
-        recordUsage(entry);
+        items.push(item);
+        record(item);
       }
     }
 
-    const conflictList: { chord: string; entries: BindingEntry[] }[] = [];
+    for (const rule of keyRemaps) {
+      const matched = installedMods.find(
+        (m) =>
+          m.file.toLowerCase() === rule.modName.toLowerCase() ||
+          m.name.toLowerCase() === rule.modName.toLowerCase(),
+      );
+      const chords = parseBindingChords(rule.trigger);
+      const item: BindingCardItem = {
+        kind: "remap",
+        keyId: `remap:${rule.id}`,
+        chords,
+        modName: rule.modName,
+        modDisplayName: matched?.displayName || rule.modName,
+        enabled: matched ? matched.enabled : true,
+        buttonName: rule.label || `Emulate ${rule.emulate}`,
+        description: `Intercepts ${rule.emulate} for ${rule.modName} only; pressing ${rule.trigger} emulates ${rule.emulate}`,
+        emulate: rule.emulate,
+        remapId: rule.id,
+        framework: matched?.framework || (rule.modName.toLowerCase().endsWith(".asi") ? "vise" : "viper"),
+      };
+      items.push(item);
+      record(item);
+    }
+
+    const conflictList: { chord: string; entries: BindingCardItem[] }[] = [];
     for (const [, list] of usage.entries()) {
       if (list.length > 1) {
         const displayChord =
@@ -379,16 +470,10 @@ export function KeyBindings({
       }
     }
 
-    return {
-      menuEntries: menus,
-      otherEntries: others,
-      keyUsage: usage,
-      conflicts: conflictList,
-    };
-    // `lang` re-runs this on a language switch so the action labels follow.
-  }, [installedMods, lang]);
+    return { cards: items, keyUsage: usage, conflicts: conflictList };
+  }, [installedMods, keyRemaps, lang]);
 
-  // Listen for keypress while capturing
+  // Capture key for inline card rebinding
   useEffect(() => {
     if (!capturing) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -406,180 +491,125 @@ export function KeyBindings({
         return;
       }
       setCaptureError(null);
-      onSetKeybind(capturing.modName, capturing.action, chord);
+      if (capturing.kind === "button") {
+        onSetKeybind(capturing.modName, capturing.action, chord);
+      } else {
+        onSaveKeyRemap({
+          id: capturing.rule.id,
+          modName: capturing.rule.modName,
+          trigger: chord,
+          emulate: capturing.rule.emulate,
+          label: capturing.rule.label,
+        });
+      }
       setCapturing(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [capturing, onSetKeybind]);
+  }, [capturing, onSetKeybind, onSaveKeyRemap]);
 
-  // Build ordered key tiles: F1-F12, M, plus any extra custom chords in use
-  const keyTiles = useMemo(() => {
-    const base: string[] = [...F_KEYS, "M"];
-    const baseSet = new Set(base.map((k) => k.toLowerCase()));
-    const extra: string[] = [];
-    for (const [lower, entries] of keyUsage.entries()) {
-      if (!baseSet.has(lower) && entries.length > 0) {
-        const display =
-          entries[0].chords.find((c) => c.toLowerCase() === lower) ?? lower.toUpperCase();
-        extra.push(display);
+  // Capture key inside "+ New Key Binding" modal
+  useEffect(() => {
+    if (!modalOpen || !modalListening) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setModalListening(null);
+        return;
       }
+      const chord = keyboardEventToChord(e);
+      if (!chord) return;
+      if (modalListening === "trigger") {
+        if (chord.toUpperCase() === "F1") {
+          setCaptureError("keys.capture.f1Reserved");
+          return;
+        }
+        setCaptureError(null);
+        setDraftTrigger(chord);
+      } else {
+        setDraftEmulate(chord);
+      }
+      setModalListening(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [modalOpen, modalListening]);
+
+  const openNewModal = (preferredKind: "button" | "remap" = "button") => {
+    setCaptureError(null);
+    setModalListening(null);
+    setDraftTrigger("");
+    setDraftEmulate("");
+    setDraftLabel("");
+    const kind = preferredKind === "button" && viperMods.length === 0 ? "remap" : preferredKind;
+    setModalKind(kind);
+    if (kind === "button" && viperMods.length > 0) {
+      const m = viperMods[0];
+      setDraftMod(m.name);
+      const btns = buttonsForMod(m);
+      setDraftButtonId(btns[0]?.id ?? "menu");
+    } else if (allRemappableMods.length > 0) {
+      const viseFirst = allRemappableMods.find((m) => (m.framework || "").toLowerCase() === "vise") ?? allRemappableMods[0];
+      setDraftMod(viseFirst.file);
+      setDraftButtonId("");
+    } else {
+      setDraftMod("");
+      setDraftButtonId("");
     }
-    extra.sort((a, b) => a.localeCompare(b));
-    return [...base, ...extra];
-  }, [keyUsage]);
-
-  const customOtherEntries = otherEntries.filter(
-    (e) => !e.isDefaultTrainer || e.chords.length > 0
-  );
-  const unboundTrainerOptional = otherEntries.filter(
-    (e) => e.isDefaultTrainer && e.chords.length === 0
-  );
-
-  const hasConflictFor = (entry: BindingEntry): boolean => {
-    if (!entry.enabled) return false;
-    return entry.chords.some((c) => (keyUsage.get(c.toLowerCase())?.length ?? 0) > 1);
+    setModalOpen(true);
   };
 
-  const matchesFilter = (entry: BindingEntry): boolean => {
-    if (!selectedKeyFilter) return true;
-    const target = selectedKeyFilter.toLowerCase();
-    return entry.chords.some((c) => c.toLowerCase() === target);
-  };
+  const selectedModForModal = useMemo(
+    () => viperMods.find((m) => m.name === draftMod) ?? null,
+    [viperMods, draftMod],
+  );
+  const modalButtons = useMemo(
+    () => (selectedModForModal ? buttonsForMod(selectedModForModal) : []),
+    [selectedModForModal],
+  );
+  const selectedButtonSpec = useMemo(
+    () => modalButtons.find((b) => b.id === draftButtonId) ?? modalButtons[0] ?? null,
+    [modalButtons, draftButtonId],
+  );
 
-  const renderRow = (entry: BindingEntry) => {
-    const isCapturing =
-      capturing?.modName === entry.modName && capturing?.action === entry.action;
-    const conflict = hasConflictFor(entry);
-    const dimmed = selectedKeyFilter && !matchesFilter(entry);
+  const selectedRemapModObj = useMemo(
+    () => allRemappableMods.find((m) => m.file === draftMod || m.name === draftMod) ?? null,
+    [allRemappableMods, draftMod],
+  );
 
-    return (
-      <div
-        key={`${entry.modName}:${entry.action}`}
-        className={`kb-row ${conflict ? "kb-row-conflict" : ""} ${!entry.enabled ? "kb-row-disabled" : ""} ${dimmed ? "kb-row-dimmed" : ""}`}
-      >
-        <div className="kb-row-info">
-          <div className="kb-row-title">
-            <strong>{entry.modDisplayName}</strong>
-            <span className={`kb-tag ${entry.isMenu ? "kb-tag-menu" : "kb-tag-action"}`}>
-              {entry.isMenu ? t("keys.tag.modMenu") : entry.actionLabel}
-            </span>
-            {!entry.enabled && <span className="kb-tag kb-tag-off">{t("keys.tag.disabled")}</span>}
-            {conflict && <span className="kb-tag kb-tag-conflict">{t("keys.tag.conflict")}</span>}
-          </div>
-          <div className="kb-row-sub">
-            <code>
-              mods/{entry.modName}.toml → [keys] {entry.action}
-            </code>
-          </div>
-        </div>
-
-        <div className="kb-row-controls">
-          <button
-            type="button"
-            className={`kb-bind-btn ${isCapturing ? "listening" : ""} ${entry.chords.length === 0 ? "unbound" : ""}`}
-            onClick={() => {
-              setCaptureError(null);
-              setCapturing(isCapturing ? null : { modName: entry.modName, action: entry.action });
-            }}
-            title={t("keys.bind.title")}
-          >
-            {isCapturing ? (
-              <span className="kb-listening-label">{t("keys.bind.listening")}</span>
-            ) : entry.chords.length > 0 ? (
-              <span className="kb-chords">
-                {entry.chords.map((c) => (
-                  <kbd key={c} className="kb-cap">
-                    {c}
-                  </kbd>
-                ))}
-              </span>
-            ) : (
-              <span className="kb-unbound-label">{t("keys.bind.unbound")}</span>
-            )}
-          </button>
-
-          <select
-            className="kb-quick-select"
-            aria-label={t("keys.quick.ariaLabel", { mod: entry.modDisplayName, action: entry.actionLabel })}
-            value=""
-            onChange={(e) => {
-              if (!e.target.value) return;
-              onSetKeybind(entry.modName, entry.action, e.target.value);
-            }}
-          >
-            <option value="">{t("keys.quick.pick")}</option>
-            {entry.isDefaultTrainer && entry.isMenu && (
-              <option value="F4, M">{t("keys.quick.optionDefault", { keys: "F4, M" })}</option>
-            )}
-            <option value="F2">F2</option>
-            <option value="F3">F3</option>
-            <option value="F4">F4</option>
-            {AUTO_ASSIGN_KEYS.map((k) => {
-              const owners = keyUsage.get(k.toLowerCase()) ?? [];
-              return (
-                <option key={k} value={k}>
-                  {owners.length > 0
-                    ? t("keys.quick.optionUsed", { key: k, owners: joinList(owners.map((o) => o.modDisplayName), "unit") })
-                    : t("keys.quick.optionFree", { key: k })}
-                </option>
-              );
-            })}
-            <option value="M">M</option>
-            <option value="Home">Home</option>
-            <option value="Insert">Insert</option>
-          </select>
-
-          <button
-            type="button"
-            className="btn-ghost btn-xs"
-            disabled={entry.chords.length === 0}
-            onClick={() => onSetKeybind(entry.modName, entry.action, "none")}
-            title={t("keys.row.unbindTitle")}
-          >
-            {t("keys.row.unbind")}
-          </button>
-
-          <button
-            type="button"
-            className="btn-ghost btn-xs"
-            onClick={() => onResetKeybind(entry.modName, entry.action)}
-            title={
-              entry.isDefaultTrainer && entry.isMenu
-                ? t("keys.row.resetToKeys", { keys: "F4, M" })
-                : entry.isMenu
-                  ? t("keys.row.resetToFree", { range: "F5–F12" })
-                  : t("keys.row.resetToUnbound")
-            }
-          >
-            {t("keys.row.reset")}
-          </button>
-        </div>
-      </div>
-    );
+  const submitModal = () => {
+    if (modalKind === "button") {
+      if (!draftMod || !draftButtonId || !draftTrigger) return;
+      onSetKeybind(draftMod, draftButtonId, draftTrigger);
+      setModalOpen(false);
+    } else {
+      if (!draftMod || !draftTrigger || !draftEmulate) return;
+      onSaveKeyRemap({
+        modName: draftMod,
+        trigger: draftTrigger,
+        emulate: draftEmulate,
+        label: draftLabel.trim(),
+      });
+      setModalOpen(false);
+    }
   };
 
   return (
     <div className="view keybinds-view">
-      <div className="view-head">
+      <div className="view-header">
         <div>
           <h2>{t("keys.title")}</h2>
           <p className="view-sub">
-            {tx("keys.subtitle", { trainerKeys: <strong>F4 / M</strong>, menuRange: <strong>F5–F12</strong> })}
+            Bind keys to any mod&apos;s buttons or emulate key presses for individual mods.
           </p>
         </div>
         <div className="view-actions">
-          {selectedKeyFilter && (
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              onClick={() => setSelectedKeyFilter(null)}
-            >
-              {t("keys.filter.clear", { key: selectedKeyFilter })}
-            </button>
-          )}
           <button type="button" className="btn-ghost btn-sm" onClick={onAutoAssign}>
             {t("keys.autoAssign")}
+          </button>
+          <button type="button" className="btn-play btn-sm" onClick={() => openNewModal("button")}>
+            + New Key Binding
           </button>
         </div>
       </div>
@@ -599,7 +629,9 @@ export function KeyBindings({
                 .map((c) =>
                   t("keys.conflict.item", {
                     key: c.chord,
-                    owners: joinList(c.entries.map((e) => t("keys.conflict.owner", { mod: e.modDisplayName, action: e.actionLabel }))),
+                    owners: joinList(
+                      c.entries.map((e) => t("keys.conflict.owner", { mod: e.modDisplayName, action: e.buttonName })),
+                    ),
                   }),
                 )
                 .join(" · "),
@@ -608,96 +640,316 @@ export function KeyBindings({
         </div>
       )}
 
-      <section className="kb-section">
-        <div className="kb-section-head">
-          <h3>{t("keys.map.title")}</h3>
-          <span className="kb-section-hint">{t("keys.map.hint")}</span>
-        </div>
-        <div className="kb-map-grid">
-          {keyTiles.map((keyLabel) => {
-            const isF1 = keyLabel === "F1";
-            const owners = isF1 ? [] : keyUsage.get(keyLabel.toLowerCase()) ?? [];
-            const isConflict = owners.length > 1;
-            const isSelected = selectedKeyFilter?.toLowerCase() === keyLabel.toLowerCase();
-            return (
-              <button
-                key={keyLabel}
-                type="button"
-                className={`kb-tile ${isF1 ? "kb-tile-reserved" : ""} ${owners.length > 0 ? "kb-tile-used" : "kb-tile-free"} ${isConflict ? "kb-tile-conflict" : ""} ${isSelected ? "kb-tile-selected" : ""}`}
-                onClick={() =>
-                  !isF1 && setSelectedKeyFilter(isSelected ? null : keyLabel)
-                }
-                disabled={isF1}
-                title={
-                  isF1
-                    ? t("keys.map.f1Title")
-                    : owners.length > 0
-                      ? owners.map((o) => t("keys.map.ownerLine", { mod: o.modDisplayName, action: o.actionLabel })).join("\n")
-                      : t("keys.map.freeTitle", { key: keyLabel })
-                }
-              >
-                <span className="kb-tile-key">{keyLabel}</span>
-                <span className="kb-tile-desc">
-                  {isF1 ? (
-                    t("keys.map.f1Desc")
-                  ) : owners.length === 0 ? (
-                    t("keys.map.available")
-                  ) : owners.length === 1 ? (
-                    <>
-                      <strong>{owners[0].modDisplayName}</strong>
-                      <span>{owners[0].actionLabel}</span>
-                    </>
+      <div className="kb-card-list">
+        {cards.map((item) => {
+          const isCapturing =
+            (item.kind === "button" &&
+              capturing?.kind === "button" &&
+              capturing.modName === item.modName &&
+              capturing.action === item.action) ||
+            (item.kind === "remap" &&
+              capturing?.kind === "remap-trigger" &&
+              capturing.rule.id === item.remapId);
+          const hasConflict =
+            item.enabled && item.chords.some((c) => (keyUsage.get(c.toLowerCase())?.length ?? 0) > 1);
+
+          return (
+            <article
+              key={item.keyId}
+              className={`kb-hcard ${hasConflict ? "kb-hcard-conflict" : ""} ${!item.enabled ? "kb-hcard-disabled" : ""}`}
+            >
+              {/* LEFT: Key */}
+              <div className="kb-hcard-left">
+                <button
+                  type="button"
+                  className={`kb-key-pill ${isCapturing ? "listening" : ""} ${item.chords.length === 0 ? "unbound" : ""}`}
+                  title="Click to press a new key or chord"
+                  onClick={() => {
+                    setCaptureError(null);
+                    if (isCapturing) {
+                      setCapturing(null);
+                    } else if (item.kind === "button" && item.action) {
+                      setCapturing({ kind: "button", modName: item.modName, action: item.action });
+                    } else if (item.kind === "remap" && item.remapId) {
+                      const rule = keyRemaps.find((r) => r.id === item.remapId);
+                      if (rule) setCapturing({ kind: "remap-trigger", rule });
+                    }
+                  }}
+                >
+                  {isCapturing ? (
+                    <span className="kb-listening-label">Press key…</span>
+                  ) : item.chords.length > 0 ? (
+                    <span className="kb-chords">
+                      {item.chords.map((c) => (
+                        <kbd key={c} className="kb-cap">
+                          {c}
+                        </kbd>
+                      ))}
+                    </span>
                   ) : (
-                    <>
-                      <strong>{tn("keys.map.conflicts", owners.length)}</strong>
-                      <span>{joinList(owners.map((o) => o.modDisplayName), "unit")}</span>
-                    </>
+                    <span className="kb-unbound-label">Unbound</span>
                   )}
-                </span>
+                </button>
+              </div>
+
+              {/* RIGHT: Assigned Mod + Button / Emulation */}
+              <div className="kb-hcard-right">
+                <div className="kb-hcard-title-row">
+                  <strong className="kb-hcard-mod">{item.modDisplayName}</strong>
+                  <span className="kb-hcard-sep">·</span>
+                  <span className="kb-hcard-btn-name">{item.buttonName}</span>
+                  {item.primary && <span className="kb-tag kb-tag-menu">Primary</span>}
+                  {item.kind === "remap" && item.emulate && (
+                    <span className="kb-tag kb-tag-remap">Emulates {item.emulate}</span>
+                  )}
+                  {!item.enabled && <span className="kb-tag kb-tag-off">Disabled</span>}
+                  {hasConflict && <span className="kb-tag kb-tag-conflict">Conflict</span>}
+                </div>
+                {item.description && <p className="kb-hcard-desc">{item.description}</p>}
+              </div>
+
+              <div className="kb-hcard-actions">
+                {item.kind === "button" && item.action && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-xs"
+                      onClick={() => onResetKeybind(item.modName, item.action!)}
+                      title="Reset to default key"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-xs"
+                      disabled={item.chords.length === 0}
+                      onClick={() => onSetKeybind(item.modName, item.action!, "none")}
+                      title="Unbind key"
+                    >
+                      ×
+                    </button>
+                  </>
+                )}
+                {item.kind === "remap" && item.remapId && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-xs btn-danger"
+                    onClick={() => onDeleteKeyRemap(item.remapId!)}
+                    title="Remove key remap"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+
+        <button
+          type="button"
+          className="kb-hcard kb-hcard-add"
+          onClick={() => openNewModal("button")}
+        >
+          <span className="kb-add-plus" aria-hidden="true">+</span>
+          <span>New Key Binding</span>
+        </button>
+      </div>
+
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+          <div
+            className="modal-card kb-new-modal"
+            role="dialog"
+            aria-label="New Key Binding"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3>New Key Binding</h3>
+              <button type="button" className="btn-ghost btn-xs" onClick={() => setModalOpen(false)}>
+                ×
               </button>
-            );
-          })}
-        </div>
-      </section>
+            </div>
 
-      <section className="kb-section">
-        <div className="kb-section-head">
-          <h3>{t("keys.menus.title")}</h3>
-          <span className="kb-section-hint">{tx("keys.menus.hint", { action: <code>menu</code> })}</span>
-        </div>
-        {menuEntries.length === 0 ? (
-          <div className="kb-empty">{t("keys.menus.empty")}</div>
-        ) : (
-          <div className="kb-list">{menuEntries.map(renderRow)}</div>
-        )}
-      </section>
-
-      {(customOtherEntries.length > 0 || unboundTrainerOptional.length > 0) && (
-        <section className="kb-section">
-          <div className="kb-section-head">
-            <h3>{t("keys.optional.title")}</h3>
-            <span className="kb-section-hint">{t("keys.optional.hint", { range: "F5–F12" })}</span>
-          </div>
-          {customOtherEntries.length > 0 && (
-            <div className="kb-list">{customOtherEntries.map(renderRow)}</div>
-          )}
-          {unboundTrainerOptional.length > 0 && (
-            <div className="kb-optional-wrap">
+            <div className="kb-mode-switch" role="tablist">
               <button
                 type="button"
-                className="btn-ghost btn-sm kb-optional-toggle"
-                onClick={() => setShowTrainerOptional((v) => !v)}
+                role="tab"
+                aria-selected={modalKind === "button"}
+                className={`kb-mode-btn ${modalKind === "button" ? "active" : ""}`}
+                onClick={() => {
+                  setModalKind("button");
+                  if (viperMods.length > 0) {
+                    const m = viperMods[0];
+                    setDraftMod(m.name);
+                    setDraftButtonId(buttonsForMod(m)[0]?.id ?? "menu");
+                  }
+                }}
               >
-                {showTrainerOptional
-                  ? tn("keys.optional.hide", unboundTrainerOptional.length)
-                  : tn("keys.optional.show", unboundTrainerOptional.length)}
+                Mod Button
               </button>
-              {showTrainerOptional && (
-                <div className="kb-list">{unboundTrainerOptional.map(renderRow)}</div>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={modalKind === "remap"}
+                className={`kb-mode-btn ${modalKind === "remap" ? "active" : ""}`}
+                onClick={() => {
+                  setModalKind("remap");
+                  if (allRemappableMods.length > 0) {
+                    const viseFirst =
+                      allRemappableMods.find((m) => (m.framework || "").toLowerCase() === "vise") ??
+                      allRemappableMods[0];
+                    setDraftMod(viseFirst.file);
+                  }
+                }}
+              >
+                Key Remap (Emulation)
+              </button>
             </div>
-          )}
-        </section>
+
+            {modalKind === "button" ? (
+              <div className="kb-modal-form">
+                <label className="kb-field">
+                  <span>Mod</span>
+                  <select
+                    className="form-input"
+                    value={draftMod}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      setDraftMod(name);
+                      const m = viperMods.find((x) => x.name === name);
+                      if (m) setDraftButtonId(buttonsForMod(m)[0]?.id ?? "menu");
+                    }}
+                  >
+                    {viperMods.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.displayName || m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="kb-field">
+                  <span>Button</span>
+                  <select
+                    className="form-input"
+                    value={draftButtonId}
+                    onChange={(e) => setDraftButtonId(e.target.value)}
+                  >
+                    {modalButtons.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                        {b.primary ? " (Primary)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedButtonSpec?.description && (
+                    <small className="kb-field-hint">{selectedButtonSpec.description}</small>
+                  )}
+                  {selectedButtonSpec && selectedButtonSpec.defaults.length > 0 && (
+                    <small className="kb-field-hint">
+                      Priority defaults: {selectedButtonSpec.defaults.join(" → ")}
+                    </small>
+                  )}
+                </label>
+
+                <div className="kb-field">
+                  <span>Key</span>
+                  <button
+                    type="button"
+                    className={`kb-capture-box ${modalListening === "trigger" ? "listening" : ""}`}
+                    onClick={() => setModalListening(modalListening === "trigger" ? null : "trigger")}
+                  >
+                    {modalListening === "trigger"
+                      ? "Press any key or chord (Esc to cancel)…"
+                      : draftTrigger || "Click and press key…"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="kb-modal-form">
+                <p className="kb-remap-explain">
+                  Hides physical presses of the emulated key from the target mod only, and sends that key to the mod whenever you press your trigger key.
+                </p>
+
+                <label className="kb-field">
+                  <span>Target Mod</span>
+                  <select
+                    className="form-input"
+                    value={draftMod}
+                    onChange={(e) => setDraftMod(e.target.value)}
+                  >
+                    {allRemappableMods.map((m) => (
+                      <option key={m.name} value={m.file}>
+                        {m.displayName || m.name} ({m.file})
+                      </option>
+                    ))}
+                  </select>
+                  {selectedRemapModObj?.viseKind === "luau" && (
+                    <small className="kb-field-warn">
+                      Note: .luau scripts share vise-luau.asi; per-mod key interception works best on native .asi and .dll mods.
+                    </small>
+                  )}
+                </label>
+
+                <div className="kb-field-row">
+                  <div className="kb-field">
+                    <span>When I Press (Trigger)</span>
+                    <button
+                      type="button"
+                      className={`kb-capture-box ${modalListening === "trigger" ? "listening" : ""}`}
+                      onClick={() => setModalListening(modalListening === "trigger" ? null : "trigger")}
+                    >
+                      {modalListening === "trigger"
+                        ? "Press key…"
+                        : draftTrigger || "Click & press…"}
+                    </button>
+                  </div>
+                  <div className="kb-field">
+                    <span>Emulate To Mod Only</span>
+                    <button
+                      type="button"
+                      className={`kb-capture-box ${modalListening === "emulate" ? "listening" : ""}`}
+                      onClick={() => setModalListening(modalListening === "emulate" ? null : "emulate")}
+                    >
+                      {modalListening === "emulate"
+                        ? "Press key…"
+                        : draftEmulate || "Click & press…"}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="kb-field">
+                  <span>Label (optional)</span>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Open Kerosene Menu"
+                    value={draftLabel}
+                    onChange={(e) => setDraftLabel(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="modal-foot">
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-play btn-sm"
+                disabled={
+                  modalKind === "button"
+                    ? !draftMod || !draftButtonId || !draftTrigger
+                    : !draftMod || !draftTrigger || !draftEmulate
+                }
+                onClick={submitModal}
+              >
+                Add Key Binding
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

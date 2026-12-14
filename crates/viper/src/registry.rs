@@ -18,6 +18,63 @@ pub(crate) struct Action {
     pub(crate) run: ActionFn,
 }
 
+/// Metadata for a bindable button exposed by a mod (`Mod::button`, `Mod::button_menu`).
+///
+/// Pair runtime registration with [`viper::buttons!`] at crate root so the VIper Launcher can
+/// inspect button names, descriptions, and priority-ordered default keys statically before the
+/// game launches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button {
+    /// Action identifier used in `[keys] <id> = "..."` (`a-z`, `0-9`, `_`).
+    pub id: String,
+    /// Human-readable label shown on the right in VIper's Key Bindings tab.
+    pub name: String,
+    /// Optional short description shown in the Key Bindings UI.
+    pub description: Option<String>,
+    /// Priority-ordered default chords: VIper claims the first free chord in order
+    /// (e.g. `[Ctrl+Y, Ctrl+P, F9]` takes `Ctrl+Y` if free, else `Ctrl+P`, else `F9`).
+    pub defaults: Vec<Chord>,
+    /// Whether this is the mod's Primary Button (e.g. main menu or primary toggle).
+    pub primary: bool,
+}
+
+impl Button {
+    /// Creates a new button definition with action identifier `id` and display label `name`.
+    pub fn new(id: &str, name: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            name: name.to_string(),
+            description: None,
+            defaults: Vec::new(),
+            primary: false,
+        }
+    }
+
+    /// Adds an optional human-readable description shown in the Key Bindings UI.
+    pub fn description(mut self, text: &str) -> Self {
+        self.description = Some(text.to_string());
+        self
+    }
+
+    /// Appends one fallback default chord (highest-priority defaults added first).
+    pub fn default_key(mut self, chord: impl Into<Chord>) -> Self {
+        self.defaults.push(chord.into());
+        self
+    }
+
+    /// Appends a priority-ordered list of default chords (e.g. `[Chord::new(Key::Y).ctrl(), Chord::new(Key::P).ctrl(), Key::F9.into()]`).
+    pub fn defaults(mut self, keys: impl Into<Binding>) -> Self {
+        self.defaults.extend(keys.into().into_chords());
+        self
+    }
+
+    /// Marks this button as the mod's Primary Button.
+    pub fn primary(mut self) -> Self {
+        self.primary = true;
+        self
+    }
+}
+
 /// What a mod says about itself: shown in the log when it starts, readable with
 /// [`Game::mod_info`](crate::Game::mod_info). Name and version come from the mod's `Cargo.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,6 +100,8 @@ pub struct Mod {
     /// Run when the mod's config/keybinds are reloaded in place without remapping the DLL.
     pub(crate) on_config_reload: Vec<ConfigReloadFn>,
     pub(crate) actions: Vec<Action>,
+    /// Declared button metadata (`Mod::button` / `Mod::button_menu`).
+    pub(crate) buttons: Vec<Button>,
     /// The mod's menus: the index of each one's open/close action, and its handler.
     pub(crate) menus: Vec<(usize, Box<dyn MenuHandler>)>,
     config: Config,
@@ -62,6 +121,7 @@ impl Mod {
             on_unload: Vec::new(),
             on_config_reload: Vec::new(),
             actions: Vec::new(),
+            buttons: Vec::new(),
             menus: Vec::new(),
             config,
             problems: Vec::new(),
@@ -148,6 +208,44 @@ impl Mod {
             self.prompts.push((before, prompt));
         }
         self
+    }
+
+    /// Registers a named action backed by a [`Button`] descriptor (display name, optional
+    /// description, priority-ordered defaults, and optional `primary` flag).
+    ///
+    /// When `[keys] <id>` is present in the mod's config (auto-assigned by VIper Launcher using
+    /// the priority list in `viper::buttons!`), that binding wins. When running standalone without
+    /// a launcher config, the first chord in `button.defaults` is used as a fallback default.
+    pub fn button<F>(&mut self, button: Button, run: F) -> &mut Self
+    where
+        F: FnMut(&Game<'_>) -> Result<()> + 'static,
+    {
+        let fallback = button.defaults.first().copied().into_iter().collect();
+        let before = self.actions.len();
+        self.add(&button.id, fallback, Box::new(run));
+        if self.actions.len() > before {
+            self.buttons.push(button);
+        }
+        self
+    }
+
+    /// Registers a menu backed by a [`Button`] descriptor. Use `button.id = "menu"` (and
+    /// `.primary()`) for the mod's primary menu button, paired with `viper::buttons!` at crate
+    /// root so the launcher discovers it statically.
+    pub fn button_menu(&mut self, button: Button, handler: impl MenuHandler + 'static) -> &mut Self {
+        let fallback = button.defaults.first().copied().into_iter().collect();
+        let before = self.actions.len();
+        self.add(&button.id, fallback, Box::new(|_| Ok(())));
+        if self.actions.len() > before {
+            self.menus.push((before, Box::new(handler)));
+            self.buttons.push(button);
+        }
+        self
+    }
+
+    /// Returns all buttons registered via [`Mod::button`] or [`Mod::button_menu`].
+    pub fn registered_buttons(&self) -> &[Button] {
+        &self.buttons
     }
 
     /// Registers an action with no default hotkey; bind it in the config file or Key Bindings.
@@ -447,5 +545,33 @@ mod tests {
         assert!(bad3.is_empty(), "{bad3:?}");
         assert_eq!(hk3.bindings(0), &[Chord::new(Key::F4), Chord::new(Key::M)]);
         assert_eq!(hk3.poll(&Down(&[Key::M])), vec![0]);
+    }
+
+    #[test]
+    fn button_registration_uses_first_default_and_respects_override() {
+        let mut m = with_config("");
+        m.button(
+            Button::new("nitro", "Nitro Boost")
+                .description("Short speed burst")
+                .defaults([Chord::new(Key::Y).ctrl(), Chord::new(Key::P).ctrl(), Chord::new(Key::F9)])
+                .primary(),
+            |_| Ok(()),
+        );
+        assert_eq!(m.registered_buttons().len(), 1);
+        assert!(m.registered_buttons()[0].primary);
+        assert_eq!(m.registered_buttons()[0].defaults.len(), 3);
+        let (hk, bad) = m.bindings(true);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(hk.bindings(0), &[Chord::new(Key::Y).ctrl()]);
+
+        let mut m_over = with_config("[keys]\nnitro = \"Ctrl+P\"\n");
+        m_over.button(
+            Button::new("nitro", "Nitro Boost")
+                .defaults([Chord::new(Key::Y).ctrl(), Chord::new(Key::P).ctrl(), Chord::new(Key::F9)]),
+            |_| Ok(()),
+        );
+        let (hk2, bad2) = m_over.bindings(true);
+        assert!(bad2.is_empty(), "{bad2:?}");
+        assert_eq!(hk2.bindings(0), &[Chord::new(Key::P).ctrl()]);
     }
 }

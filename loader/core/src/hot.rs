@@ -539,6 +539,7 @@ extern "C" fn __viper_core_dispatch() {
                 }
             }
         }
+        crate::keyremap::poll_unresolved(ticks);
         DISPATCH_GUARD.store(false, Ordering::Release);
     }
 
@@ -857,8 +858,10 @@ pub fn apply_changes_from_disk(mods_dir: &str, cache_dir: &str, home: &str) -> A
 }
 
 /// Extension hook called at the end of every `apply_changes` request (on the IPC thread).
-/// Wires native VISE live plugin reload and mid-session lazy bootstrap into "Apply Changes".
+/// Wires native VISE live plugin reload, mid-session lazy bootstrap, and per-mod key remaps into
+/// "Apply Changes".
 fn on_apply_changes_ext(home: &str, report: &mut ApplyReport) {
+    let _ = crate::keyremap::reload(home);
     match crate::vise::apply_changes(home) {
         crate::vise::ApplyOutcome::NoOp => {}
         crate::vise::ApplyOutcome::BootedBuiltin => {
@@ -874,6 +877,7 @@ fn on_apply_changes_ext(home: &str, report: &mut ApplyReport) {
             report.failed.push((String::from("VISE"), format!("error {code}")));
         }
     }
+    let _ = crate::keyremap::reload(home);
 }
 
 fn execute_plan_on_hook_thread(plan: ApplyPlan) -> ApplyReport {

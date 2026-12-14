@@ -702,6 +702,12 @@ struct UiInstalledMod {
     /// For VISE mods: `"asi"`, `"luau"`, or `"zip"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     vise_kind: Option<String>,
+    /// Optional thumbnail URL matched from the catalog (for the 2:1 horizontal mod card).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumbnail_url: Option<String>,
+    /// Bindable buttons declared via `viper::buttons!` (`VIPER_BUTTONS` PE export).
+    #[serde(default)]
+    buttons: Vec<crate::keybinds::ModButtonSpec>,
 }
 
 #[derive(Clone, Serialize)]
@@ -827,6 +833,10 @@ struct UiState<'a> {
     /// Managed VISE runtime status & external-VISE detection (e.g. VODKA).
     vise: &'a viper_patch::vise::ViseStatus,
     vise_busy: bool,
+    /// Per-mod keypress interception & emulation rules (`key_remaps.toml`).
+    key_remaps: &'a [crate::keybinds::KeyRemapRule],
+    /// Saved mod & keybinding profiles (`profiles.json`).
+    profiles: &'a [crate::profiles::ModProfile],
 }
 
 #[derive(Serialize)]
@@ -999,6 +1009,22 @@ enum IpcAction {
     CloseOverlay,
     /// In-game overlay: device-pixel rectangle of the centered modal card (for the rounded DWM blur backdrop).
     OverlayRect { x: i32, y: i32, w: i32, h: i32, radius: i32 },
+    /// Per-mod keypress emulation/remap rules (`key_remaps.toml`).
+    KeyRemapSave {
+        #[serde(default)]
+        id: Option<String>,
+        mod_name: String,
+        trigger: String,
+        emulate: String,
+        #[serde(default)]
+        label: String,
+    },
+    KeyRemapDelete { id: String },
+    /// Mod & keybinding profiles (`profiles.json`).
+    ProfileCreate { name: String },
+    ProfileSave { id: String },
+    ProfileLoad { id: String },
+    ProfileDelete { id: String },
 }
 
 /// Fallback Win32 child controls (used only if WebView2 fails to initialize).
@@ -1119,6 +1145,8 @@ struct Shared {
     applying_changes: bool,
     apply_result: Option<crate::core_ipc::ApplyResult>,
     live_mods: Vec<crate::core_ipc::LiveModInfo>,
+    key_remaps: Vec<crate::keybinds::KeyRemapRule>,
+    profiles: Vec<crate::profiles::ModProfile>,
 }
 
 // SAFETY: the handles are only used on the window's thread; the rest is plain data.
@@ -1214,6 +1242,8 @@ impl Shared {
             applying_changes: false,
             apply_result: None,
             live_mods: Vec::new(),
+            key_remaps: crate::keybinds::load_key_remaps(&mods_base()),
+            profiles: crate::profiles::load_profiles(&mods_base()),
         }
     }
 
@@ -1716,7 +1746,16 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             .unwrap_or(&dll_name)
             .to_string();
         let size = entry.metadata().map_or(0, |m| m.len());
-        let native = std::fs::read(&path).is_ok_and(|b| viper_patch::mods::is_native_dll(&b));
+        let dll_bytes = std::fs::read(&path).ok();
+        let native = dll_bytes.as_deref().is_some_and(viper_patch::mods::is_native_dll);
+        let buttons = if native {
+            Vec::new()
+        } else {
+            dll_bytes
+                .as_deref()
+                .map(crate::keybinds::read_mod_buttons_from_bytes)
+                .unwrap_or_default()
+        };
         let config_text = std::fs::read_to_string(mods_dir.join(format!("{stem}.toml"))).unwrap_or_default();
         let custom_ui_html = std::fs::read_to_string(mods_dir.join(format!("{stem}.ui.html")))
             .or_else(|_| std::fs::read_to_string(mods_dir.join(&stem).join("ui.html")))
@@ -1830,6 +1869,8 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             retired,
             framework: "viper".into(),
             vise_kind: None,
+            thumbnail_url: catalog_match.and_then(|c| c.thumbnail_url.clone()),
+            buttons,
         });
     }
 
@@ -1874,6 +1915,8 @@ fn scan_installed_mods(game_dir: &Path, store_mods: &[UiStoreMod]) -> Vec<UiInst
             retired: Vec::new(),
             framework: "vise".into(),
             vise_kind: Some(vm.kind.as_str().into()),
+            thumbnail_url: catalog_match.and_then(|c| c.thumbnail_url.clone()),
+            buttons: Vec::new(),
         });
     }
 
@@ -3954,6 +3997,8 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         live_mods: &s.live_mods,
         vise: &s.vise,
         vise_busy: s.vise_busy,
+        key_remaps: &s.key_remaps,
+        profiles: &s.profiles,
     };
     serde_json::to_string(&ui_state)
         .ok()
@@ -6018,6 +6063,105 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let dir = viper_patch::vise::root_dir(&mods_base());
             let _ = std::fs::create_dir_all(&dir);
             let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+        }
+        IpcAction::KeyRemapSave { id, mod_name, trigger, emulate, label } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                match crate::keybinds::upsert_key_remap(&home, id, mod_name.clone(), trigger.clone(), emulate.clone(), label) {
+                    Ok(rules) => {
+                        s.key_remaps = rules;
+                        s.toast = Some(format!("Remapped {trigger} -> {emulate} for {mod_name}"));
+                        mark_pending_change(&mut s, format!("Key remap: {trigger} -> {emulate} ({mod_name})"));
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::KeyRemapDelete { id } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                match crate::keybinds::delete_key_remap(&home, &id) {
+                    Ok(rules) => {
+                        s.key_remaps = rules;
+                        s.toast = Some("Removed key remap.".to_string());
+                        mark_pending_change(&mut s, "Removed key remap");
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ProfileCreate { name } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                let mods_dir = viper_patch::mods::dir(&home);
+                match crate::profiles::create_profile(&mods_dir, &home, &name) {
+                    Ok((p, list)) => {
+                        s.profiles = list;
+                        s.toast = Some(format!("Saved profile \"{}\".", p.name));
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ProfileSave { id } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                let mods_dir = viper_patch::mods::dir(&home);
+                match crate::profiles::overwrite_profile(&mods_dir, &home, &id) {
+                    Ok((p, list)) => {
+                        s.profiles = list;
+                        s.toast = Some(format!("Updated profile \"{}\".", p.name));
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ProfileLoad { id } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                let mods_dir = viper_patch::mods::dir(&home);
+                let found = s.profiles.iter().find(|p| p.id == id).cloned();
+                match found {
+                    Some(p) => {
+                        let ext = s.vise.external_active.clone();
+                        match crate::profiles::apply_profile(&p, &mods_dir, &home, &ext) {
+                            Ok(_) => {
+                                s.installed_mods = scan_installed_mods(&home, &s.store_mods);
+                                s.key_remaps = crate::keybinds::load_key_remaps(&home);
+                                refresh_vise_in_state(&mut s);
+                                s.toast = Some(format!("Loaded profile \"{}\".", p.name));
+                                mark_pending_change(&mut s, format!("Loaded profile: {}", p.name));
+                            }
+                            Err(e) => s.toast = Some(e),
+                        }
+                    }
+                    None => s.toast = Some("Profile not found.".to_string()),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ProfileDelete { id } => {
+            {
+                let mut s = state();
+                let home = mods_base();
+                match crate::profiles::delete_profile(&home, &id) {
+                    Ok(list) => {
+                        s.profiles = list;
+                        s.toast = Some("Deleted profile.".to_string());
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
         }
     }
 }

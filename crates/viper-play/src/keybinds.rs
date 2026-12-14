@@ -10,8 +10,87 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use viper_rt::config::{Config, SECTION_KEYS};
 use viper_rt::keys::{format_bindings, parse_bindings, Chord, Key};
+
+/// Metadata for a bindable button declared by a VIper mod via `viper::buttons!` (`VIPER_BUTTONS`
+/// PE export). Read statically from the DLL so the launcher can show button names/descriptions and
+/// resolve priority-ordered defaults before the game starts.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModButtonSpec {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub defaults: Vec<String>,
+    #[serde(default)]
+    pub primary: bool,
+}
+
+/// One per-mod keypress interception & emulation rule persisted in `%LOCALAPPDATA%\VIper\key_remaps.toml`
+/// and enforced live inside the game by `viper_core.dll`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyRemapRule {
+    pub id: String,
+    /// Target mod filename or stem (e.g. `"Kerosene.asi"` or `"viper_trainer.dll"`).
+    pub mod_name: String,
+    /// Key or chord the user presses (e.g. `"F8"` or `"Ctrl+Y"`).
+    pub trigger: String,
+    /// Key emulated ONLY to `mod_name` while physical presses of `emulate` are swallowed for it.
+    pub emulate: String,
+    /// Optional human-readable description shown on the right of the Key Bindings card.
+    #[serde(default)]
+    pub label: String,
+}
+
+/// Reads the optional `VIPER_BUTTONS` PE export from a VIper mod DLL. Returns an empty vec for
+/// older mods or non-PE files.
+pub fn read_mod_buttons(dll_path: &Path) -> Vec<ModButtonSpec> {
+    let Ok(bytes) = std::fs::read(dll_path) else {
+        return Vec::new();
+    };
+    read_mod_buttons_from_bytes(&bytes)
+}
+
+pub fn read_mod_buttons_from_bytes(bytes: &[u8]) -> Vec<ModButtonSpec> {
+    let Ok(pe) = viper_patch::pe::Pe::parse(bytes) else {
+        return Vec::new();
+    };
+    let Ok(exports) = pe.exports(bytes) else {
+        return Vec::new();
+    };
+    let Some((_, rva)) = exports.into_iter().find(|(name, _)| name == viper_rt::layout::BUTTONS_EXPORT) else {
+        return Vec::new();
+    };
+    let Ok(json) = pe.cstr(bytes, rva) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<ModButtonSpec>>(&json).unwrap_or_default()
+}
+
+/// Resolves the first free chord from a button's priority-ordered `defaults` list (e.g.
+/// `["Ctrl+Y", "Ctrl+P", "F9"]`) against `used`, skipping reserved keys (`F1`, `Ctrl+R`).
+pub fn pick_priority_default(defaults: &[String], used: &HashSet<Chord>) -> Option<Chord> {
+    let ctrl_r = Chord::new(Key::R).ctrl();
+    let f1 = Chord::new(Key::F1);
+    for raw in defaults {
+        let Ok(chords) = parse_bindings(raw) else {
+            continue;
+        };
+        let Some(&chord) = chords.first() else {
+            continue;
+        };
+        if chord == f1 || chord == ctrl_r || used.contains(&chord) {
+            continue;
+        }
+        return Some(chord);
+    }
+    None
+}
 
 /// Function keys eligible for automatic assignment to newly enabled mods' `"menu"` button.
 pub const AUTO_ASSIGN_KEYS: &[&str] = &["F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"];
@@ -157,14 +236,15 @@ fn list_enabled_stems(mods_dir: &Path) -> Vec<String> {
     stems
 }
 
-/// Automatically assigns the next free `F5`–`F12` key to any enabled mod (other than the Default
-/// Mod trainer and utility mods) that does not yet have a `keys.menu` entry in `mods/<stem>.toml`.
+/// Automatically assigns priority-ordered defaults for every button declared in `VIPER_BUTTONS`
+/// AND assigns the next free `F5`–`F12` key to any enabled mod (other than the Default Mod trainer
+/// and utility mods) that does not yet have a `keys.menu` entry in `mods/<stem>.toml`.
 /// When all bare keys are taken it falls back to `Shift+F5`…, then `Ctrl+`, `Alt+`, `Ctrl+Shift+`,
 /// so a mod is never left on its compiled default (which may clash). Chords already bound in any
 /// enabled mod's toml, `viper.toml`, or a known compiled default are skipped.
 ///
-/// An existing `keys.menu` entry (including an explicit `menu = "none"`) is never changed.
-/// Returns `(stem, assigned_key)` for each mod that was assigned a key.
+/// An existing `keys.<id>` entry (including an explicit `"none"`) is never changed.
+/// Returns `(stem, assigned_key)` for each button/menu that was assigned a key.
 pub fn ensure_auto_assigned_menu_keys(mods_dir: &Path) -> Vec<(String, String)> {
     let enabled = list_enabled_stems(mods_dir);
     if enabled.is_empty() {
@@ -174,26 +254,257 @@ pub fn ensure_auto_assigned_menu_keys(mods_dir: &Path) -> Vec<(String, String)> 
     let mut assigned = Vec::new();
 
     for stem in &enabled {
-        if is_default_trainer(stem) || is_utility_mod_without_menu(stem) {
-            continue;
-        }
+        let dll_path = mods_dir.join(format!("{stem}.dll"));
+        let buttons = read_mod_buttons(&dll_path);
         let toml_path = mods_dir.join(format!("{stem}.toml"));
         let mut cfg = read_config(&toml_path);
-        if cfg.get("keys.menu").is_some() {
-            continue;
+        let mut dirty = false;
+
+        // 1. Resolve priority-ordered defaults declared in `VIPER_BUTTONS` (e.g. ["Ctrl+Y", "Ctrl+P", "F9"]).
+        for btn in &buttons {
+            let id = btn.id.trim().to_ascii_lowercase();
+            if id.is_empty() || btn.defaults.is_empty() {
+                continue;
+            }
+            if is_default_trainer(stem) && id == "menu" {
+                continue;
+            }
+            let key_field = format!("keys.{id}");
+            if cfg.get(&key_field).is_some() {
+                continue;
+            }
+            if let Some(chord) = pick_priority_default(&btn.defaults, &used) {
+                let key_name = chord.to_string();
+                cfg.set(&key_field, &key_name);
+                used.insert(chord);
+                dirty = true;
+                println!("keybinds: assigned priority default {key_name} to {stem}.{id}");
+                assigned.push((stem.clone(), key_name));
+            }
         }
-        let Some(chord) = auto_assign_candidates().find(|c| !used.contains(c)) else {
-            continue;
-        };
-        let key_name = chord.to_string();
-        cfg.set("keys.menu", &key_name);
-        if std::fs::write(&toml_path, cfg.to_toml().as_bytes()).is_ok() {
-            used.insert(chord);
-            println!("keybinds: assigned {key_name} to {stem}'s menu");
-            assigned.push((stem.clone(), key_name));
+
+        // 2. Fallback F5–F12 pool for mods' `menu` button if still unset.
+        if !is_default_trainer(stem) && !is_utility_mod_without_menu(stem) && cfg.get("keys.menu").is_none() {
+            if let Some(chord) = auto_assign_candidates().find(|c| !used.contains(c)) {
+                let key_name = chord.to_string();
+                cfg.set("keys.menu", &key_name);
+                used.insert(chord);
+                dirty = true;
+                println!("keybinds: assigned {key_name} to {stem}'s menu");
+                assigned.push((stem.clone(), key_name));
+            }
+        }
+
+        if dirty {
+            let _ = std::fs::write(&toml_path, cfg.to_toml().as_bytes());
         }
     }
     assigned
+}
+
+// ---- Per-mod key emulation / remaps (`%LOCALAPPDATA%\VIper\key_remaps.toml`) -------------------
+
+fn remaps_path(home: &Path) -> std::path::PathBuf {
+    home.join("key_remaps.toml")
+}
+
+fn escape_toml_str(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+fn unquote_toml(v: &str) -> String {
+    let v = v.trim();
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        let inner = &v[1..v.len() - 1];
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some('n') => out.push('\n'),
+                    Some(o) => {
+                        out.push('\\');
+                        out.push(o);
+                    }
+                    None => break,
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    } else {
+        v.to_string()
+    }
+}
+
+/// Loads all per-mod key remap/emulation rules from `<home>/key_remaps.toml`.
+pub fn load_key_remaps(home: &Path) -> Vec<KeyRemapRule> {
+    let Ok(text) = std::fs::read_to_string(remaps_path(home)) else {
+        return Vec::new();
+    };
+    parse_key_remaps_toml(&text)
+}
+
+pub fn parse_key_remaps_toml(text: &str) -> Vec<KeyRemapRule> {
+    let mut out = Vec::new();
+    let mut in_block = false;
+    let mut id = String::new();
+    let mut mod_name = String::new();
+    let mut trigger = String::new();
+    let mut emulate = String::new();
+    let mut label = String::new();
+
+    let flush = |out: &mut Vec<KeyRemapRule>,
+                 id: &mut String,
+                 m: &mut String,
+                 t: &mut String,
+                 e: &mut String,
+                 l: &mut String| {
+        if !m.is_empty() && !t.is_empty() && !e.is_empty() {
+            let rule_id = if id.is_empty() {
+                format!("remap-{}", out.len() + 1)
+            } else {
+                id.clone()
+            };
+            out.push(KeyRemapRule {
+                id: rule_id,
+                mod_name: m.clone(),
+                trigger: t.clone(),
+                emulate: e.clone(),
+                label: l.clone(),
+            });
+        }
+        id.clear();
+        m.clear();
+        t.clear();
+        e.clear();
+        l.clear();
+    };
+
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line == "[[remap]]" {
+            if in_block {
+                flush(&mut out, &mut id, &mut mod_name, &mut trigger, &mut emulate, &mut label);
+            }
+            in_block = true;
+            continue;
+        }
+        if line.starts_with('[') {
+            if in_block {
+                flush(&mut out, &mut id, &mut mod_name, &mut trigger, &mut emulate, &mut label);
+                in_block = false;
+            }
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let v = unquote_toml(v);
+            match k.trim() {
+                "id" => id = v,
+                "mod" => mod_name = v,
+                "trigger" => trigger = v,
+                "emulate" => emulate = v,
+                "label" => label = v,
+                _ => {}
+            }
+        }
+    }
+    if in_block {
+        flush(&mut out, &mut id, &mut mod_name, &mut trigger, &mut emulate, &mut label);
+    }
+    out
+}
+
+pub fn format_key_remaps_toml(rules: &[KeyRemapRule]) -> String {
+    let mut out = String::from("# VIper per-mod keypress interception & emulation rules\n");
+    for r in rules {
+        out.push_str("\n[[remap]]\n");
+        out.push_str(&format!("id = \"{}\"\n", escape_toml_str(&r.id)));
+        out.push_str(&format!("mod = \"{}\"\n", escape_toml_str(&r.mod_name)));
+        out.push_str(&format!("trigger = \"{}\"\n", escape_toml_str(&r.trigger)));
+        out.push_str(&format!("emulate = \"{}\"\n", escape_toml_str(&r.emulate)));
+        if !r.label.is_empty() {
+            out.push_str(&format!("label = \"{}\"\n", escape_toml_str(&r.label)));
+        }
+    }
+    out
+}
+
+pub fn save_key_remaps(home: &Path, rules: &[KeyRemapRule]) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(home);
+    let path = remaps_path(home);
+    let content = format_key_remaps_toml(rules);
+    std::fs::write(&path, content.as_bytes())
+        .map_err(|e| with_write_hint(format!("Could not save {}: {e}", path.display()), &e))
+}
+
+/// Validates and adds or updates one per-mod key remap rule.
+pub fn upsert_key_remap(
+    home: &Path,
+    id: Option<String>,
+    mod_name: String,
+    trigger: String,
+    emulate: String,
+    label: String,
+) -> Result<Vec<KeyRemapRule>, String> {
+    let mod_name = mod_name.trim().to_string();
+    if mod_name.is_empty() {
+        return Err("Select a target mod for this key remap.".to_string());
+    }
+    let trigger_chord: Chord = trigger
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid trigger key \"{trigger}\": {e}"))?;
+    let emulate_chord: Chord = emulate
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid emulated key \"{emulate}\": {e}"))?;
+    if trigger_chord.key == Key::F1 && !trigger_chord.ctrl && !trigger_chord.shift && !trigger_chord.alt {
+        return Err(tr!("native.keybinds.f1Reserved"));
+    }
+    let mut rules = load_key_remaps(home);
+    let rule_id = id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            let mut n = rules.len() + 1;
+            loop {
+                let candidate = format!("remap-{n}");
+                if !rules.iter().any(|r| r.id == candidate) {
+                    break candidate;
+                }
+                n += 1;
+            }
+        });
+    let rule = KeyRemapRule {
+        id: rule_id.clone(),
+        mod_name,
+        trigger: trigger_chord.to_string(),
+        emulate: emulate_chord.to_string(),
+        label: label.trim().to_string(),
+    };
+    if let Some(slot) = rules.iter_mut().find(|r| r.id == rule_id) {
+        *slot = rule;
+    } else {
+        rules.push(rule);
+    }
+    save_key_remaps(home, &rules)?;
+    Ok(rules)
+}
+
+pub fn delete_key_remap(home: &Path, id: &str) -> Result<Vec<KeyRemapRule>, String> {
+    let mut rules = load_key_remaps(home);
+    rules.retain(|r| r.id != id);
+    save_key_remaps(home, &rules)?;
+    Ok(rules)
 }
 
 /// `message` (already in the launcher's language), with the "run as administrator" hint when
@@ -393,5 +704,48 @@ mod tests {
         assert_eq!(ensure_auto_assigned_menu_keys(&mods), vec![("alpha_mod".to_string(), "F5".to_string())]);
         assert!(!mods.join("larp_dummy_mod.toml").exists());
         let _ = std::fs::remove_dir_all(mods.parent().unwrap());
+    }
+
+    #[test]
+    fn priority_default_picks_first_free_key() {
+        let defaults = vec!["Ctrl+Y".to_string(), "Ctrl+P".to_string(), "F9".to_string()];
+        let mut used = HashSet::new();
+        assert_eq!(pick_priority_default(&defaults, &used), Some(Chord::new(Key::Y).ctrl()));
+
+        used.insert(Chord::new(Key::Y).ctrl());
+        assert_eq!(pick_priority_default(&defaults, &used), Some(Chord::new(Key::P).ctrl()));
+
+        used.insert(Chord::new(Key::P).ctrl());
+        assert_eq!(pick_priority_default(&defaults, &used), Some(Chord::new(Key::F9)));
+
+        used.insert(Chord::new(Key::F9));
+        assert_eq!(pick_priority_default(&defaults, &used), None);
+    }
+
+    #[test]
+    fn key_remaps_toml_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("viper-remaps-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let rules = upsert_key_remap(
+            &dir,
+            None,
+            "Kerosene.asi".into(),
+            "ctrl+f8".into(),
+            "f5".into(),
+            "Open Kerosene".into(),
+        )
+        .unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].trigger, "Ctrl+F8");
+        assert_eq!(rules[0].emulate, "F5");
+
+        let loaded = load_key_remaps(&dir);
+        assert_eq!(loaded, rules);
+
+        let after_del = delete_key_remap(&dir, &rules[0].id).unwrap();
+        assert!(after_del.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -65,6 +65,13 @@ pub const HOME_DIR_LEN: usize = 520;
 /// player's language), NUL-terminated, before the mod runs.
 pub const NOTICE_EXPORT: &str = "VIPER_NOTICE";
 pub const NOTICE_LEN: usize = 256;
+/// Export name of an optional NUL-terminated UTF-8 JSON byte array in a mod DLL describing every
+/// bindable button the mod exposes (`viper::buttons!`). The launcher reads this statically from
+/// the DLL's PE export table so it can display button names/descriptions and resolve
+/// priority-ordered default keybindings without executing the mod.
+///
+/// Schema: `[{"id":"menu","name":"Open Menu","description":"...","defaults":["Ctrl+Y","F9"],"primary":true}, ...]`
+pub const BUTTONS_EXPORT: &str = "VIPER_BUTTONS";
 /// The folder next to the game whose mod DLLs are loaded, and reloaded when they change, while the
 /// game runs (hot reload, `viper::hot`). Its existence turns hot reload on in the launcher.
 pub const HOT_DIR: &str = "hotreload";

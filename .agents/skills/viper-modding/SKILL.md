@@ -73,11 +73,114 @@ fn enabled(g: &Game<'_>) -> bool { g.settings().get_bool("endless_stamina").unwr
 fn apply(g: &Game<'_>, on: bool) -> Result<()> { g.player()?.set_infinite_stamina(on) }
 ```
 
-> **MANDATORY KEY BINDING RULE (Read Before Writing Any Mod!)**
-> 1. **Menus: use the standardized Mod Menu button (`m.mod_menu(handler)` / `"menu"` action) instead of hardcoding an `F#` key.** Do NOT call `m.menu(Key::F6, ...)` in new mods — `m.mod_menu(handler)` registers the canonical `"menu"` action unbound so the VIper Launcher automatically assigns the next free `F5`–`F12` key in `mods/<mod>.toml` and shows it in the **Key Bindings** tab.
-> 2. **Simple actions: unbound by default** (`Key::None` or `m.unbound_action(...)`) unless a default key is the point of the mod (a one-key toggle like the template's). Then use a modifier chord (e.g. `Ctrl+Shift+<letter>`) that **no other store mod uses as a default**: check the store-wide key table and the defaults in `viper-mods/*` before picking one.
-> 3. **Key reservations:** `F1` is reserved by VIctory's in-game overlay; **`F4` and `M`** are reserved for the Default Mod (VIper Trainer); **`F5`–`F12`** are assigned to each installed mod's menu button by VIper's **Key Bindings** tab. Never use them as a default.
-> 4. **Name the player's key, not your default**: text that says "press X" reads it with `m.key_setting("<action>")` (falls back to the default when unset), so it follows rebinding.
+> **MANDATORY KEY BINDING & MOD BUTTONS RULE (Read Before Writing Any Mod!)**
+> 1. **Declare every bindable button with `viper::buttons! { ... }`** at crate root AND register its runtime handler with `m.button(...)`, `m.button_menu(...)`, or `m.mod_menu(...)`. This exports `VIPER_BUTTONS` in the PE table so VIper Launcher displays your buttons (name + description) in **Key Bindings** and auto-assigns non-conflicting keys before the game launches.
+> 2. **Use priority-ordered defaults** (e.g. `defaults: ["Ctrl+Y", "Ctrl+P", "F9"]`) instead of hardcoding one key: VIper walks the list in order and claims the **first free** chord not already used by VIper or another installed mod.
+> 3. **Menus: mark your main menu button `primary: true`** with action id `menu` (via `m.mod_menu(handler)` or `m.button_menu(Button::new("menu", "Open My Menu").primary(), handler)`). If `defaults` is omitted on a primary `menu` button, VIper automatically assigns the next free `F5`–`F12` key.
+> 4. **Key reservations:** `F1` is reserved by VIctory's in-game overlay; **`F10`** and **`Ctrl+R` / `Cmd+R`** open the in-game VIper Menu; **`F4` and `M`** are reserved for the Default Mod (VIper Trainer); **`F5`–`F12`** are the auto-assigned pool for mods' primary menu buttons.
+> 5. **Name the player's key, not your default**: text that says "press X" reads it with `m.key_setting("<id>")` (and updates on `m.on_config_reload(...)`), so it always reflects the player's current binding.
+
+---
+
+## 0.5. Declaring Mod Buttons & Priority Defaults (`viper::buttons!`, `Mod::button`)
+
+Every VIper mod can declare the buttons it exposes so the VIper Launcher (both desktop and in-game overlay) can:
+- Show each button's **human-readable name** on the right side of the **Key Bindings** tab,
+- Display its optional **description** in the Key Bindings picker and tooltip,
+- Highlight the mod's **Primary Button** (`primary: true`) for one-click assignment, and
+- Automatically assign the **first free default key** from a priority-ordered fallback list (e.g. *"take `Ctrl+Y` if free, if not `Ctrl+P`, and if not then `F9`"*).
+
+### Static PE Metadata (`viper::buttons!`)
+
+Put `viper::buttons! { ... }` once at your crate root alongside `viper::register!`:
+
+```rust
+#![no_std]
+extern crate alloc;
+
+use viper::{Button, Chord, Key, Mod, Result};
+
+viper::register!(register);
+
+viper::buttons! {
+    menu {
+        name: "Open Drift Menu",
+        description: "Open or close the Drift Physics menu",
+        defaults: ["Ctrl+Y", "Ctrl+P", "F9"],
+        primary: true,
+    },
+    nitro_boost {
+        name: "Nitro Boost",
+        description: "Trigger a short speed burst in your current vehicle",
+        defaults: ["Ctrl+B", "Alt+B"],
+    },
+    toggle_smoke {
+        name: "Toggle Tire Smoke",
+        // description, defaults, and primary are all optional:
+        // omitting defaults leaves the button unbound until the player binds it.
+    },
+}
+
+fn register(m: &mut Mod) {
+    // Primary menu button (matches `menu` in `viper::buttons!`)
+    m.button_menu(
+        Button::new("menu", "Open Drift Menu")
+            .description("Open or close the Drift Physics menu")
+            .defaults([
+                Chord::new(Key::Y).ctrl(),
+                Chord::new(Key::P).ctrl(),
+                Chord::new(Key::F9),
+            ])
+            .primary(),
+        DriftMenu::default(),
+    );
+
+    // Action button with priority defaults (matches `nitro_boost`)
+    m.button(
+        Button::new("nitro_boost", "Nitro Boost")
+            .description("Trigger a short speed burst in your current vehicle")
+            .default_key(Chord::new(Key::B).ctrl())
+            .default_key(Chord::new(Key::B).alt()),
+        |g| trigger_nitro(g),
+    );
+
+    // Optional unbound action button (matches `toggle_smoke`)
+    m.button(
+        Button::new("toggle_smoke", "Toggle Tire Smoke"),
+        |g| toggle_smoke(g),
+    );
+
+    // Optional: react immediately when the player changes bindings in-game & clicks Apply Changes
+    m.on_config_reload(|cfg| {
+        if let Some(bound) = cfg.get("keys.nitro_boost") {
+            viper::log!("nitro_boost rebound to {bound}");
+        }
+    });
+}
+```
+
+### Button Fields & Semantics
+
+| Field | Required? | Rules / Behavior |
+|---|---|---|
+| `<id>` (block name) | **Yes** | Lowercase `a-z`, `0-9`, `_` (e.g. `menu`, `nitro_boost`). Must match the action id passed to `Button::new(id, ...)`, `m.mod_menu(...)`, or `m.action(id, ...)` and the `[keys] <id> = "..."` entry in `mods/<stem>.toml`. |
+| `name` | **Yes** | Short display label shown on the right of the **Key Bindings** card when assigned (e.g. `"Nitro Boost"`, `"Open Drift Menu"`). |
+| `description` | Optional | Short explanation shown when picking or inspecting the button in Key Bindings. |
+| `defaults` | Optional | Priority-ordered list of chord strings, e.g. `["Ctrl+Y", "Ctrl+P", "F9"]`. On first discovery (when `[keys] <id>` is not yet set in `mods/<stem>.toml`), VIper tries each chord in order and assigns the first one that is not reserved (`F1`, `F10`, `Ctrl+R`, `Cmd+R`) and not already claimed by another installed mod or key remap. If all listed defaults are taken, the button stays unbound (or falls back to the `F5`–`F12` pool if `id == "menu"` / `primary: true`). |
+| `primary` | Optional | `true` or `false` (default `false`). Marks this button as the mod's **Primary Button** (shown first in Key Bindings and auto-selected when binding the mod). |
+
+### Key Chord Syntax
+
+Supported modifier prefixes (order-insensitive, joined with `+`): `Ctrl`, `Alt`, `Shift`.
+Supported base keys: `A`–`Z`, `0`–`9`, `F1`–`F12`, `Numpad0`–`Numpad9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `Space`, `Enter`, `Backspace`, `Escape`, `Up`, `Down`, `Left`, `Right`, `Minus`, `Equal`, `BracketLeft`, `BracketRight`, `Backslash`, `Semicolon`, `Quote`, `Comma`, `Period`, `Slash`, `Grave`.
+Examples: `"F9"`, `"Ctrl+Y"`, `"Ctrl+Shift+T"`, `"Alt+Numpad5"`. Use `"none"` in TOML to explicitly unbind a button.
+
+### How `VIPER_BUTTONS` Works Under the Hood
+
+- `viper::buttons!` emits a NUL-terminated UTF-8 JSON static exported as `VIPER_BUTTONS` in the DLL's PE export directory (pure `const`, `#![no_std]`, zero imports, passes `pe-check.py --strict`).
+- VIper Launcher reads `VIPER_BUTTONS` statically from every installed `.dll`, runs the priority resolver to populate missing `[keys] <id>` entries in `mods/<stem>.toml`, and displays every button in **Key Bindings**.
+- When the player rebinds a button in-game and clicks **Apply Changes**, `viper_core.dll` calls `viper_reload_config` in place (without remapping the DLL) so the new hotkey takes effect immediately!
+- Note on standalone loading: if a mod DLL is loaded directly without the launcher writing `[keys] <id>`, `m.button(...)` / `m.button_menu(...)` automatically falls back to `button.defaults[0]` (the highest-priority default).
 
 ### 2. Build and check
 

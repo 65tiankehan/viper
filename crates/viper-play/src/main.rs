@@ -53,6 +53,7 @@ mod foxhound_profile;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod install_funnel;
 mod keybinds;
+mod profiles;
 mod leila;
 mod overlay;
 mod runtime;

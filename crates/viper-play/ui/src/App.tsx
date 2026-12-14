@@ -14,12 +14,14 @@ import {
   type PurchasesState,
 } from "./Account";
 import { KeyBindings, isDefaultTrainer, parseKeysSection } from "./KeyBindings";
+import { Profiles } from "./Profiles";
 import { Changelog } from "./Changelog";
 import { GameFinder } from "./GameFinder";
 import { GAME_LANGUAGES, LANGUAGES, byCode, gameLanguageFor, getLanguage, resolveLanguage, setLanguage, t, tn, tx } from "./i18n";
 
+export type LauncherMode = "desktop" | "overlay";
 export type StepState = "todo" | "now" | "waiting" | "done" | "skipped" | "failed";
-export type TabId = "play" | "marketplace" | "installed" | "keybinds" | "changelog" | "mymods" | "create" | "upload";
+export type TabId = "play" | "marketplace" | "installed" | "keybinds" | "profiles" | "changelog" | "mymods" | "create" | "upload";
 
 const REPO_URL = "https://gitlab.com/viper-mods-group/viper";
 const DISCORD_URL = "https://discord.gg/4hbkVNgXy";
@@ -127,6 +129,36 @@ export interface InstalledModItem {
   framework?: "viper" | "vise" | string;
   /** VISE mod format: "asi", "luau", or "zip". */
   viseKind?: "asi" | "luau" | "zip" | string | null;
+  /** Optional thumbnail URL matched from the catalog. */
+  thumbnailUrl?: string | null;
+  /** Bindable buttons declared via `viper::buttons!` (`VIPER_BUTTONS` PE export). */
+  buttons?: ModButtonSpec[];
+}
+
+export interface ModButtonSpec {
+  id: string;
+  name: string;
+  description?: string | null;
+  defaults: string[];
+  primary: boolean;
+}
+
+export interface KeyRemapRule {
+  id: string;
+  modName: string;
+  trigger: string;
+  emulate: string;
+  label: string;
+}
+
+export interface ModProfile {
+  id: string;
+  name: string;
+  updatedAt: number;
+  enabledViperMods: string[];
+  enabledViseMods: string[];
+  modKeys: Record<string, Record<string, string>>;
+  keyRemaps: KeyRemapRule[];
 }
 
 export interface BundledVisePlugin {
@@ -434,6 +466,8 @@ export interface LauncherState {
   applyingChanges?: boolean;
   applyResult?: ApplyResult | null;
   liveMods?: LiveModInfo[];
+  keyRemaps?: KeyRemapRule[];
+  profiles?: ModProfile[];
 }
 
 declare global {
@@ -2838,6 +2872,120 @@ export default function App() {
     }
   };
 
+  const handleSaveKeyRemap = (rule: { id?: string; modName: string; trigger: string; emulate: string; label: string }) => {
+    if (isNative) {
+      send({
+        type: "key_remap_save",
+        id: rule.id ?? null,
+        mod_name: rule.modName,
+        trigger: rule.trigger,
+        emulate: rule.emulate,
+        label: rule.label,
+      });
+    } else {
+      setState((s) => {
+        const list = [...(s.keyRemaps ?? [])];
+        const id = rule.id || `remap-${Date.now()}`;
+        const next: KeyRemapRule = { id, modName: rule.modName, trigger: rule.trigger, emulate: rule.emulate, label: rule.label };
+        const idx = list.findIndex((r) => r.id === id);
+        if (idx >= 0) list[idx] = next;
+        else list.push(next);
+        return { ...s, keyRemaps: list, toast: `Remapped ${rule.trigger} -> ${rule.emulate} for ${rule.modName}` };
+      });
+    }
+  };
+
+  const handleDeleteKeyRemap = (id: string) => {
+    if (isNative) {
+      send({ type: "key_remap_delete", id });
+    } else {
+      setState((s) => ({
+        ...s,
+        keyRemaps: (s.keyRemaps ?? []).filter((r) => r.id !== id),
+        toast: "Removed key remap.",
+      }));
+    }
+  };
+
+  const handleCreateProfile = (name: string) => {
+    if (isNative) {
+      send({ type: "profile_create", name });
+    } else {
+      setState((s) => {
+        const modKeys: Record<string, Record<string, string>> = {};
+        for (const m of s.installedMods) {
+          const parsed = parseKeysSection(m.configText || "");
+          if (Object.keys(parsed).length > 0) modKeys[m.name] = parsed;
+        }
+        const created: ModProfile = {
+          id: `profile-${Date.now()}`,
+          name,
+          updatedAt: Date.now(),
+          enabledViperMods: s.installedMods.filter((m) => m.enabled && (m.framework || "viper") !== "vise").map((m) => m.name),
+          enabledViseMods: s.installedMods.filter((m) => m.enabled && m.framework === "vise").map((m) => m.file),
+          modKeys,
+          keyRemaps: [...(s.keyRemaps ?? [])],
+        };
+        return { ...s, profiles: [...(s.profiles ?? []), created], toast: `Saved profile "${name}".` };
+      });
+    }
+  };
+
+  const handleSaveProfile = (id: string) => {
+    if (isNative) {
+      send({ type: "profile_save", id });
+    } else {
+      setState((s) => ({
+        ...s,
+        profiles: (s.profiles ?? []).map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                updatedAt: Date.now(),
+                enabledViperMods: s.installedMods.filter((m) => m.enabled && (m.framework || "viper") !== "vise").map((m) => m.name),
+                enabledViseMods: s.installedMods.filter((m) => m.enabled && m.framework === "vise").map((m) => m.file),
+                keyRemaps: [...(s.keyRemaps ?? [])],
+              }
+            : p,
+        ),
+        toast: "Updated profile.",
+      }));
+    }
+  };
+
+  const handleLoadProfile = (id: string) => {
+    if (isNative) {
+      send({ type: "profile_load", id });
+    } else {
+      setState((s) => {
+        const p = (s.profiles ?? []).find((x) => x.id === id);
+        if (!p) return s;
+        const onSet = new Set([...p.enabledViperMods, ...p.enabledViseMods].map((x) => x.toLowerCase()));
+        return {
+          ...s,
+          installedMods: s.installedMods.map((m) => ({
+            ...m,
+            enabled: onSet.has(m.name.toLowerCase()) || onSet.has(m.file.toLowerCase()),
+          })),
+          keyRemaps: [...(p.keyRemaps ?? [])],
+          toast: `Loaded profile "${p.name}".`,
+        };
+      });
+    }
+  };
+
+  const handleDeleteProfile = (id: string) => {
+    if (isNative) {
+      send({ type: "profile_delete", id });
+    } else {
+      setState((s) => ({
+        ...s,
+        profiles: (s.profiles ?? []).filter((p) => p.id !== id),
+        toast: "Deleted profile.",
+      }));
+    }
+  };
+
   // Mods replaced by another catalog entry are not offered any more (installed ones migrate).
   const visibleStoreMods = useMemo(
     () =>
@@ -3019,6 +3167,8 @@ export default function App() {
   const isOverlay = Boolean(
     state.overlayMode || (window as unknown as { __VIPER_OVERLAY__?: boolean }).__VIPER_OVERLAY__,
   );
+  const launcherMode: LauncherMode = isOverlay ? "overlay" : "desktop";
+  const effectiveTab: TabId = launcherMode === "overlay" && tab === "play" ? "installed" : tab;
   const pendingChanges = state.pendingChanges ?? [];
   const applyingChanges = Boolean(state.applyingChanges);
   const applyResult = state.applyResult ?? null;
@@ -3185,64 +3335,33 @@ export default function App() {
         )}
 
         <nav className="drawer-nav">
-          <button
-            type="button"
-            className={`nav-item ${tab === "play" ? "active" : ""}`}
-            onClick={() => handleOpenTab("play")}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-              <path d="M4.2 2.8L13 8L4.2 13.2V2.8Z" />
-            </svg>
-            {drawerOpen && <span>{t("app.nav.launcher")}</span>}
-          </button>
+          {launcherMode === "desktop" && (
+            <button
+              type="button"
+              className={`nav-item ${effectiveTab === "play" ? "active" : ""}`}
+              onClick={() => handleOpenTab("play")}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+                <path d="M4.2 2.8L13 8L4.2 13.2V2.8Z" />
+              </svg>
+              {drawerOpen && <span>{t("app.nav.launcher")}</span>}
+            </button>
+          )}
 
           <button
             type="button"
-            className={`nav-item ${tab === "marketplace" ? "active" : ""}`}
-            onClick={() => handleOpenTab("marketplace")}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
-              <path
-                d="M2.5 5.5L3.8 2.5H12.2L13.5 5.5M2.5 5.5H13.5M2.5 5.5V12.5C2.5 13.1 2.9 13.5 3.5 13.5H12.5C13.1 13.5 13.5 13.1 13.5 12.5V5.5M6 8.5H10"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {drawerOpen && (
-              <>
-                <span className="nav-label">{t("app.nav.marketplace")}</span>
-                {visibleStoreMods.length > 0 && (
-                  <span className="nav-badge">{visibleStoreMods.length}</span>
-                )}
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${tab === "installed" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "installed" ? "active" : ""}`}
             onClick={() => handleOpenTab("installed")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
-              <circle
-                cx="8"
-                cy="8"
-                r="2.2"
-                stroke="currentColor"
-                strokeWidth="1.4"
-              />
-              <path
-                d="M6.7 2.2L6.3 3.6C5.9 3.7 5.5 3.9 5.1 4.2L3.8 3.6L2.6 5.6L3.7 6.6C3.6 7.1 3.6 7.5 3.6 8C3.6 8.5 3.6 8.9 3.7 9.4L2.6 10.4L3.8 12.4L5.1 11.8C5.5 12.1 5.9 12.3 6.3 12.4L6.7 13.8H9.3L9.7 12.4C10.1 12.3 10.5 12.1 10.9 11.8L12.2 12.4L13.4 10.4L12.3 9.4C12.4 8.9 12.4 8.5 12.4 8C12.4 7.5 12.4 7.1 12.3 6.6L13.4 5.6L12.2 3.6L10.9 4.2C10.5 3.9 10.1 3.7 9.7 3.6L9.3 2.2H6.7Z"
-                stroke="currentColor"
-                strokeWidth="1.35"
-                strokeLinejoin="round"
-              />
+              <rect x="2" y="2.5" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+              <rect x="9" y="2.5" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+              <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+              <rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
             </svg>
             {drawerOpen && (
               <>
-                <span className="nav-label">{t("app.nav.modSettings")}</span>
+                <span className="nav-label">Mods</span>
                 <span className="nav-badge">{state.installedMods.filter((m) => !m.native).length}</span>
               </>
             )}
@@ -3250,7 +3369,7 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${tab === "keybinds" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "keybinds" ? "active" : ""}`}
             onClick={() => handleOpenTab("keybinds")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
@@ -3275,7 +3394,54 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${tab === "changelog" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "profiles" ? "active" : ""}`}
+            onClick={() => handleOpenTab("profiles")}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
+              <path
+                d="M3 3.5C3 2.7 3.7 2 4.5 2H11.5C12.3 2 13 2.7 13 3.5V14L8 11.2L3 14V3.5Z"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {drawerOpen && (
+              <>
+                <span className="nav-label">Profiles</span>
+                {(state.profiles?.length ?? 0) > 0 && (
+                  <span className="nav-badge">{state.profiles!.length}</span>
+                )}
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${effectiveTab === "marketplace" ? "active" : ""}`}
+            onClick={() => handleOpenTab("marketplace")}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
+              <path
+                d="M8 2.5V10.5M8 10.5L4.8 7.3M8 10.5L11.2 7.3M2.5 11.5V12.5C2.5 13.1 2.9 13.5 3.5 13.5H12.5C13.1 13.5 13.5 13.1 13.5 12.5V11.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {drawerOpen && (
+              <>
+                <span className="nav-label">Install Mods</span>
+                {visibleStoreMods.length > 0 && (
+                  <span className="nav-badge">{visibleStoreMods.length}</span>
+                )}
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${effectiveTab === "changelog" ? "active" : ""}`}
             onClick={() => handleOpenTab("changelog")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
@@ -3302,7 +3468,7 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${tab === "mymods" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "mymods" ? "active" : ""}`}
             onClick={() => handleOpenTab("mymods")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
@@ -3319,7 +3485,7 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${tab === "create" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "create" ? "active" : ""}`}
             onClick={() => handleOpenTab("create")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
@@ -3336,7 +3502,7 @@ export default function App() {
 
           <button
             type="button"
-            className={`nav-item ${tab === "upload" ? "active" : ""}`}
+            className={`nav-item ${effectiveTab === "upload" ? "active" : ""}`}
             onClick={() => handleOpenTab("upload")}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
@@ -3354,52 +3520,6 @@ export default function App() {
 
         {drawerOpen && (
           <div className="drawer-footer">
-            {!state.attachedPid && (
-            <div className="victory-selector">
-              <div className="victory-header">
-                <span className="victory-label">{t("app.runtime.label")}</span>
-                <span className="victory-version">{activeRuntimeBadge}</span>
-              </div>
-              <button
-                type="button"
-                className={`runtime-trigger tone-${activeRuntimeTone}`}
-                onClick={() => setRuntimeModalOpen(true)}
-                title={runtimeRec?.reason ?? t("app.runtime.chooseTitle")}
-              >
-                <span className={`runtime-trigger-dot tone-${activeRuntimeTone}`} aria-hidden="true" />
-                <span className="runtime-trigger-body">
-                  <span className="runtime-trigger-name">{activeRuntimeTitle}</span>
-                  <span className="runtime-trigger-sub">
-                    {runtimeRec?.detectedGpu
-                      ? runtimeRec.detectedVramGb
-                        ? t("app.runtime.gpuWithVram", { gpu: runtimeRec.detectedGpu, gb: runtimeRec.detectedVramGb })
-                        : runtimeRec.detectedGpu
-                      : t("app.runtime.clickToChoose")}
-                  </span>
-                </span>
-                <svg
-                  className="runtime-trigger-chevron"
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M6 3.5L10.5 8L6 12.5"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-              {runtimeRec?.hint && (
-                <div className="runtime-detect-hint">{runtimeRec.hint}</div>
-              )}
-            </div>
-            )}
-
             <div className="drawer-account">
               <AccountChip account={state.account} onSignIn={openAccount} />
             </div>
@@ -4022,7 +4142,7 @@ export default function App() {
         {accountOpen && <AccountDialog account={state.account} onClose={closeAccount} />}
 
         {/* PLAY / LAUNCHER TAB */}
-        {tab === "play" && (
+        {launcherMode === "desktop" && effectiveTab === "play" && (
           <div className="view play-view">
             {state.launchedByViper && <div className="needs-game-notice own-launcher-notice">{t("app.launch.ownLauncher")}</div>}
             <section className="hero-banner">
@@ -4232,6 +4352,54 @@ export default function App() {
                 )}
               </div>
             </section>
+
+            {!state.attachedPid && (
+              <section className="card launcher-runtime-card">
+                <div className="launcher-runtime-head">
+                  <div>
+                    <span className="victory-label">{t("app.runtime.label")}</span>
+                    <span className="victory-version" style={{ marginLeft: 8 }}>{activeRuntimeBadge}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className={`runtime-trigger launcher-runtime-trigger tone-${activeRuntimeTone}`}
+                    onClick={() => setRuntimeModalOpen(true)}
+                    title={runtimeRec?.reason ?? t("app.runtime.chooseTitle")}
+                  >
+                    <span className={`runtime-trigger-dot tone-${activeRuntimeTone}`} aria-hidden="true" />
+                    <span className="runtime-trigger-body">
+                      <span className="runtime-trigger-name">{activeRuntimeTitle}</span>
+                      <span className="runtime-trigger-sub">
+                        {runtimeRec?.detectedGpu
+                          ? runtimeRec.detectedVramGb
+                            ? t("app.runtime.gpuWithVram", { gpu: runtimeRec.detectedGpu, gb: runtimeRec.detectedVramGb })
+                            : runtimeRec.detectedGpu
+                          : t("app.runtime.clickToChoose")}
+                      </span>
+                    </span>
+                    <svg
+                      className="runtime-trigger-chevron"
+                      viewBox="0 0 16 16"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6 3.5L10.5 8L6 12.5"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                {runtimeRec?.hint && (
+                  <div className="runtime-detect-hint">{runtimeRec.hint}</div>
+                )}
+              </section>
+            )}
 
             <div className="play-grid">
               {/* A game started elsewhere: no launch steps here (nothing is found, patched or started). */}
@@ -4717,16 +4885,14 @@ export default function App() {
         )}
 
         {/* MOD MARKETPLACE TAB */}
-        {tab === "marketplace" && (
+        {effectiveTab === "marketplace" && (
           <div className="view marketplace-view">
             <div className="view-header">
               <div>
-                <h2>{t("app.nav.marketplace")}</h2>
+                <h2>Install Mods</h2>
                 <p className="view-sub">{t("app.marketplace.sub")}</p>
               </div>
               <div className="view-actions">
-                <AccountChip account={state.account} onSignIn={openAccount} />
-                {(state.purchases?.paid.length ?? 0) > 0 && <RefreshPurchasesButton purchases={state.purchases} />}
                 {hasUpgrades && (
                   <button
                     type="button"
@@ -4749,178 +4915,77 @@ export default function App() {
             </div>
 
             <div ref={searchSentinelRef} className="marketplace-search-sentinel" aria-hidden="true" />
-            <div className={`marketplace-search-bar${searchStuck ? " is-stuck" : ""}`}>
-              <div className="marketplace-controls-top">
-                <div className="marketplace-search-wrap">
-                  <svg className="search-icon" viewBox="0 0 16 16" width="16" height="16" fill="none">
-                    <circle cx="7.2" cy="7.2" r="4.8" stroke="currentColor" strokeWidth="1.6" />
-                    <path d="M10.9 10.9L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                  </svg>
-                  <input
-                    type="text"
-                    className="marketplace-search-input"
-                    placeholder={t("app.marketplace.search.placeholder")}
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape" && search) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setSearch("");
-                      }
-                    }}
-                  />
-                  {search && (
-                    <button
-                      type="button"
-                      className="search-clear"
-                      aria-label={t("app.common.clearSearch")}
-                      onClick={() => setSearch("")}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-                <div className="cl-filter-group marketplace-creator-filter" role="tablist" aria-label={t("app.marketplace.creatorFilter")}>
-                  {(
-                    [
-                      { id: "all", label: t("app.marketplace.creator.all") },
-                      { id: "official", label: t("app.marketplace.creator.official") },
-                      { id: "community", label: t("app.marketplace.creator.community") },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={creatorFilter === opt.id}
-                      className={`cl-filter-pill ${creatorFilter === opt.id ? "active" : ""}`}
-                      onClick={() => setCreatorFilter(opt.id)}
-                    >
-                      {opt.label}
-                      <span className="cl-filter-count">{creatorCounts[opt.id]}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="marketplace-sort-wrap">
-                  <label className="sr-only" htmlFor="marketplace-sort-select">
-                    {t("app.marketplace.sort.label")}
-                  </label>
-                  <select
-                    id="marketplace-sort-select"
-                    className="marketplace-sort-select"
-                    aria-label={t("app.marketplace.sort.label")}
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as MarketplaceSort)}
+            <div className={`marketplace-search-bar install-mods-controls${searchStuck ? " is-stuck" : ""}`}>
+              <div className="marketplace-search-wrap install-mods-search">
+                <svg className="search-icon" viewBox="0 0 16 16" width="16" height="16" fill="none">
+                  <circle cx="7.2" cy="7.2" r="4.8" stroke="currentColor" strokeWidth="1.6" />
+                  <path d="M10.9 10.9L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                <input
+                  type="text"
+                  className="marketplace-search-input"
+                  placeholder={t("app.marketplace.search.placeholder")}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && search) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSearch("");
+                    }
+                  }}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    aria-label={t("app.common.clearSearch")}
+                    onClick={() => setSearch("")}
                   >
-                    <option value="default">{t("app.marketplace.sort.featured")}</option>
-                    <option value="favorites">{t("app.marketplace.sort.favorites")}</option>
-                    <option value="name">{t("app.marketplace.sort.name")}</option>
-                    <option value="installed">{t("app.marketplace.sort.installed")}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="marketplace-filter-row">
-                <div className="cl-filter-group marketplace-status-filter" role="tablist" aria-label={t("app.marketplace.statusFilter")}>
-                  {(
-                    [
-                      { id: "all", label: t("app.marketplace.status.all"), count: statusCounts.all, showCount: true },
-                      { id: "favorites", label: `★ ${t("app.marketplace.status.favorites")}`, count: statusCounts.favorites, showCount: true },
-                      { id: "installed", label: t("app.status.installed"), count: statusCounts.installed, showCount: true },
-                      {
-                        id: "updates",
-                        label: t("app.marketplace.status.updates"),
-                        count: statusCounts.updates,
-                        showCount: statusCounts.updates > 0,
-                      },
-                      { id: "not_installed", label: t("app.marketplace.status.notInstalled"), count: statusCounts.not_installed, showCount: true },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={statusFilter === opt.id}
-                      className={`cl-filter-pill ${opt.id === "favorites" ? "fav-filter-pill" : ""} ${
-                        opt.id === "updates" && opt.count > 0 ? "updates-filter-pill" : ""
-                      } ${statusFilter === opt.id ? "active" : ""}`}
-                      onClick={() => setStatusFilter(opt.id)}
-                    >
-                      {opt.label}
-                      {opt.showCount && <span className="cl-filter-count">{opt.count}</span>}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="cl-filter-group marketplace-framework-filter" role="tablist" aria-label="Mod Framework">
-                  {(
-                    [
-                      { id: "all", label: "All", count: frameworkCounts.all },
-                      { id: "viper", label: "VIper", count: frameworkCounts.viper },
-                      { id: "vise", label: "VISE", count: frameworkCounts.vise },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={frameworkFilter === opt.id}
-                      className={`cl-filter-pill ${frameworkFilter === opt.id ? "active" : ""}`}
-                      onClick={() => setFrameworkFilter(opt.id)}
-                    >
-                      {opt.label}
-                      <span className="cl-filter-count">{opt.count}</span>
-                    </button>
-                  ))}
-                </div>
-
-                {visibleStoreMods.length > 0 && (
-                  <div className="marketplace-results-meta">
-                    <span className="marketplace-results-count">
-                      {tn("app.marketplace.showing", visibleStoreMods.length, { shown: filteredStore.length })}
-                    </span>
-                    {hasActiveMarketplaceFilters && (
-                      <button
-                        type="button"
-                        className="marketplace-clear-btn"
-                        onClick={clearMarketplaceFilters}
-                      >
-                        {t("app.marketplace.clearFilters")}
-                      </button>
-                    )}
-                  </div>
+                    ×
+                  </button>
                 )}
               </div>
 
-              {availableTags.length > 0 && (
-                <div className="marketplace-tags-row" role="tablist" aria-label={t("app.marketplace.tagFilter")}>
+              <div className="install-mods-categories" role="tablist" aria-label={t("app.marketplace.tagFilter")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedTag === null && frameworkFilter === "all"}
+                  className={`marketplace-tag-pill ${selectedTag === null && frameworkFilter === "all" ? "active" : ""}`}
+                  onClick={() => {
+                    setSelectedTag(null);
+                    setFrameworkFilter("all");
+                    setStatusFilter("all");
+                    setCreatorFilter("all");
+                  }}
+                >
+                  All
+                </button>
+                {availableTags.map((tg) => (
+                  <button
+                    key={tg.tag}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedTag === tg.tag}
+                    className={`marketplace-tag-pill ${selectedTag === tg.tag ? "active" : ""}`}
+                    onClick={() => setSelectedTag(selectedTag === tg.tag ? null : tg.tag)}
+                  >
+                    {tg.label}
+                  </button>
+                ))}
+                {frameworkCounts.vise > 0 && (
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={selectedTag === null}
-                    className={`marketplace-tag-pill ${selectedTag === null ? "active" : ""}`}
-                    onClick={() => setSelectedTag(null)}
+                    aria-selected={frameworkFilter === "vise"}
+                    className={`marketplace-tag-pill ${frameworkFilter === "vise" ? "active" : ""}`}
+                    onClick={() => setFrameworkFilter(frameworkFilter === "vise" ? "all" : "vise")}
                   >
-                    {t("app.marketplace.allTags")}
+                    VISE
                   </button>
-                  {availableTags.map((tg) => (
-                    <button
-                      key={tg.tag}
-                      type="button"
-                      role="tab"
-                      aria-selected={selectedTag === tg.tag}
-                      className={`marketplace-tag-pill ${selectedTag === tg.tag ? "active" : ""} ${
-                        tg.count === 0 && selectedTag !== tg.tag ? "dimmed" : ""
-                      }`}
-                      onClick={() => setSelectedTag(selectedTag === tg.tag ? null : tg.tag)}
-                    >
-                      {tg.label}
-                      <span className="marketplace-tag-count">{tg.count}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {state.storeError && (
@@ -5074,21 +5139,12 @@ export default function App() {
                           <span className="mod-thumb-monogram">{modMonogram(m.name)}</span>
                           <span className="mod-thumb-label">{m.id}</span>
                         </div>
-                        <button
-                          type="button"
-                          className={`mod-fav-btn ${isFav ? "active" : ""}`}
-                          aria-pressed={isFav}
-                          aria-label={isFav ? t("app.marketplace.fav.removeMod", { mod: m.name }) : t("app.marketplace.fav.addMod", { mod: m.name })}
-                          title={isFav ? t("app.marketplace.fav.remove") : t("app.marketplace.fav.add")}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleFavoriteMod(m.id);
-                          }}
-                        >
-                          {isFav ? "★" : "☆"}
-                        </button>
                         <div className="mod-poster-top">
-                          <ModStatusPills statuses={statuses} />
+                          {m.installed ? (
+                            <span className="installed-tag-pill">INSTALLED</span>
+                          ) : (
+                            <ModStatusPills statuses={statuses} />
+                          )}
                         </div>
                         {paid && (
                           <div className="price-chip-slot">
@@ -5184,16 +5240,6 @@ export default function App() {
                           )}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`mod-inspect-fav-btn ${isFav ? "active" : ""}`}
-                        aria-pressed={isFav}
-                        title={isFav ? t("app.marketplace.fav.remove") : t("app.marketplace.fav.add")}
-                        onClick={() => toggleFavoriteMod(m.id)}
-                      >
-                        <span>{isFav ? "★" : "☆"}</span>
-                        <span>{isFav ? t("app.marketplace.fav.favorited") : t("app.marketplace.fav.favorite")}</span>
-                      </button>
                     </div>
                     {modTags.length > 0 && (
                       <div className="mod-inspect-tags">
@@ -5346,22 +5392,37 @@ export default function App() {
         )}
 
         {/* KEY BINDINGS TAB */}
-        {tab === "keybinds" && (
+        {effectiveTab === "keybinds" && (
           <KeyBindings
             installedMods={state.installedMods.filter((m) => !m.native)}
+            keyRemaps={state.keyRemaps ?? []}
             onSetKeybind={handleSetKeybind}
             onResetKeybind={handleResetKeybind}
             onAutoAssign={handleAutoAssignKeybinds}
+            onSaveKeyRemap={handleSaveKeyRemap}
+            onDeleteKeyRemap={handleDeleteKeyRemap}
+          />
+        )}
+
+        {/* PROFILES TAB */}
+        {effectiveTab === "profiles" && (
+          <Profiles
+            profiles={state.profiles ?? []}
+            enabledModCount={state.installedMods.filter((m) => m.enabled && !m.native).length}
+            onCreateProfile={handleCreateProfile}
+            onSaveProfile={handleSaveProfile}
+            onLoadProfile={handleLoadProfile}
+            onDeleteProfile={handleDeleteProfile}
           />
         )}
 
         {/* CHANGELOG TAB */}
-        {tab === "changelog" && (
+        {effectiveTab === "changelog" && (
           <Changelog currentVersion={state.version} focusVersion={changelogFocus} />
         )}
 
-        {/* MOD SETTINGS TAB */}
-        {tab === "installed" && (
+        {/* MODS TAB */}
+        {effectiveTab === "installed" && (
           <div className="view installed-view">
             {activeMod ? (
               <>
@@ -5660,7 +5721,7 @@ export default function App() {
               <>
                 <div className="view-header">
                   <div>
-                    <h2>{t("app.nav.modSettings")}</h2>
+                    <h2>Mods</h2>
                     <p className="view-sub">{t("app.installed.sub")}</p>
                   </div>
                   <div className="view-actions">
@@ -5847,19 +5908,17 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                  <div className="mod-grid">
+                  <div className="mod-hcard-grid">
                     {filteredInstalled.map(({ m, store: storeMatch }) => {
                       const title = m.displayName || storeMatch?.name || m.name;
-                      const thumbUrl = storeMatch?.thumbnailUrl;
-                      const favId = m.storeId || storeMatch?.id || null;
-                      const isFav = Boolean(favId && favoriteMods.has(favId));
+                      const thumbUrl = m.thumbnailUrl || storeMatch?.thumbnailUrl;
+                      const versionLabel = m.storeVersion ? `v${m.storeVersion}` : "Local";
                       return (
                         <article
                           key={m.name}
-                          className={`mod-poster-card ${!m.enabled ? "disabled" : ""}`}
-                          onClick={() => setSelectedMod(m.name)}
+                          className={`mod-hcard ${!m.enabled ? "disabled" : ""}`}
                         >
-                          <div className="mod-poster-media">
+                          <div className="mod-hcard-media" onClick={() => setSelectedMod(m.name)}>
                             {thumbUrl ? (
                               <img
                                 src={thumbUrl}
@@ -5879,58 +5938,75 @@ export default function App() {
                               <span className="mod-thumb-monogram">{modMonogram(title)}</span>
                               <span className="mod-thumb-label">{m.name}</span>
                             </div>
-                            {favId && (
-                              <button
-                                type="button"
-                                className={`mod-fav-btn ${isFav ? "active" : ""}`}
-                                aria-pressed={isFav}
-                                aria-label={isFav ? t("app.marketplace.fav.removeMod", { mod: title }) : t("app.marketplace.fav.addMod", { mod: title })}
-                                title={isFav ? t("app.marketplace.fav.remove") : t("app.marketplace.fav.add")}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleFavoriteMod(favId);
-                                }}
-                              >
-                                {isFav ? "★" : "☆"}
-                              </button>
-                            )}
-                            <div className="mod-poster-top">
-                              <ModStatusPills statuses={installedModStatuses(m)} />
-                            </div>
-                            <div className="mod-poster-scrim" />
-                          </div>
-                          <div className="mod-poster-footer">
-                            <div className="mod-poster-title-wrap">
-                              <h3>{title}</h3>
-                              <div className="mod-poster-author-row">
-                                <span className="mod-poster-author">
-                                  {m.file} · {formatSize(m.size)}
-                                </span>
-                                {(m.framework || "viper").toLowerCase() === "vise" && (
-                                  <span className="vise-framework-badge">
-                                    VISE{m.viseKind ? ` · .${m.viseKind}` : ""}
-                                  </span>
-                                )}
-                              </div>
-                              {m.native && (
-                                <span className="mod-native-note">{nativeNote()}</span>
-                              )}
-                            </div>
-                            {!m.native && (
-                            <label
-                              className="mini-toggle"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={m.enabled}
-                                onChange={(e) => handleToggleMod(m.name, e.target.checked)}
-                              />
-                              <span className="toggle-track">
-                                <span className="toggle-thumb" />
+                            {(m.framework || "viper").toLowerCase() === "vise" && (
+                              <span className="mod-hcard-framework-tag">
+                                VISE{m.viseKind ? ` · .${m.viseKind}` : ""}
                               </span>
-                            </label>
                             )}
+                            {m.hasUpdate && <span className="mod-hcard-update-tag">Update</span>}
+                          </div>
+
+                          <div className="mod-hcard-body">
+                            <div className="mod-hcard-head">
+                              <h3 className="mod-hcard-title" title={title}>{title}</h3>
+                              <span className="mod-hcard-version">{versionLabel}</span>
+                              {m.native && <span className="mod-native-note">{nativeNote()}</span>}
+                            </div>
+
+                            <div className="mod-hcard-actions">
+                              {!m.native && (
+                                <label
+                                  className="mini-toggle"
+                                  title={m.enabled ? t("app.installed.disableMod") : t("app.installed.enableMod")}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={m.enabled}
+                                    onChange={(e) => handleToggleMod(m.name, e.target.checked)}
+                                  />
+                                  <span className="toggle-track">
+                                    <span className="toggle-thumb" />
+                                  </span>
+                                </label>
+                              )}
+                              <div className="mod-hcard-btns">
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-xs mod-hcard-icon-btn"
+                                  title="Settings"
+                                  aria-label={`Settings for ${title}`}
+                                  onClick={() => setSelectedMod(m.name)}
+                                >
+                                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                                    <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.4" />
+                                    <path
+                                      d="M6.7 2.2L6.3 3.6C5.9 3.7 5.5 3.9 5.1 4.2L3.8 3.6L2.6 5.6L3.7 6.6C3.6 7.1 3.6 7.5 3.6 8C3.6 8.5 3.6 8.9 3.7 9.4L2.6 10.4L3.8 12.4L5.1 11.8C5.5 12.1 5.9 12.3 6.3 12.4L6.7 13.8H9.3L9.7 12.4C10.1 12.3 10.5 12.1 10.9 11.8L12.2 12.4L13.4 10.4L12.3 9.4C12.4 8.9 12.4 8.5 12.4 8C12.4 7.5 12.4 7.1 12.3 6.6L13.4 5.6L12.2 3.6L10.9 4.2C10.5 3.9 10.1 3.7 9.7 3.6L9.3 2.2H6.7Z"
+                                      stroke="currentColor"
+                                      strokeWidth="1.35"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
+                                  <span>Settings</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-xs btn-danger mod-hcard-icon-btn"
+                                  title={t("app.installed.uninstall")}
+                                  aria-label={`Uninstall ${title}`}
+                                  onClick={() => handleUninstallMod(m.name)}
+                                >
+                                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                                    <path
+                                      d="M3 4.5H13M6 4.5V3C6 2.6 6.3 2.3 6.7 2.3H9.3C9.7 2.3 10 2.6 10 3V4.5M4.5 4.5L5.2 12.8C5.2 13.3 5.6 13.7 6.1 13.7H9.9C10.4 13.7 10.8 13.3 10.8 12.8L11.5 4.5"
+                                      stroke="currentColor"
+                                      strokeWidth="1.35"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         </article>
                       );
@@ -5945,7 +6021,7 @@ export default function App() {
         )}
 
         {/* CREATE MOD TAB */}
-        {tab === "create" && (
+        {effectiveTab === "create" && (
           <div className="view guide-view">
             <div className="view-header">
               <div>
@@ -5979,7 +6055,7 @@ export default function App() {
         )}
 
         {/* MY MODS TAB (developer account) */}
-        {tab === "mymods" && (
+        {effectiveTab === "mymods" && (
           <MyMods
             isNative={isNative}
             signedIn={Boolean(state.devSignedIn)}
@@ -6022,7 +6098,7 @@ export default function App() {
         )}
 
         {/* UPLOAD MOD (SUGGESTION) TAB */}
-        {tab === "upload" && (
+        {effectiveTab === "upload" && (
           <div className="view guide-view">
             <div className="view-header">
               <div>

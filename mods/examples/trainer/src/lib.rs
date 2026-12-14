@@ -1355,6 +1355,64 @@ const CHARACTERS: [(&str, Model); 1] = [("Jason", JASON)];
 #[cfg(not(viper_bundle))]
 viper::register!(register);
 
+#[cfg(not(viper_bundle))]
+viper::buttons! {
+    menu {
+        name: "Open Trainer Menu",
+        description: "Open or close the VIper Pro Trainer menu",
+        defaults: ["F4", "M"],
+        primary: true,
+    },
+    spawn_vehicle {
+        name: "Spawn Vehicle",
+        description: "Spawn your configured or nearest vehicle",
+    },
+    fix_vehicle {
+        name: "Fix Vehicle",
+        description: "Repair and clean your current vehicle",
+    },
+    give_weapons {
+        name: "Give Weapons",
+        description: "Equip your configured weapons or a pistol",
+    },
+    clear_wanted {
+        name: "Clear Wanted Level",
+        description: "Immediately clear police wanted stars",
+    },
+    invincible {
+        name: "Toggle Invincibility",
+        description: "Toggle god mode on or off",
+    },
+    never_wanted {
+        name: "Toggle Never Wanted",
+        description: "Toggle immunity to police wanted levels",
+    },
+    teleport_waypoint {
+        name: "Teleport to Waypoint",
+        description: "Teleport to the active map waypoint",
+    },
+    spawn_companion {
+        name: "Spawn Companion",
+        description: "Spawn a companion ped in front of you",
+    },
+    spawn_prop {
+        name: "Spawn Prop",
+        description: "Place a prop on the ground ahead of you",
+    },
+    max_all_stats {
+        name: "Max All Stats",
+        description: "Maximize all player attributes and skills",
+    },
+    inspect {
+        name: "Inspect Nearby Entities",
+        description: "Log nearby peds, vehicles, and props",
+    },
+    look {
+        name: "Look Diagnostics",
+        description: "Log player position, heading, and camera state",
+    },
+}
+
 /// The notice shown when a multiplayer server has cheats off.
 fn cheats_off() -> String {
     TR.t("cheats.off")

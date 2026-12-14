@@ -4666,7 +4666,10 @@ html.viper-overlay-mode #root {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 8px;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  filter: drop-shadow(0 4px 14px rgba(176, 86, 255, 0.25));
 }
 
 .drawer-banner-meta {
@@ -5097,4 +5100,509 @@ html.viper-overlay-mode #root {
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-dim);
+}
+
+/* ============================================================================
+   Unified Launcher + In-Game Overlay Redesign
+   - Launcher tab Runtime Selector
+   - Mods tab 2:1 horizontal cards
+   - Key Bindings horizontal cards + New Key Binding modal
+   - Profiles horizontal cards
+   - Decluttered Install Mods controls & INSTALLED tag
+   ============================================================================ */
+
+.launcher-runtime-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.launcher-runtime-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.launcher-runtime-trigger {
+  min-width: 280px;
+  max-width: 420px;
+}
+
+/* Mods tab: 2:1 aspect-ratio horizontal mod cards */
+.mod-hcard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+}
+
+.mod-hcard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  aspect-ratio: 2 / 1;
+  background: rgba(20, 22, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  overflow: hidden;
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.mod-hcard:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+
+.mod-hcard.disabled {
+  opacity: 0.62;
+}
+
+.mod-hcard-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #10121c;
+  cursor: pointer;
+}
+
+.mod-hcard-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mod-hcard-framework-tag,
+.mod-hcard-update-tag {
+  position: absolute;
+  top: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+
+.mod-hcard-framework-tag {
+  left: 8px;
+  background: rgba(139, 92, 246, 0.78);
+  color: #fff;
+}
+
+.mod-hcard-update-tag {
+  right: 8px;
+  background: rgba(251, 191, 36, 0.9);
+  color: #151208;
+}
+
+.mod-hcard-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 13px 14px;
+  min-width: 0;
+  gap: 8px;
+}
+
+.mod-hcard-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mod-hcard-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f6f7fb;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mod-hcard-version {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.mod-hcard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.mod-hcard-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mod-hcard-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+}
+
+/* Key Bindings: horizontal card list */
+.kb-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kb-hcard {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(20, 22, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.kb-hcard:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.kb-hcard-conflict {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.07);
+}
+
+.kb-hcard-disabled {
+  opacity: 0.6;
+}
+
+.kb-hcard-left {
+  flex-shrink: 0;
+  min-width: 132px;
+}
+
+.kb-key-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.kb-key-pill:hover {
+  border-color: var(--pink);
+  background: rgba(255, 62, 138, 0.12);
+}
+
+.kb-key-pill.listening {
+  border-color: var(--pink);
+  background: rgba(255, 62, 138, 0.22);
+  box-shadow: 0 0 0 2px rgba(255, 62, 138, 0.25);
+}
+
+.kb-key-pill.unbound {
+  border-style: dashed;
+  color: var(--text-dim);
+}
+
+.kb-hcard-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kb-hcard-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kb-hcard-mod {
+  font-size: 14px;
+  color: #fff;
+}
+
+.kb-hcard-sep {
+  color: var(--text-muted);
+}
+
+.kb-hcard-btn-name {
+  font-size: 13.5px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.kb-hcard-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.kb-tag-remap {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.kb-hcard-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kb-hcard-add {
+  justify-content: center;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 14px 16px;
+}
+
+.kb-hcard-add:hover {
+  border-color: var(--pink);
+  background: rgba(255, 62, 138, 0.09);
+  color: #fff;
+}
+
+.kb-add-plus {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--pink);
+}
+
+.kb-new-modal {
+  width: min(520px, 92vw);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kb-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.kb-mode-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.kb-mode-btn.active {
+  background: rgba(255, 62, 138, 0.22);
+  color: #fff;
+}
+
+.kb-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.kb-field > span {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.kb-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.kb-field-hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.kb-field-warn {
+  font-size: 11.5px;
+  color: #fbbf24;
+}
+
+.kb-remap-explain {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+}
+
+.kb-capture-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.kb-capture-box.listening {
+  border-color: var(--pink);
+  background: rgba(255, 62, 138, 0.18);
+}
+
+/* Profiles tab: horizontal card list */
+.profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: rgba(20, 22, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.profile-card:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.profile-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.profile-card-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.profile-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  flex-wrap: wrap;
+}
+
+.profile-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.profile-card-add {
+  justify-content: center;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 16px 18px;
+}
+
+.profile-card-add:hover {
+  border-color: var(--pink);
+  background: rgba(255, 62, 138, 0.09);
+  color: #fff;
+}
+
+.profile-add-plus {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--pink);
+}
+
+.profile-name-input {
+  max-width: 360px;
+}
+
+/* Decluttered Install Mods controls & INSTALLED tag */
+.install-mods-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-mods-search {
+  width: 100%;
+}
+
+.install-mods-categories {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.installed-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  background: rgba(16, 185, 129, 0.92);
+  color: #052016;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }

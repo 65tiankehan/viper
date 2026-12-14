@@ -1154,9 +1154,14 @@ fn run() -> u32 {
     };
     log!("{} checked: every signature matches ({} ms)", b.name, now_ms() - t1);
 
+    // Prepare per-mod key interception before VISE loads plugins, then bind again right after
+    // VISE finishes booting so newly loaded `.asi` plugins get their IATs/ViceHook wrapped.
+    keyremap::init(&s.home);
+
     // Boot built-in VISE (or detect & yield to an external VISE like VODKA) right as the
     // verified game image is ready, before the title executes.
     st.vise_state = vise::maybe_boot_on_start(&s.home);
+    keyremap::reload(&s.home);
 
     // 4. The code page.
     let site = (base + b.input_dispatch.site.rva as usize) as u64;
@@ -1363,6 +1368,7 @@ fn run() -> u32 {
 mod attach;
 mod hot;
 mod ipc;
+mod keyremap;
 mod vise;
 
 /// The entry point: nothing happens before `viper_core_start`.
