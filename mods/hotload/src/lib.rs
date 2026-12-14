@@ -23,19 +23,16 @@ fn notice() -> Option<alloc::string::String> {
 }
 
 viper::register!(|m: &mut viper::Mod| {
-    let was_overlay = alloc::rc::Rc::new(core::cell::Cell::new(false));
     m.on_start(move |g| {
         if let Some(text) = notice() {
             let _ = g.notify(&text);
         }
-        let prev = was_overlay.clone();
         g.every(0, move |g| {
-            let open = viper::host::any_overlay_open();
-            if open {
-                viper::controls::disable_all_for(g, 250);
-                prev.set(true);
-            } else if prev.replace(false) {
-                viper::controls::disable_all_for(g, 0);
+            // While any in-game VIper overlay is open, suppress game controls with a short
+            // 150 ms deadline; never call `disable_all_for(0)` on close (it disables the
+            // closing frame unconditionally) — simply letting the deadline expire unlocks input.
+            if viper::host::any_overlay_open() {
+                viper::controls::disable_all_for(g, 150);
             }
             Ok(viper::Flow::Continue)
         });

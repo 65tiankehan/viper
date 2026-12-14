@@ -248,6 +248,22 @@ extern "system" {
     fn ResetEvent(h: H) -> i32;
     fn SetEvent(h: H) -> i32;
     fn WaitForSingleObject(h: H, ms: u32) -> u32;
+    fn QueryPerformanceCounter(out: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(out: *mut i64) -> i32;
+}
+
+/// Monotonic millisecond clock matching `viper_rt::sys::now_ms()` (`QPC / QPF`), required for
+/// writing shared bus timestamps (`OVERLAY_STATE_OFFSET`, `menu_block_until_ms`).
+fn qpc_now_ms() -> u64 {
+    let (mut c, mut f) = (0i64, 0i64);
+    unsafe {
+        QueryPerformanceCounter(&mut c);
+        QueryPerformanceFrequency(&mut f);
+    }
+    if f <= 0 {
+        return 0;
+    }
+    ((c as i128 * 1_000) / f as i128) as u64
 }
 
 struct User32 {
@@ -370,24 +386,26 @@ fn find_bus() -> Option<usize> {
     None
 }
 
-fn update_bus_overlay(open: bool, owner: u8, now: u64) {
+fn update_bus_overlay(open: bool, owner: u8, qpc_ms: u64) {
     let Some(b) = find_bus() else { return };
     unsafe {
         let overlay_slot = &*((b + bus::OVERLAY_STATE_OFFSET) as *const AtomicU64);
+        // Offset of `menu_block_until_ms` in `bus::Header` (magic 8 + ver 4 + size 4 + lock 8
+        // + ready 4 + pad 4 + next_seq 8 = 40). Must use the exact same QPC clock as
+        // `viper_rt::sys::now_ms()`.
+        let menu_slot = &*((b + 40) as *const AtomicU64);
         if open {
             let eff_owner = if owner == bus::OVERLAY_NONE {
                 bus::OVERLAY_LAUNCHER
             } else {
                 owner
             };
-            overlay_slot.store(bus::pack_overlay_state(eff_owner, now), Ordering::Release);
-            // Offset of `menu_block_until_ms` in `bus::Header` (magic 8 + ver 4 + size 4 + lock 8
-            // + ready 4 + pad 4 + next_seq 8 = 40).
-            let menu_slot = &*((b + 40) as *const AtomicU64);
-            menu_slot.fetch_max(now.saturating_add(400), Ordering::AcqRel);
+            overlay_slot.store(bus::pack_overlay_state(eff_owner, qpc_ms), Ordering::Release);
+            menu_slot.fetch_max(qpc_ms.saturating_add(250), Ordering::AcqRel);
             BUS_WAS_OPEN.store(true, Ordering::Release);
         } else if BUS_WAS_OPEN.swap(false, Ordering::AcqRel) {
             overlay_slot.store(0, Ordering::Release);
+            menu_slot.store(0, Ordering::Release);
         }
     }
 }
@@ -445,12 +463,11 @@ pub fn set_overlay_peer(pid: u32, hwnd: u64) {
 }
 
 pub fn set_overlay_state(open: bool, owner: u8) {
+    let qpc = qpc_now_ms();
     OVERLAY_OPEN.store(open, Ordering::Release);
-    OVERLAY_OWNER.store(owner, Ordering::Release);
-    OVERLAY_HEARTBEAT_MS.store(now_ms(), Ordering::Release);
-    if !open {
-        update_bus_overlay(false, bus::OVERLAY_NONE, now_ms());
-    }
+    OVERLAY_OWNER.store(if open { owner } else { bus::OVERLAY_NONE }, Ordering::Release);
+    OVERLAY_HEARTBEAT_MS.store(qpc, Ordering::Release);
+    update_bus_overlay(open, owner, qpc);
 }
 
 pub fn live_mods_snapshot() -> Vec<LiveMod> {
@@ -470,18 +487,19 @@ pub fn active_user_mod_count() -> usize {
 extern "C" fn __viper_core_dispatch() {
     let ticks = HOOK_TICKS.fetch_add(1, Ordering::Relaxed);
     let now = now_ms();
+    let qpc = qpc_now_ms();
 
     // 1. Poll root key + overlay bus state + pending hot-reload plan (one thread at a time).
     if !DISPATCH_GUARD.swap(true, Ordering::Acquire) {
         let overlay_open = OVERLAY_OPEN.load(Ordering::Acquire);
         let hb = OVERLAY_HEARTBEAT_MS.load(Ordering::Acquire);
-        let fresh_open = overlay_open && now.saturating_sub(hb) <= 2500;
+        let fresh_open = overlay_open && qpc.saturating_sub(hb) <= 2500;
         if overlay_open && !fresh_open {
             // Overlay stopped heartbeating (crashed or killed): release input cleanly.
             OVERLAY_OPEN.store(false, Ordering::Release);
-            update_bus_overlay(false, bus::OVERLAY_NONE, now);
+            update_bus_overlay(false, bus::OVERLAY_NONE, qpc);
         } else {
-            update_bus_overlay(fresh_open, OVERLAY_OWNER.load(Ordering::Acquire), now);
+            update_bus_overlay(fresh_open, OVERLAY_OWNER.load(Ordering::Acquire), qpc);
         }
 
         // Poll F10 / Ctrl+R / Cmd+R as a fallback only when no overlay host is connected; when the

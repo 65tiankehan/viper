@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import viperLogo from "./assets/viper-logo.jpg";
+import viperBanner from "./assets/viper-banner.webp";
 import { DownloadIcon, MyMods, type DevAccount } from "./MyMods";
 import {
   AccountChip,
@@ -23,7 +24,6 @@ export type TabId = "play" | "marketplace" | "installed" | "keybinds" | "changel
 const REPO_URL = "https://gitlab.com/viper-mods-group/viper";
 const DISCORD_URL = "https://discord.gg/4hbkVNgXy";
 const SITE_URL = "https://viper-mods.com";
-const MODS_SITE_URL = "https://bit.ly/viper-mods";
 const CREATE_MOD_PROMPT = `Read the VIper repo (${REPO_URL}) and mod development skill (.agents/skills/viper-modding/SKILL.md) and build a mod that ...`;
 
 export interface StepItem {
@@ -1924,7 +1924,7 @@ export default function App() {
         y: Math.round(r.top * k),
         w: Math.round(r.width * k),
         h: Math.round(r.height * k),
-        radius: Math.round(18 * k),
+        radius: Math.round(10 * k),
       });
     };
     report();
@@ -3058,103 +3058,70 @@ export default function App() {
 
       {/* Left Navigation Drawer */}
       <aside className={`drawer ${drawerOpen ? "open" : "collapsed"}`}>
-        <div className="drawer-top">
-          <div className="brand">
-            <img className="logo-mark" src={viperLogo} alt="VIper" />
-            {drawerOpen && (
-              <div className="brand-text">
-                <div className="title-row">
-                  <h1>VIper</h1>
-                  <button
-                    type="button"
-                    className="version-pill version-pill-btn"
-                    title={t("app.drawer.viewChangelog")}
-                    onClick={() => handleOpenTab("changelog")}
-                  >
-                    v{state.version}
-                  </button>
-                </div>
-                <span className="subtitle">{t("app.drawer.subtitle")}</span>
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="drawer-toggle"
-            title={drawerOpen ? t("app.drawer.collapse") : t("app.drawer.expand")}
-            onClick={() => setDrawerOpen((o) => !o)}
-          >
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
-              <path
-                d={drawerOpen ? "M10 3.5L5.5 8L10 12.5" : "M6 3.5L10.5 8L6 12.5"}
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
-
         {drawerOpen ? (
-          <div className="mods-banner-link">
-            <span className="mods-banner-eyebrow">{t("app.drawer.joinCommunity")}</span>
+          <div className="drawer-banner-wrap">
             <button
               type="button"
-              className="mods-banner-row"
+              className="drawer-banner-btn"
               onClick={() => send({ type: "open_url", url: SITE_URL })}
               title={t("app.drawer.openSite", { url: SITE_URL })}
             >
-              <span className="mods-banner-url">
-                <span>viper-mods.com</span>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+              <img className="drawer-banner-img" src={viperBanner} alt="VIper Mods" />
+            </button>
+            <div className="drawer-banner-meta">
+              <button
+                type="button"
+                className="version-pill version-pill-btn"
+                title={t("app.drawer.viewChangelog")}
+                onClick={() => handleOpenTab("changelog")}
+              >
+                v{state.version}
+              </button>
+              <button
+                type="button"
+                className="drawer-toggle"
+                title={t("app.drawer.collapse")}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
                   <path
-                    d="M5.5 3.5H12.5V10.5M12.5 3.5L3.5 12.5"
+                    d="M10 3.5L5.5 8L10 12.5"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.6"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
                 </svg>
-              </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="drawer-top">
+            <button
+              type="button"
+              className="brand brand-compact-btn"
+              onClick={() => send({ type: "open_url", url: SITE_URL })}
+              title={t("app.drawer.openSite", { url: SITE_URL })}
+            >
+              <img className="logo-mark" src={viperLogo} alt="VIper" />
             </button>
             <button
               type="button"
-              className="mods-banner-row"
-              onClick={() => send({ type: "open_url", url: MODS_SITE_URL })}
-              title="Open https://bit.ly/viper-mods"
+              className="drawer-toggle"
+              title={t("app.drawer.expand")}
+              onClick={() => setDrawerOpen(true)}
             >
-              <span className="mods-banner-url mods-banner-url-alt">
-                <span>bit.ly/viper-mods</span>
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
-                  <path
-                    d="M5.5 3.5H12.5V10.5M12.5 3.5L3.5 12.5"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
+                <path
+                  d="M6 3.5L10.5 8L6 12.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
           </div>
-        ) : (
-          <button
-            type="button"
-            className="mods-banner-link compact"
-            onClick={() => send({ type: "open_url", url: SITE_URL })}
-            title={t("app.drawer.openSite", { url: SITE_URL })}
-          >
-            <svg viewBox="0 0 16 16" width="18" height="18" fill="none" aria-hidden="true">
-              <path
-                d="M5.5 3.5H12.5V10.5M12.5 3.5L3.5 12.5"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
         )}
 
         {((state.choosing && state.updateAvailable) || updating) && (

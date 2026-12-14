@@ -210,6 +210,30 @@ pub mod win {
         }
     }
 
+    /// Applies Windows 11 hardware-antialiased rounded corners and disables DWM's 1px window border
+    /// on the blur-behind backdrop window so no square corner ever pokes past the rounded modal.
+    pub fn round_backdrop_corners(hwnd: HWND) {
+        use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        const DWMWA_BORDER_COLOR: u32 = 34;
+        const DWMWCP_ROUND: u32 = 2;
+        const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &DWMWCP_ROUND as *const u32 as *const c_void,
+                size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &DWMWA_COLOR_NONE as *const u32 as *const c_void,
+                size_of::<u32>() as u32,
+            );
+        }
+    }
+
     /// Toggles DWM blur-behind via `SetWindowCompositionAttribute` (Windows 10 1803+ / 11).
     pub fn set_blur(hwnd: HWND, on: bool) -> bool {
         #[repr(C)]

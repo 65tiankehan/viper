@@ -3125,7 +3125,9 @@ fn overlay_window_thread(
         );
         if !backdrop.is_null() {
             // Opaque as a layered window (alpha 255): what shows is DWM's blur of the game.
+            // Hardware-rounded corners + DWMWA_COLOR_NONE eliminate the square edge on Windows 11.
             SetLayeredWindowAttributes(backdrop, 0, 255, LWA_ALPHA);
+            crate::overlay::win::round_backdrop_corners(backdrop);
             let _ = set_blur(backdrop, true);
         }
 
@@ -3262,32 +3264,39 @@ fn overlay_target_rect(host: &OverlayHostState) -> RECT {
     r
 }
 
-/// Puts the rounded DWM blur backdrop strictly behind the centered modal panel (exact mp-ui code).
+/// Puts the rounded DWM blur backdrop strictly behind the centered modal panel.
+/// Inset by 1 px so the DWM blur surface can never protrude past the rounded CSS border.
 fn overlay_place_backdrop(hwnd: HWND, host: &OverlayHostState) {
     let Some((x, y, w, h, radius)) = host.panel_rect.filter(|_| host.open) else {
         return;
     };
-    if host.backdrop.is_null() || w <= 0 || h <= 0 {
+    if host.backdrop.is_null() || w <= 4 || h <= 4 {
         return;
     }
-    // SAFETY: our windows; the region belongs to the window once set.
+    let inset = 1;
+    let bx = host.last_rect.left + x + inset;
+    let by = host.last_rect.top + y + inset;
+    let bw = (w - inset * 2).max(1);
+    let bh = (h - inset * 2).max(1);
+    let br = (radius - inset).max(0);
+    // SAFETY: our windows; the region belongs to the window once set (Windows 10 fallback).
     unsafe {
         SetWindowPos(
             host.backdrop,
             hwnd,
-            host.last_rect.left + x,
-            host.last_rect.top + y,
-            w,
-            h,
+            bx,
+            by,
+            bw,
+            bh,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         let rgn = windows_sys::Win32::Graphics::Gdi::CreateRoundRectRgn(
             0,
             0,
-            w + 1,
-            h + 1,
-            radius * 2,
-            radius * 2,
+            bw + 1,
+            bh + 1,
+            br * 2,
+            br * 2,
         );
         windows_sys::Win32::Graphics::Gdi::SetWindowRgn(host.backdrop, rgn, 1);
     }
