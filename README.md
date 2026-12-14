@@ -6,18 +6,22 @@
 
 ### The open-source GTA VI mod loader, marketplace & Rust SDK
 
+[![Downloads](https://img.shields.io/github/downloads/viper-community/viper/total?style=for-the-badge&color=8a2be2)](https://github.com/viper-community/viper/releases)
 [![Website](https://img.shields.io/badge/viper--mods.com-download-ff3e8a?style=for-the-badge)](https://viper-mods.com/download)
-[![Release](https://img.shields.io/gitlab/v/release/viper-mods-group%2Fviper?style=for-the-badge&color=8a2be2)](https://gitlab.com/viper-mods-group/viper/-/releases)
-[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-00a2ed?style=for-the-badge&logo=windows)](https://viper-mods.com/download)
-[![Rust SDK](https://img.shields.io/badge/Rust-no__std%20SDK-dea584?style=for-the-badge&logo=rust)](docs/writing-a-mod.md)
+[![Release](https://img.shields.io/github/v/release/viper-community/viper?style=for-the-badge&color=00a2ed)](https://github.com/viper-community/viper/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0%2B-blue?style=for-the-badge)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/4hbkVNgXy)
+[![Fluxer](https://img.shields.io/badge/Fluxer-join-00c2a8?style=for-the-badge)](https://fluxer.gg/UBSYJ8Tg)
 
 <p>
-  <img src="media/trainer-menu.jpg" alt="VIper Pro Trainer menu: Main Menu and Vehicles spawner running over GTA VI" width="100%" />
+  <img src="media/trainer-menu.jpg" alt="VIper Pro Trainer menu running in GTA VI" width="100%" />
 </p>
 
-**[Download](https://viper-mods.com/download)** · **[Mod Marketplace (60+ Mods)](https://viper-mods.com/mods)** · **[AI Agent Skill](.agents/skills/viper-modding/SKILL.md)** · **[Write a Mod](docs/writing-a-mod.md)** · **[Upload a Mod](#how-to-upload-your-mod)** · **[Feature Requests](https://viper-mods.com/feature-requests)** · **[Discord](https://discord.gg/4hbkVNgXy)**
+<p>
+  <img src="media/portwatch/marketplace.jpg" alt="VIper Mod Marketplace — 60+ signed GTA VI mods" width="100%" />
+</p>
+
+**[Download](https://viper-mods.com/download)** · **[Mod Marketplace (60+ Mods)](https://viper-mods.com/mods)** · **[AI Agent Skill](.agents/skills/viper-modding/SKILL.md)** · **[Write a Mod](docs/writing-a-mod.md)** · **[Upload a Mod](#how-to-upload-your-mod)** · **[Feature Requests](https://viper-mods.com/feature-requests)** · **[Discord](https://discord.gg/4hbkVNgXy)** · **[Fluxer](https://fluxer.gg/UBSYJ8Tg)**
 
 </div>
 
@@ -160,14 +164,11 @@ Want automated GitHub Actions builds and Sigstore-attested releases on every PR 
 
 ---
 
-## Showcase
+## VIper Launcher
 
-<table>
-  <tr>
-    <td width="50%"><img src="media/portwatch/launcher.jpg" alt="VIper Launcher" /><br /><sub><b>VIper Launcher</b> — managed runtimes, Performance Mode, unified saves</sub></td>
-    <td width="50%"><img src="media/portwatch/marketplace.jpg" alt="VIper Mod Marketplace" /><br /><sub><b>Built-in Mod Marketplace</b> — 60+ signed mods, filters, 1-click installs</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="media/portwatch/launcher.jpg" alt="VIper Launcher — managed runtimes, Performance Mode, unified saves" width="100%" />
+</p>
 
 ---
 
