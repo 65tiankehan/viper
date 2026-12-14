@@ -3600,116 +3600,8 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
+      <div className="main-column">
       <main className="content">
-        {isOverlay && (
-          <div className="overlay-topbar">
-            <div className="overlay-topbar-left">
-              <span className={`overlay-status-dot ${state.overlayConnected ? "ok" : "wait"}`} />
-              <span className="overlay-status-title">VIper In-Game</span>
-              <span className="overlay-status-meta">
-                {state.overlayConnected
-                  ? `${liveUserModsCount} live mod${liveUserModsCount === 1 ? "" : "s"}`
-                  : "Connecting to game…"}
-              </span>
-              <span className="overlay-shortcut-pill">F10 / Ctrl+R · Esc</span>
-            </div>
-            <div className="overlay-topbar-right">
-              <button
-                type="button"
-                className="overlay-resume-btn"
-                onClick={handleCloseOverlay}
-                title="Close VIper overlay and return to the game (F10, Ctrl+R, or Esc)"
-              >
-                Resume Game
-                <span aria-hidden="true">×</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {isOverlay && (
-          <section
-            className={`hotreload-bar ${pendingChanges.length > 0 ? "has-pending" : ""}`}
-            aria-label="Hot reload changes"
-          >
-            <div className="hotreload-bar-row">
-              <div className="hotreload-bar-copy">
-                <strong>
-                  {pendingChanges.length > 0
-                    ? `${pendingChanges.length} pending change${pendingChanges.length === 1 ? "" : "s"} ready to hot reload`
-                    : "Hot Reload Ready"}
-                </strong>
-                <span>
-                  {pendingChanges.length > 0
-                    ? pendingChanges.slice(-3).join(" · ")
-                    : "Install, toggle, update, or reconfigure mods, then apply live without restarting."}
-                </span>
-              </div>
-              <button
-                type="button"
-                className={`hotreload-apply-btn ${pendingChanges.length > 0 ? "primary" : ""}`}
-                disabled={applyingChanges || !state.overlayConnected}
-                onClick={handleApplyChanges}
-              >
-                {applyingChanges ? (
-                  <>
-                    <span className="btn-spinner" aria-hidden="true" />
-                    Applying…
-                  </>
-                ) : pendingChanges.length > 0 ? (
-                  `Apply Changes (${pendingChanges.length})`
-                ) : (
-                  "Apply Changes"
-                )}
-              </button>
-            </div>
-            <div className="hotreload-warning" role="note">
-              <span className="hotreload-warning-icon" aria-hidden="true">⚠</span>
-              <span>
-                The game might crash if some mods don&apos;t support hot reloading.
-              </span>
-            </div>
-            {applyResult && (
-              <div className={`hotreload-report ${applyResult.ok ? "ok" : "err"}`}>
-                <div className="hotreload-report-summary">
-                  {applyResult.loaded.length > 0 && (
-                    <span className="hr-chip ok">+{applyResult.loaded.length} loaded</span>
-                  )}
-                  {applyResult.reloaded.length > 0 && (
-                    <span className="hr-chip ok">↻ {applyResult.reloaded.length} reloaded</span>
-                  )}
-                  {applyResult.configReloaded.length > 0 && (
-                    <span className="hr-chip ok">⚙ {applyResult.configReloaded.length} config updated</span>
-                  )}
-                  {applyResult.unloaded.length > 0 && (
-                    <span className="hr-chip">−{applyResult.unloaded.length} unloaded</span>
-                  )}
-                  {applyResult.failed.length > 0 && (
-                    <span className="hr-chip err">✕ {applyResult.failed.length} failed</span>
-                  )}
-                </div>
-                {applyResult.needsRestart.length > 0 && (
-                  <div className="hotreload-notes">
-                    {applyResult.needsRestart.map((n, idx) => (
-                      <div key={idx} className="hotreload-note warn">
-                        <strong>{n.file}:</strong> {n.reason}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {applyResult.failed.length > 0 && (
-                  <div className="hotreload-notes">
-                    {applyResult.failed.map((f, idx) => (
-                      <div key={idx} className="hotreload-note err">
-                        <strong>{f.file}:</strong> {f.error}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        )}
 
         {(state.vise?.externalDetected || state.running?.viseState === "external") && (
           <div className="external-vise-banner" role="alert">
@@ -6362,6 +6254,105 @@ export default function App() {
           </div>
         )}
       </main>
+      {launcherMode === "overlay" && (
+        <footer
+          className={`overlay-bottom-bar ${pendingChanges.length > 0 ? "has-pending" : ""}`}
+          aria-label="VIper in-game status and hot reload"
+        >
+          <div className="overlay-bottom-row">
+            <div className="overlay-bottom-left">
+              <div className="overlay-bottom-status">
+                <span className={`overlay-status-dot ${state.overlayConnected ? "ok" : "wait"}`} />
+                <span className="overlay-status-title">VIper In-Game</span>
+                <span className="overlay-status-meta">
+                  {state.overlayConnected
+                    ? `${liveUserModsCount} live mod${liveUserModsCount === 1 ? "" : "s"}`
+                    : "Connecting to game…"}
+                </span>
+                <span className="overlay-shortcut-pill">F10 / Ctrl+R · Esc</span>
+                <button
+                  type="button"
+                  className="overlay-resume-btn"
+                  onClick={handleCloseOverlay}
+                  title="Close VIper overlay and return to the game (F10, Ctrl+R, or Esc)"
+                >
+                  Resume
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+              {pendingChanges.length > 0 && (
+                <div className="overlay-bottom-pending">
+                  {pendingChanges.length} pending: {pendingChanges.slice(-3).join(" · ")}
+                </div>
+              )}
+            </div>
+
+            <div className="overlay-bottom-right">
+              <button
+                type="button"
+                className={`hotreload-apply-btn ${pendingChanges.length > 0 ? "primary" : ""}`}
+                disabled={applyingChanges || !state.overlayConnected}
+                onClick={handleApplyChanges}
+              >
+                {applyingChanges ? (
+                  <>
+                    <span className="btn-spinner" aria-hidden="true" />
+                    Applying…
+                  </>
+                ) : pendingChanges.length > 0 ? (
+                  `Apply Changes (${pendingChanges.length})`
+                ) : (
+                  "Apply Changes"
+                )}
+              </button>
+              <span className="overlay-hotreload-warn" role="note">
+                ⚠ The game might crash if some mods don&apos;t support hot reloading.
+              </span>
+            </div>
+          </div>
+
+          {applyResult && (
+            <div className={`hotreload-report ${applyResult.ok ? "ok" : "err"}`}>
+              <div className="hotreload-report-summary">
+                {applyResult.loaded.length > 0 && (
+                  <span className="hr-chip ok">+{applyResult.loaded.length} loaded</span>
+                )}
+                {applyResult.reloaded.length > 0 && (
+                  <span className="hr-chip ok">↻ {applyResult.reloaded.length} reloaded</span>
+                )}
+                {applyResult.configReloaded.length > 0 && (
+                  <span className="hr-chip ok">⚙ {applyResult.configReloaded.length} config updated</span>
+                )}
+                {applyResult.unloaded.length > 0 && (
+                  <span className="hr-chip">−{applyResult.unloaded.length} unloaded</span>
+                )}
+                {applyResult.failed.length > 0 && (
+                  <span className="hr-chip err">✕ {applyResult.failed.length} failed</span>
+                )}
+              </div>
+              {applyResult.needsRestart.length > 0 && (
+                <div className="hotreload-notes">
+                  {applyResult.needsRestart.map((n, idx) => (
+                    <div key={idx} className="hotreload-note warn">
+                      <strong>{n.file}:</strong> {n.reason}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {applyResult.failed.length > 0 && (
+                <div className="hotreload-notes">
+                  {applyResult.failed.map((f, idx) => (
+                    <div key={idx} className="hotreload-note err">
+                      <strong>{f.file}:</strong> {f.error}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </footer>
+      )}
+      </div>
       </div>
     </div>
   );
