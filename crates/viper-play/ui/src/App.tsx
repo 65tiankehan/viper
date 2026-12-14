@@ -1861,7 +1861,9 @@ export default function App() {
 
   const requireGameDir = () => {
     setInspectStoreId(null);
-    setDrawerOpen(true);
+    if (!state.overlayMode) {
+      setTab("play");
+    }
     setHighlightGameDir(false);
     window.requestAnimationFrame(() => {
       setHighlightGameDir(true);
@@ -3309,31 +3311,6 @@ export default function App() {
           </button>
         )}
 
-        {!state.gameDir && !state.attachedPid && (
-          <button
-            ref={gameDirBtnRef}
-            type="button"
-            className={`drawer-gamedir-note ${drawerOpen ? "" : "compact"} ${highlightGameDir ? "highlight" : ""}`}
-            onClick={handlePickGameExe}
-            title={t("app.gameDir.select")}
-          >
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
-              <path
-                d="M2.5 4.5C2.5 3.7 3.2 3 4 3H6.5L8 4.6H12C12.8 4.6 13.5 5.3 13.5 6.1V11.5C13.5 12.3 12.8 13 12 13H4C3.2 13 2.5 12.3 2.5 11.5V4.5Z"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {drawerOpen && (
-              <span className="drawer-gamedir-text">
-                <strong>{t("app.gameDir.title")}</strong>
-                <span>{t("app.gameDir.hint")}</span>
-              </span>
-            )}
-          </button>
-        )}
-
         <nav className="drawer-nav">
           {launcherMode === "desktop" && (
             <button
@@ -3468,6 +3445,23 @@ export default function App() {
 
           <button
             type="button"
+            className={`nav-item ${effectiveTab === "upload" ? "active" : ""}`}
+            onClick={() => handleOpenTab("upload")}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
+              <path
+                d="M8 11V3M8 3L4.8 6.2M8 3L11.2 6.2M2.5 11.5V12.5C2.5 13.1 2.9 13.5 3.5 13.5H12.5C13.1 13.5 13.5 13.1 13.5 12.5V11.5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {drawerOpen && <span className="nav-label">{t("app.nav.uploadMod")}</span>}
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${effectiveTab === "mymods" ? "active" : ""}`}
             onClick={() => handleOpenTab("mymods")}
           >
@@ -3497,24 +3491,7 @@ export default function App() {
                 strokeLinejoin="round"
               />
             </svg>
-            {drawerOpen && <span className="nav-label">{t("app.nav.createMod")}</span>}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${effectiveTab === "upload" ? "active" : ""}`}
-            onClick={() => handleOpenTab("upload")}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
-              <path
-                d="M8 11V3M8 3L4.8 6.2M8 3L11.2 6.2M2.5 11.5V12.5C2.5 13.1 2.9 13.5 3.5 13.5H12.5C13.1 13.5 13.5 13.1 13.5 12.5V11.5"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {drawerOpen && <span className="nav-label">{t("app.nav.uploadMod")}</span>}
+            {drawerOpen && <span className="nav-label">Create New Mod</span>}
           </button>
         </nav>
 
@@ -4244,6 +4221,29 @@ export default function App() {
                 )}
               </div>
             </section>
+
+            {!state.gameDir && !state.attachedPid && (
+              <button
+                ref={gameDirBtnRef}
+                type="button"
+                className={`drawer-gamedir-note launcher-gamedir-btn ${highlightGameDir ? "highlight" : ""}`}
+                onClick={handlePickGameExe}
+                title={t("app.gameDir.select")}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <path
+                    d="M2.5 4.5C2.5 3.7 3.2 3 4 3H6.5L8 4.6H12C12.8 4.6 13.5 5.3 13.5 6.1V11.5C13.5 12.3 12.8 13 12 13H4C3.2 13 2.5 12.3 2.5 11.5V4.5Z"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="drawer-gamedir-text">
+                  <strong>{t("app.gameDir.title")}</strong>
+                  <span>{t("app.gameDir.hint")}</span>
+                </span>
+              </button>
+            )}
 
             {!state.attachedPid && (
               <section className="card launcher-runtime-card">
