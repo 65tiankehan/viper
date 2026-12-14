@@ -755,13 +755,22 @@ impl Runtime {
                 // Poll 3D phone navigation at full ~30 Hz (pre-`gate.admit`) into the lock-free
                 // SHM InputRing so rapid D-Pad / keyboard taps never stall behind the home thread.
                 phone.poll_nav_fast(&table, &sources, now);
-                if phone.wants_control_block(&table, &pad_state, now) {
-                    // Disable stock phone nav & conflicting gameplay buttons individually
-                    // (disable_related = false, NO disable_all_for deadline, NO bus menu block)
-                    // so Circle/B/Backspace/Right-Click cancel controls stay 100% native on
-                    // every frame and close the 3D phone on the very first tap.
-                    block_phone_game_controls();
-                    phone_blocked = true;
+                match phone.control_block_mode(&table, &pad_state, now) {
+                    crate::phone::PhoneBlockMode::KeepCancel => {
+                        // Disable stock phone nav & conflicting gameplay buttons individually
+                        // (disable_related = false, NO disable_all_for deadline, NO bus menu block)
+                        // so Circle/B/Backspace/Right-Click cancel controls stay 100% native on
+                        // every frame and close the 3D phone on the very first tap.
+                        block_phone_game_controls();
+                        phone_blocked = true;
+                    }
+                    crate::phone::PhoneBlockMode::BlockCancelToo => {
+                        // Inside a phone subpage (or briefly after backing out to Homescreen):
+                        // block cancel controls too so B/Circle navigates back instead of closing.
+                        block_menu_game_controls();
+                        phone_blocked = true;
+                    }
+                    crate::phone::PhoneBlockMode::None => {}
                 }
             }
         } else if let Some(phone) = self.phone.as_mut() {

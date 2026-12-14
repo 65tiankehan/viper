@@ -95,12 +95,14 @@ pub enum PhoneSource {
 /// Active session handle passed to [`PhoneApp`] callbacks to communicate with the webpage/producer.
 pub struct PhoneSession {
     toggle_requested: Option<bool>,
+    capture_back_requested: Option<bool>,
 }
 
 impl PhoneSession {
     pub(crate) fn new() -> Self {
         Self {
             toggle_requested: None,
+            capture_back_requested: None,
         }
     }
 
@@ -117,6 +119,13 @@ impl PhoneSession {
     /// Switches between this web phone app (`true`) and the stock GTA VI phone (`false`).
     pub fn set_active(&mut self, active: bool) {
         self.toggle_requested = Some(active);
+    }
+
+    /// When `true` (inside a phone subpage), pressing `B`/`Circle`/`Backspace`/`Esc` emits
+    /// `nav::BACK` to the webpage instead of closing the 3D phone. Set `false` on the Homescreen
+    /// so `B`/`Circle` puts the 3D phone away natively.
+    pub fn set_capture_back(&mut self, capture: bool) {
+        self.capture_back_requested = Some(capture);
     }
 
     /// Returns `true` when an external surface producer (CEF, Servo, emulator, etc.) is connected.
@@ -189,6 +198,44 @@ pub fn write_active_app_manifest(
     let _ = sys::write_file_atomic(&manifest_path, toml.as_bytes());
 }
 
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Formats the `active_phone.toml` manifest (with an automatic content-hash comment for inline
+/// HTML so `SurfaceSupervisor` always reloads CEF when a mod ships updated HTML).
+fn format_manifest_toml(
+    info: &PhoneAppInfo,
+    producer_id: &str,
+    app_dir_rel: Option<&str>,
+    url: Option<&str>,
+    content_hash: Option<u64>,
+) -> String {
+    let mut toml = String::new();
+    toml.push_str("# Managed by VIper phone surface runtime. Read by viper-play to launch the surface host.\n");
+    if let Some(h) = content_hash {
+        toml.push_str(&format!("# content_hash = \"{h:016x}\"\n"));
+    }
+    toml.push_str(&format!("id = \"{}\"\n", escape_toml(&info.id)));
+    toml.push_str(&format!("title = \"{}\"\n", escape_toml(&info.title)));
+    toml.push_str(&format!("producer = \"{}\"\n", escape_toml(producer_id)));
+    toml.push_str(&format!("region = \"{}\"\n", DEFAULT_SHM_FILE));
+    toml.push_str(&format!("width = {}\n", info.width));
+    toml.push_str(&format!("height = {}\n", info.height));
+    if let Some(d) = app_dir_rel {
+        toml.push_str(&format!("app_dir = \"{}\"\n", escape_toml(d)));
+    }
+    if let Some(u) = url {
+        toml.push_str(&format!("url = \"{}\"\n", escape_toml(u)));
+    }
+    toml
+}
+
 /// Writes `<game>/surfaces/apps/<id>/index.html` (for `InlineHtml`), `<game>/surfaces/apps/<id>/app.toml`
 /// (for multi-app discovery by `VIper Phone OS`), and `<game>/surfaces/active_phone.toml`.
 fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
@@ -204,6 +251,7 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
 
     let mut app_dir_rel: Option<String> = None;
     let mut url: Option<String> = None;
+    let mut content_hash: Option<u64> = None;
     let mut producer_id = info.producer.clone().unwrap_or_else(|| String::from("cef"));
 
     match source {
@@ -216,6 +264,7 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
             let index_path = WidePath::join(&[&dir], &format!("{rel}\\index.html"));
             let _ = sys::write_file_atomic(&index_path, html.as_bytes());
             app_dir_rel = Some(format!("surfaces/apps/{}", info.id));
+            content_hash = Some(fnv1a_64(html.as_bytes()));
         }
         PhoneSource::AppDir(rel) => {
             app_dir_rel = Some(rel.clone());
@@ -228,20 +277,13 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
         }
     }
 
-    let mut toml = String::new();
-    toml.push_str("# Managed by VIper phone surface runtime. Read by viper-play to launch the surface host.\n");
-    toml.push_str(&format!("id = \"{}\"\n", escape_toml(&info.id)));
-    toml.push_str(&format!("title = \"{}\"\n", escape_toml(&info.title)));
-    toml.push_str(&format!("producer = \"{}\"\n", escape_toml(&producer_id)));
-    toml.push_str(&format!("region = \"{}\"\n", DEFAULT_SHM_FILE));
-    toml.push_str(&format!("width = {}\n", info.width));
-    toml.push_str(&format!("height = {}\n", info.height));
-    if let Some(ref d) = app_dir_rel {
-        toml.push_str(&format!("app_dir = \"{}\"\n", escape_toml(d)));
-    }
-    if let Some(ref u) = url {
-        toml.push_str(&format!("url = \"{}\"\n", escape_toml(u)));
-    }
+    let toml = format_manifest_toml(
+        info,
+        &producer_id,
+        app_dir_rel.as_deref(),
+        url.as_deref(),
+        content_hash,
+    );
 
     // Write per-app discovery metadata so VIper Phone OS can list installed web phone apps.
     let app_meta_dir = WidePath::join(&[&dir], &format!("surfaces\\apps\\{}", info.id));
@@ -335,6 +377,35 @@ pub fn json_get_i64(json: &str, key: &str) -> Option<i64> {
 /// never get eaten while still filtering single-frame contact bounce.
 pub(crate) const PHONE_RELEASE_DEBOUNCE_MS: u64 = 15;
 
+/// How [`PhoneRuntime`] wants the game's controls suppressed for the current tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PhoneBlockMode {
+    /// Do not block game controls (phone closed, yielded, or player is pressing B on Homescreen).
+    None,
+    /// Block stock phone nav & conflicting actions while keeping Circle/B cancel native so the
+    /// player can close the 3D phone on the first tap from the Homescreen.
+    KeepCancel,
+    /// Block ALL controls including Circle/B cancel while inside a phone subpage (or briefly while
+    /// releasing B after backing out to Homescreen) so `B`/`Circle` returns to Homescreen instead
+    /// of putting the 3D phone away.
+    BlockCancelToo,
+}
+
+fn nav_code_name(code: i32) -> &'static str {
+    match code {
+        nav::UP => "UP",
+        nav::DOWN => "DOWN",
+        nav::LEFT => "LEFT",
+        nav::RIGHT => "RIGHT",
+        nav::SELECT => "SELECT",
+        nav::BACK => "BACK",
+        nav::HOME => "HOME",
+        nav::TAB_NEXT => "TAB_NEXT",
+        nav::TAB_PREV => "TAB_PREV",
+        _ => "?",
+    }
+}
+
 /// Internal runtime driver managed by `crate::runtime::Runtime` when a mod calls `m.phone_app(...)`.
 pub(crate) struct PhoneRuntime {
     app: Box<dyn PhoneApp>,
@@ -347,10 +418,14 @@ pub(crate) struct PhoneRuntime {
     /// Multi-app focus arbitration (`PHONE_FOCUS_EVENT`): `true` when this app owns the shared
     /// SHM input/message rings; `false` when yielded to another `PhoneApp` (e.g. Phone OS <-> app).
     focused: bool,
+    /// When `true`, `B`/`Circle`/`Backspace`/`Esc` routes to `nav::BACK` instead of closing the phone.
+    capture_back: bool,
     was_active: bool,
     /// Deferred mode-switch toast queued on the 30 Hz fast path and shown on the home thread.
     pending_mode_notify: Option<bool>,
     closing_until: u64,
+    /// Keeps cancel blocked briefly after a subpage `nav::BACK` press so releasing `B` never closes the phone.
+    back_block_until: u64,
     suppress_veh_exit_until: u64,
     last_heartbeat_ms: u64,
     last_tick_ms: u64,
@@ -359,6 +434,7 @@ pub(crate) struct PhoneRuntime {
     arbiter: crate::pad_menu::Arbiter,
     chord_filter: crate::pad_menu::ChordFilter,
     diag_conflict_logs: u8,
+    nav_trace_logs: u8,
 }
 
 impl PhoneRuntime {
@@ -372,9 +448,11 @@ impl PhoneRuntime {
             started: false,
             web_mode: true,
             focused: true,
+            capture_back: false,
             was_active: false,
             pending_mode_notify: None,
             closing_until: 0,
+            back_block_until: 0,
             suppress_veh_exit_until: 0,
             last_heartbeat_ms: 0,
             last_tick_ms: 0,
@@ -383,6 +461,7 @@ impl PhoneRuntime {
             arbiter: Default::default(),
             chord_filter: Default::default(),
             diag_conflict_logs: 0,
+            nav_trace_logs: 0,
         }
     }
 
@@ -490,6 +569,10 @@ impl PhoneRuntime {
         // Forward keyboard & gamepad navigation directly into the lock-free SHM InputRing,
         // deduplicating canonical nav directions so one physical press never fires twice.
         let mut emitted_mask = 0u16;
+        let capture_back = self.capture_back;
+        let mut sent_back = false;
+        let mut trace_left = 30u8.saturating_sub(self.nav_trace_logs);
+        let mut trace_emitted = 0u8;
         let mut push_nav = |code: i32| {
             if (0..16).contains(&code) {
                 let bit = 1u16 << (code as u16);
@@ -497,6 +580,9 @@ impl PhoneRuntime {
                     return;
                 }
                 emitted_mask |= bit;
+            }
+            if code == nav::BACK {
+                sent_back = true;
             }
             let _ = surface::push_input(InputEvent {
                 kind: ev_kind::NAV,
@@ -507,6 +593,18 @@ impl PhoneRuntime {
                 d: 0,
                 time_ms: now,
             });
+            if trace_left > 0 && viper_rt::link::is_linked() {
+                trace_left -= 1;
+                trace_emitted += 1;
+                let idx = self.nav_trace_logs + trace_emitted;
+                crate::log!(
+                    "phone nav[{idx}]: {} (subpage={capture_back}, keys={:?}, pad={:?}, {})",
+                    nav_code_name(code),
+                    key_presses,
+                    pad_presses,
+                    sources.describe(viper_rt::pad::gameinput_status())
+                );
+            }
         };
 
         for k in &key_presses {
@@ -516,6 +614,7 @@ impl PhoneRuntime {
                 Key::Left | Key::Numpad4 => push_nav(nav::LEFT),
                 Key::Right | Key::Numpad6 => push_nav(nav::RIGHT),
                 Key::Enter | Key::Numpad5 => push_nav(nav::SELECT),
+                Key::Backspace | Key::Escape if capture_back => push_nav(nav::BACK),
                 Key::Q => push_nav(nav::TAB_PREV),
                 Key::E => push_nav(nav::TAB_NEXT),
                 _ => {}
@@ -528,29 +627,34 @@ impl PhoneRuntime {
                 PadButton::Left => push_nav(nav::LEFT),
                 PadButton::Right => push_nav(nav::RIGHT),
                 PadButton::A => push_nav(nav::SELECT),
+                PadButton::B if capture_back => push_nav(nav::BACK),
                 PadButton::Lb => push_nav(nav::TAB_PREV),
                 PadButton::Rb => push_nav(nav::TAB_NEXT),
                 _ => {}
             }
         }
+        self.nav_trace_logs = self.nav_trace_logs.saturating_add(trace_emitted);
+        if sent_back {
+            self.back_block_until = now.saturating_add(450);
+        }
     }
 
-    /// Returns `true` when the active web phone app should suppress game controls so directional
-    /// keys and Enter/A never leak to stock phone apps underneath. Immediately releases control
-    /// blocking when `Backspace`, `Escape`, or `B` is pressed so the player can close the phone.
-    pub(crate) fn wants_control_block(
+    /// Returns how the active web phone app wants game controls suppressed on this tick.
+    ///
+    /// * On the Homescreen (`capture_back == false`): keeps `B`/`Circle`/`Backspace`/`Esc` native
+    ///   so the player can close the 3D phone on the first tap (`PhoneBlockMode::KeepCancel`),
+    ///   except during the brief `back_block_until` tail right after backing out of a subpage.
+    /// * Inside a subpage (`capture_back == true`): blocks cancel too (`PhoneBlockMode::BlockCancelToo`)
+    ///   so `B`/`Circle` navigates back to Homescreen without closing the 3D phone.
+    pub(crate) fn control_block_mode(
         &mut self,
         table: &dyn KeyState,
         pad_state: &PadState,
         now: u64,
-    ) -> bool {
+    ) -> PhoneBlockMode {
         if !self.focused {
-            return false;
+            return PhoneBlockMode::None;
         }
-        // Use the full `PHONE_RENDER_TIMEOUT_MS` (`900 ms`) while web phone is active so a
-        // 400–800 ms frame spike NEVER drops control blocking and leaks `INPUT_CELLPHONE_SELECT`
-        // (A/Cross) into GTA VI's hidden stock Camera app underneath. Pressing Backspace/Escape/B
-        // still immediately releases control blocking below (`closing_until`).
         let producer_up = surface::producer_alive();
         let phone_rendering = if self.web_mode && producer_up {
             surface::is_phone_rendering(now)
@@ -560,32 +664,49 @@ impl PhoneRuntime {
         if phone_rendering && (pad_state.buttons & pad::BTN_Y) != 0 {
             self.suppress_veh_exit_until = now.saturating_add(650);
         }
-        // Pressing Triangle/Y while the 3D phone is open toggles Web Phone <-> Stock UI.
-        // Suppress vehicle exit/enter on every tick while the phone is up (in BOTH web and
-        // stock modes) and briefly after releasing Y so toggling never jumps out of a car/heli.
         if (phone_rendering || now < self.suppress_veh_exit_until) && viper_rt::link::is_linked() {
             crate::controls::disable_raw(crate::controls::Control::named("INPUT_VEH_EXIT"));
             crate::controls::disable_raw(crate::controls::Control::named("INPUT_ENTER"));
         }
         let web_active = self.was_active || (self.started && producer_up);
         if !web_active || !self.web_mode || !phone_rendering {
-            return false;
+            return PhoneBlockMode::None;
         }
         let close_down = table.is_down(Key::Backspace)
             || table.is_down(Key::Escape)
             || (pad_state.buttons & pad::BTN_B) != 0;
-        // NOTE: Do NOT call `controls::disable_all_for(0)` here!
-        // `Controls_DisableAllFor` unconditionally calls `Controls_DisableEveryAction`
-        // for the current frame, which would black out Circle/B/Backspace/Escape and
-        // prevent GTA VI's native phone UI / TaskT354 from closing the 3D phone.
+
+        if self.capture_back {
+            if close_down {
+                self.back_block_until = now.saturating_add(450);
+            }
+            return PhoneBlockMode::BlockCancelToo;
+        }
+        if now < self.back_block_until {
+            if close_down {
+                // Keep extending until the B press that returned from the subpage is let go.
+                self.back_block_until = now.saturating_add(200);
+            }
+            return PhoneBlockMode::BlockCancelToo;
+        }
         if close_down {
             self.closing_until = now.saturating_add(500);
-            return false;
+            return PhoneBlockMode::None;
         }
         if now < self.closing_until {
-            return false;
+            return PhoneBlockMode::None;
         }
-        true
+        PhoneBlockMode::KeepCancel
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wants_control_block(
+        &mut self,
+        table: &dyn KeyState,
+        pad_state: &PadState,
+        now: u64,
+    ) -> bool {
+        self.control_block_mode(table, pad_state, now) != PhoneBlockMode::None
     }
 
     /// Initializes SHM + hooks + manifest on first world tick and drives home-thread app
@@ -649,11 +770,15 @@ impl PhoneRuntime {
                 self.web_mode = req;
                 surface::set_override_active(self.web_mode && producer_up);
             }
+            if let Some(cap) = session.capture_back_requested {
+                self.capture_back = cap;
+            }
         }
 
         // Edge: closed.
         if !active && self.was_active {
             self.was_active = false;
+            self.capture_back = false;
             if let Err(e) = self.app.on_close(g) {
                 crate::log!("phone app `{}` on_close failed: {e}", self.info.id);
             }
@@ -679,6 +804,9 @@ impl PhoneRuntime {
                     self.web_mode = req;
                     surface::set_override_active(self.web_mode && producer_up);
                 }
+                if let Some(cap) = session.capture_back_requested {
+                    self.capture_back = cap;
+                }
             }
         }
 
@@ -692,6 +820,9 @@ impl PhoneRuntime {
             if let Some(req) = session.toggle_requested {
                 self.web_mode = req;
                 surface::set_override_active(self.web_mode && producer_up);
+            }
+            if let Some(cap) = session.capture_back_requested {
+                self.capture_back = cap;
             }
         }
     }
@@ -1029,5 +1160,42 @@ mod tests {
         rt.poll_nav_fast(&no_keys, &idle_src, 3_270);
 
         assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::LEFT, nav::RIGHT]);
+    }
+
+    #[test]
+    fn manifest_includes_content_hash_and_changes_when_html_updates() {
+        let info = PhoneAppInfo::new("viper_phone_os", "VIper Phone OS");
+        let a = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), None, Some(fnv1a_64(b"<html>v1</html>")));
+        let b = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), None, Some(fnv1a_64(b"<html>v2</html>")));
+        assert!(a.contains("# content_hash = "));
+        assert_ne!(a, b, "updated inline HTML must change active_phone.toml so CEF reloads");
+    }
+
+    #[test]
+    fn subpage_capture_back_emits_nav_back_and_holds_cancel_until_release() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters }));
+        rt.started = true;
+        rt.capture_back = true;
+        surface::set_last_phone_frame_ms_for_test(4_000);
+
+        let no_keys = FakeKeys::new(&[]);
+        let b_pad = PadState { buttons: pad::BTN_B, connected: true, ..Default::default() };
+        let b_src = crate::pad_menu::Sources { xinput_bus: b_pad, ..Default::default() };
+        let idle = PadState { connected: true, ..Default::default() };
+
+        // In subpage: B emits nav::BACK and keeps cancel blocked so the 3D phone stays up!
+        rt.poll_nav_fast(&no_keys, &b_src, 4_000);
+        assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::BACK]);
+        assert_eq!(rt.control_block_mode(&no_keys, &b_pad, 4_000), PhoneBlockMode::BlockCancelToo);
+
+        // App returns to Homescreen (capture_back=false) while player is still holding B -> still blocked!
+        rt.capture_back = false;
+        assert_eq!(rt.control_block_mode(&no_keys, &b_pad, 4_100), PhoneBlockMode::BlockCancelToo);
+        // After grace expires and player taps B freshly on Homescreen -> releases to close phone!
+        assert_eq!(rt.control_block_mode(&no_keys, &idle, 4_700), PhoneBlockMode::KeepCancel);
+        assert_eq!(rt.control_block_mode(&no_keys, &b_pad, 4_750), PhoneBlockMode::None);
     }
 }
