@@ -2706,17 +2706,31 @@ impl NativePedMeshSwap {
             .iter()
             .map(|id| id.and_then(|id| skeleton_bone_index(skel, id)).map(|i| i as usize))
             .collect();
-        let pairs: Vec<([f32; 3], [f32; 3])> = targets
+        let all_pairs: Vec<([f32; 3], [f32; 3])> = targets
             .iter()
             .enumerate()
             .filter(|(j, _)| recognised[*j])
             .filter_map(|(j, t)| Some((*gjoints.get(j)?, binds.get((*t)?).copied().flatten()?)))
             .collect();
-        let Some(map) = GlbToBind::fit(&pairs) else {
+        // Exclude SKEL_ROOT (which sits at pelvis height on GTA peds vs floor level on VRChat/Unity
+        // rigs) and facial bones (long dragon snouts) when at least 3 core body joints match.
+        let core_pairs: Vec<([f32; 3], [f32; 3])> = targets
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| {
+                recognised[*j]
+                    && joint_ids[*j].is_some_and(|id| {
+                        id != glb::bones::SKEL_ROOT && glb::body_bone_name(id).is_some()
+                    })
+            })
+            .filter_map(|(j, t)| Some((*gjoints.get(j)?, binds.get((*t)?).copied().flatten()?)))
+            .collect();
+        let pairs = if core_pairs.len() >= 3 { &core_pairs } else { &all_pairs };
+        let Some(map) = GlbToBind::fit(pairs) else {
             crate::dlog!("native_mesh: install aborted (only {} joints matched)", pairs.len());
             return None;
         };
-        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.65 {
+        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.85 {
             crate::log!(
                 "native_mesh: install aborted: glb->bind bad fit scale={:.4} err={:.4}m",
                 map.scale, map.err
@@ -3143,13 +3157,25 @@ impl NativePedMeshSwap {
         let (joint_ids, recognised) = native_joint_ids(asset, skel);
         let targets: Vec<Option<usize>> =
             joint_ids.iter().map(|id| id.and_then(|id| skeleton_bone_index(skel, id)).map(|i| i as usize)).collect();
-        let pairs: Vec<([f32; 3], [f32; 3])> = targets
+        let all_pairs: Vec<([f32; 3], [f32; 3])> = targets
             .iter()
             .enumerate()
             .filter(|(j, _)| recognised[*j])
             .filter_map(|(j, t)| Some((*gjoints.get(j)?, binds.get((*t)?).copied().flatten()?)))
             .collect();
-        let Some(map) = GlbToBind::fit(&pairs) else {
+        let core_pairs: Vec<([f32; 3], [f32; 3])> = targets
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| {
+                recognised[*j]
+                    && joint_ids[*j].is_some_and(|id| {
+                        id != glb::bones::SKEL_ROOT && glb::body_bone_name(id).is_some()
+                    })
+            })
+            .filter_map(|(j, t)| Some((*gjoints.get(j)?, binds.get((*t)?).copied().flatten()?)))
+            .collect();
+        let pairs = if core_pairs.len() >= 3 { &core_pairs } else { &all_pairs };
+        let Some(map) = GlbToBind::fit(pairs) else {
             set_install_note(alloc::format!(
                 "only {} of {} joints are humanoid bones the game skeleton has (need 3)",
                 pairs.len(),
@@ -3157,7 +3183,7 @@ impl NativePedMeshSwap {
             ));
             return None;
         };
-        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.65 {
+        if !map.scale.is_finite() || map.scale <= 0.0 || map.err > 0.85 {
             set_install_note(alloc::format!(
                 "skeleton does not line up with the character (fit error {:.2}m, scale {:.4})",
                 map.err,
@@ -3547,6 +3573,11 @@ impl NativePedMeshSwap {
                     .iter()
                     .map(|i| wsorted[sub(i)].1.map(|j| cand.map.get(j as usize).copied().unwrap_or(0)))
                     .collect();
+                if order.len() > u16::MAX as usize {
+                    scale[ci] *= 0.6;
+                    overflow = true;
+                    continue;
+                }
                 let tpl = unsafe { SoaTemplate::from_live(cand.gd.vdecl, cand.gd.vb)? };
                 let Some(vb) = build_native_vb(&tpl, &p_vs, &p_n, &p_uv, &p_col, &p_idx, &p_w) else {
                     set_install_note(alloc::format!("comp[{}] vertex buffer could not be built ({} vertices)", cand.idx, order.len()));
@@ -3565,6 +3596,7 @@ impl NativePedMeshSwap {
                     triangle_materials: Vec::new(),
                     joint_names: Vec::new(),
                     joint_parents: Vec::new(),
+                    vrm_humanoid_bones: Vec::new(),
                     inverse_bind_matrices: Vec::new(),
                     materials: Vec::new(),
                     coord_system: asset.coord_system,
@@ -4595,6 +4627,7 @@ pub fn meshlet_rebuild_test(ped: &Ped<'_>, restore: bool) {
         triangle_materials: Vec::new(),
         joint_names: Vec::new(),
         joint_parents: Vec::new(),
+        vrm_humanoid_bones: Vec::new(),
         inverse_bind_matrices: Vec::new(),
         materials: Vec::new(),
         coord_system: glb::CoordSystem::GltfYUp,

@@ -45,6 +45,8 @@ pub enum GlbError {
     MissingBinChunk,
     /// An accessor, buffer view, or component type is out of bounds or unsupported.
     InvalidAccessor,
+    /// Mesh uses an unsupported compression extension (Draco or meshopt).
+    UnsupportedCompression,
     /// The glTF scene contained no triangle geometry.
     EmptyMesh,
 }
@@ -59,6 +61,7 @@ impl fmt::Display for GlbError {
             Self::InvalidJson => f.write_str("GLB JSON chunk is invalid"),
             Self::MissingBinChunk => f.write_str("GLB is missing the BIN chunk"),
             Self::InvalidAccessor => f.write_str("invalid glTF accessor or bufferView"),
+            Self::UnsupportedCompression => f.write_str("GLB uses Draco or meshopt compression (re-export uncompressed)"),
             Self::EmptyMesh => f.write_str("GLB contains no triangle geometry"),
         }
     }
@@ -125,6 +128,9 @@ pub struct GlbAsset {
     /// Per joint: the index of its parent joint (`None` for a root, or when the file has no
     /// joint hierarchy). Same length as [`Self::joint_names`] when read from a `.glb`.
     pub joint_parents: Vec<Option<u16>>,
+    /// Per joint: explicit GTA VI bone ID parsed from VRM 0.x (`extensions.VRM.humanoid`) or
+    /// VRM 1.0 (`extensions.VRMC_vrm.humanoid`), if present. Empty for plain `.glb` files.
+    pub vrm_humanoid_bones: Vec<Option<u32>>,
     pub inverse_bind_matrices: Vec<[f32; 16]>,
     pub materials: Vec<GlbMaterial>,
     pub coord_system: CoordSystem,
@@ -459,7 +465,7 @@ struct JsonParser<'a> {
 }
 
 impl<'a> JsonParser<'a> {
-    const MAX_DEPTH: usize = 64;
+    const MAX_DEPTH: usize = 128;
 
     fn new(src: &'a str) -> Self {
         Self {
@@ -597,7 +603,26 @@ impl<'a> JsonParser<'a> {
                         b't' => out.push('\t'),
                         b'u' => {
                             let code = self.parse_hex4()?;
-                            if let Some(ch) = char::from_u32(code as u32) {
+                            if (0xD800..=0xDBFF).contains(&code)
+                                && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                            {
+                                let save = self.pos;
+                                self.pos += 2;
+                                if let Ok(low) = self.parse_hex4() {
+                                    if (0xDC00..=0xDFFF).contains(&low) {
+                                        let cp = 0x10000
+                                            + (((code as u32 - 0xD800) << 10)
+                                                | (low as u32 - 0xDC00));
+                                        out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                                    } else {
+                                        self.pos = save;
+                                        out.push('\u{FFFD}');
+                                    }
+                                } else {
+                                    self.pos = save;
+                                    out.push('\u{FFFD}');
+                                }
+                            } else if let Some(ch) = char::from_u32(code as u32) {
                                 out.push(ch);
                             } else {
                                 out.push('\u{FFFD}');
@@ -690,6 +715,7 @@ impl<'a> JsonParser<'a> {
 
 /// Parses a JSON string into a [`JsonVal`] tree.
 pub fn parse_json(src: &str) -> Result<JsonVal, GlbError> {
+    let src = src.strip_prefix('\u{FEFF}').unwrap_or(src);
     let mut p = JsonParser::new(src);
     let v = p.parse_value()?;
     p.skip_ws();
@@ -780,13 +806,120 @@ fn parse_glb_chunks(data: &[u8]) -> Result<GlbChunks<'_>, GlbError> {
     })
 }
 
+enum AccessorBytes<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
+}
+
+impl AccessorBytes<'_> {
+    #[inline]
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(s) => s,
+            Self::Owned(v) => v.as_slice(),
+        }
+    }
+}
+
 struct AccessorView<'a> {
-    data: &'a [u8],
+    data: AccessorBytes<'a>,
     count: usize,
     stride: usize,
     component_type: u32,
     num_components: usize,
     normalized: bool,
+}
+
+/// Binary buffers referenced by `bufferViews` (GLB BIN chunk as buffer 0, plus any embedded
+/// `data:...;base64,...` buffer URIs).
+struct BufferStore<'a> {
+    bin: Option<&'a [u8]>,
+    extra: Vec<Option<Vec<u8>>>,
+}
+
+impl<'a> BufferStore<'a> {
+    fn from_root(root: &JsonVal, bin: Option<&'a [u8]>) -> Self {
+        let mut extra = Vec::new();
+        if let Some(bufs) = root.get("buffers").and_then(JsonVal::as_arr) {
+            extra.reserve(bufs.len());
+            for (idx, b) in bufs.iter().enumerate() {
+                if idx == 0 && bin.is_some() && b.get("uri").is_none() {
+                    extra.push(None);
+                    continue;
+                }
+                let decoded = b
+                    .get("uri")
+                    .and_then(JsonVal::as_str)
+                    .and_then(|u| u.strip_prefix("data:"))
+                    .and_then(|rest| rest.split_once(','))
+                    .and_then(|(hdr, payload)| hdr.ends_with(";base64").then_some(payload))
+                    .and_then(decode_base64);
+                extra.push(decoded);
+            }
+        }
+        Self { bin, extra }
+    }
+
+    fn get(&self, buffer_idx: usize) -> Option<&[u8]> {
+        if let Some(Some(v)) = self.extra.get(buffer_idx) {
+            return Some(v.as_slice());
+        }
+        if buffer_idx == 0 {
+            return self.bin;
+        }
+        None
+    }
+}
+
+fn check_unsupported_compression(root: &JsonVal) -> Result<(), GlbError> {
+    let is_comp = |name: &str| {
+        name == "KHR_draco_mesh_compression" || name == "EXT_meshopt_compression"
+    };
+    if let Some(req) = root.get("extensionsRequired").and_then(JsonVal::as_arr) {
+        for ext in req {
+            if ext.as_str().is_some_and(is_comp) {
+                return Err(GlbError::UnsupportedCompression);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_buffer_view<'a>(
+    root: &JsonVal,
+    buffers: &'a BufferStore<'a>,
+    bv_idx: usize,
+) -> Result<(&'a [u8], usize), GlbError> {
+    let bvs = root
+        .get("bufferViews")
+        .and_then(JsonVal::as_arr)
+        .ok_or(GlbError::InvalidAccessor)?;
+    let bv = bvs.get(bv_idx).ok_or(GlbError::InvalidAccessor)?;
+    if bv
+        .get("extensions")
+        .and_then(|e| e.get("EXT_meshopt_compression"))
+        .is_some()
+        && bv.get("byteOffset").is_none()
+        && bv.get("buffer").is_none()
+    {
+        return Err(GlbError::UnsupportedCompression);
+    }
+    let buf_idx = bv.get("buffer").and_then(JsonVal::as_usize).unwrap_or(0);
+    let buf = buffers.get(buf_idx).ok_or(GlbError::MissingBinChunk)?;
+    let bv_off = bv.get("byteOffset").and_then(JsonVal::as_usize).unwrap_or(0);
+    let bv_len = bv
+        .get("byteLength")
+        .and_then(JsonVal::as_usize)
+        .ok_or(GlbError::InvalidAccessor)?;
+    let stride = bv
+        .get("byteStride")
+        .and_then(JsonVal::as_usize)
+        .unwrap_or(0);
+    let bv_end = bv_off.checked_add(bv_len).ok_or(GlbError::InvalidAccessor)?;
+    if bv_end > buf.len() {
+        return Err(GlbError::InvalidAccessor);
+    }
+    Ok((&buf[bv_off..bv_end], stride))
 }
 
 fn component_size(comp_type: u32) -> Option<usize> {
@@ -813,20 +946,15 @@ fn type_components(ty: &str) -> Option<usize> {
 
 fn resolve_accessor<'a>(
     root: &JsonVal,
-    bin: Option<&'a [u8]>,
+    buffers: &'a BufferStore<'a>,
     acc_idx: usize,
 ) -> Result<AccessorView<'a>, GlbError> {
-    let bin = bin.ok_or(GlbError::MissingBinChunk)?;
     let accessors = root
         .get("accessors")
         .and_then(JsonVal::as_arr)
         .ok_or(GlbError::InvalidAccessor)?;
     let acc = accessors.get(acc_idx).ok_or(GlbError::InvalidAccessor)?;
 
-    let bv_idx = acc
-        .get("bufferView")
-        .and_then(JsonVal::as_usize)
-        .ok_or(GlbError::InvalidAccessor)?;
     let count = acc
         .get("count")
         .and_then(JsonVal::as_usize)
@@ -848,47 +976,132 @@ fn resolve_accessor<'a>(
         .checked_mul(comp_sz)
         .ok_or(GlbError::InvalidAccessor)?;
 
-    let bvs = root
-        .get("bufferViews")
-        .and_then(JsonVal::as_arr)
-        .ok_or(GlbError::InvalidAccessor)?;
-    let bv = bvs.get(bv_idx).ok_or(GlbError::InvalidAccessor)?;
-    let bv_off = bv.get("byteOffset").and_then(JsonVal::as_usize).unwrap_or(0);
-    let bv_len = bv
-        .get("byteLength")
-        .and_then(JsonVal::as_usize)
-        .ok_or(GlbError::InvalidAccessor)?;
-    let stride = bv
-        .get("byteStride")
-        .and_then(JsonVal::as_usize)
-        .filter(|&s| s > 0)
-        .unwrap_or(elem_sz);
+    let sparse = acc.get("sparse");
+    let bv_idx = acc.get("bufferView").and_then(JsonVal::as_usize);
 
-    if stride < elem_sz {
-        return Err(GlbError::InvalidAccessor);
-    }
-
-    let start = bv_off
-        .checked_add(acc_off)
-        .ok_or(GlbError::InvalidAccessor)?;
-    let bv_end = bv_off.checked_add(bv_len).ok_or(GlbError::InvalidAccessor)?;
-    if bv_end > bin.len() || start > bv_end {
-        return Err(GlbError::InvalidAccessor);
-    }
-    if count > 0 {
-        let needed = (count - 1)
-            .checked_mul(stride)
-            .and_then(|n| n.checked_add(elem_sz))
-            .ok_or(GlbError::InvalidAccessor)?;
-        if start.checked_add(needed).ok_or(GlbError::InvalidAccessor)? > bv_end {
+    // Fast zero-copy path: dense accessor with bufferView and no sparse patch.
+    if let (Some(bv_idx), None) = (bv_idx, sparse) {
+        let (bv_slice, raw_stride) = resolve_buffer_view(root, buffers, bv_idx)?;
+        let stride = if raw_stride > 0 { raw_stride } else { elem_sz };
+        if stride < elem_sz || acc_off > bv_slice.len() {
             return Err(GlbError::InvalidAccessor);
+        }
+        if count > 0 {
+            let needed = (count - 1)
+                .checked_mul(stride)
+                .and_then(|n| n.checked_add(elem_sz))
+                .ok_or(GlbError::InvalidAccessor)?;
+            if acc_off.checked_add(needed).ok_or(GlbError::InvalidAccessor)? > bv_slice.len() {
+                return Err(GlbError::InvalidAccessor);
+            }
+        }
+        return Ok(AccessorView {
+            data: AccessorBytes::Borrowed(&bv_slice[acc_off..]),
+            count,
+            stride,
+            component_type,
+            num_components,
+            normalized,
+        });
+    }
+
+    // Materialized path: glTF 2.0 allows omitted `bufferView` (zero-initialized) and/or `sparse`
+    // overrides (common in Unity UniVRM / Blender exports).
+    let total_bytes = count
+        .checked_mul(elem_sz)
+        .ok_or(GlbError::InvalidAccessor)?;
+    // Cap synthetic allocation at 128 MiB to guard against corrupt count fields.
+    if total_bytes > 128 * 1024 * 1024 {
+        return Err(GlbError::InvalidAccessor);
+    }
+    let mut dense = vec![0u8; total_bytes];
+    if let Some(bv_idx) = bv_idx {
+        let (bv_slice, raw_stride) = resolve_buffer_view(root, buffers, bv_idx)?;
+        let stride = if raw_stride > 0 { raw_stride } else { elem_sz };
+        if stride < elem_sz || acc_off > bv_slice.len() {
+            return Err(GlbError::InvalidAccessor);
+        }
+        if count > 0 {
+            let needed = (count - 1)
+                .checked_mul(stride)
+                .and_then(|n| n.checked_add(elem_sz))
+                .ok_or(GlbError::InvalidAccessor)?;
+            if acc_off.checked_add(needed).ok_or(GlbError::InvalidAccessor)? > bv_slice.len() {
+                return Err(GlbError::InvalidAccessor);
+            }
+            for i in 0..count {
+                let src = acc_off + i * stride;
+                let dst = i * elem_sz;
+                dense[dst..dst + elem_sz].copy_from_slice(&bv_slice[src..src + elem_sz]);
+            }
+        }
+    }
+
+    if let Some(sp) = sparse {
+        let sp_count = sp
+            .get("count")
+            .and_then(JsonVal::as_usize)
+            .ok_or(GlbError::InvalidAccessor)?;
+        if sp_count > 0 {
+            let sp_idx = sp.get("indices").ok_or(GlbError::InvalidAccessor)?;
+            let sp_val = sp.get("values").ok_or(GlbError::InvalidAccessor)?;
+            let idx_bv = sp_idx
+                .get("bufferView")
+                .and_then(JsonVal::as_usize)
+                .ok_or(GlbError::InvalidAccessor)?;
+            let idx_off = sp_idx
+                .get("byteOffset")
+                .and_then(JsonVal::as_usize)
+                .unwrap_or(0);
+            let idx_ct = sp_idx
+                .get("componentType")
+                .and_then(JsonVal::as_u32)
+                .ok_or(GlbError::InvalidAccessor)?;
+            let idx_sz = component_size(idx_ct).ok_or(GlbError::InvalidAccessor)?;
+            let val_bv = sp_val
+                .get("bufferView")
+                .and_then(JsonVal::as_usize)
+                .ok_or(GlbError::InvalidAccessor)?;
+            let val_off = sp_val
+                .get("byteOffset")
+                .and_then(JsonVal::as_usize)
+                .unwrap_or(0);
+
+            let (idx_slice, _) = resolve_buffer_view(root, buffers, idx_bv)?;
+            let (val_slice, _) = resolve_buffer_view(root, buffers, val_bv)?;
+            let idx_need = sp_count
+                .checked_mul(idx_sz)
+                .and_then(|n| idx_off.checked_add(n))
+                .ok_or(GlbError::InvalidAccessor)?;
+            let val_need = sp_count
+                .checked_mul(elem_sz)
+                .and_then(|n| val_off.checked_add(n))
+                .ok_or(GlbError::InvalidAccessor)?;
+            if idx_need > idx_slice.len() || val_need > val_slice.len() {
+                return Err(GlbError::InvalidAccessor);
+            }
+
+            for k in 0..sp_count {
+                let ioff = idx_off + k * idx_sz;
+                let target_idx = match idx_ct {
+                    COMP_UBYTE => *idx_slice.get(ioff).ok_or(GlbError::InvalidAccessor)? as usize,
+                    COMP_USHORT => rd_u16_le(idx_slice, ioff).ok_or(GlbError::InvalidAccessor)? as usize,
+                    COMP_UINT => rd_u32_le(idx_slice, ioff).ok_or(GlbError::InvalidAccessor)? as usize,
+                    _ => return Err(GlbError::InvalidAccessor),
+                };
+                if target_idx < count {
+                    let vsrc = val_off + k * elem_sz;
+                    let vdst = target_idx * elem_sz;
+                    dense[vdst..vdst + elem_sz].copy_from_slice(&val_slice[vsrc..vsrc + elem_sz]);
+                }
+            }
         }
     }
 
     Ok(AccessorView {
-        data: &bin[start..bv_end],
+        data: AccessorBytes::Owned(dense),
         count,
-        stride,
+        stride: elem_sz,
         component_type,
         num_components,
         normalized,
@@ -897,20 +1110,21 @@ fn resolve_accessor<'a>(
 
 impl AccessorView<'_> {
     fn read_f32(&self, elem: usize, comp: usize) -> Option<f32> {
+        let data = self.data.as_slice();
         let comp_sz = component_size(self.component_type)?;
         let off = elem * self.stride + comp * comp_sz;
         match self.component_type {
-            COMP_FLOAT => rd_f32_le(self.data, off),
+            COMP_FLOAT => rd_f32_le(data, off),
             COMP_UBYTE => {
-                let v = *self.data.get(off)? as f32;
+                let v = *data.get(off)? as f32;
                 Some(if self.normalized { v / 255.0 } else { v })
             }
             COMP_USHORT => {
-                let v = rd_u16_le(self.data, off)? as f32;
+                let v = rd_u16_le(data, off)? as f32;
                 Some(if self.normalized { v / 65535.0 } else { v })
             }
             COMP_BYTE => {
-                let v = *self.data.get(off)? as i8 as f32;
+                let v = *data.get(off)? as i8 as f32;
                 Some(if self.normalized {
                     clamp_f32(v / 127.0, -1.0, 1.0)
                 } else {
@@ -918,37 +1132,44 @@ impl AccessorView<'_> {
                 })
             }
             COMP_SHORT => {
-                let v = rd_i16_le(self.data, off)? as f32;
+                let v = rd_i16_le(data, off)? as f32;
                 Some(if self.normalized {
                     clamp_f32(v / 32767.0, -1.0, 1.0)
                 } else {
                     v
                 })
             }
-            COMP_UINT => rd_u32_le(self.data, off).map(|v| v as f32),
+            COMP_UINT => rd_u32_le(data, off).map(|v| v as f32),
             _ => None,
         }
     }
 
     fn read_u32(&self, elem: usize, comp: usize) -> Option<u32> {
+        let data = self.data.as_slice();
         let comp_sz = component_size(self.component_type)?;
         let off = elem * self.stride + comp * comp_sz;
         match self.component_type {
-            COMP_UBYTE => self.data.get(off).map(|&v| v as u32),
-            COMP_USHORT => rd_u16_le(self.data, off).map(|v| v as u32),
-            COMP_UINT => rd_u32_le(self.data, off),
+            COMP_UBYTE => data.get(off).map(|&v| v as u32),
+            COMP_USHORT => rd_u16_le(data, off).map(|v| v as u32),
+            COMP_UINT => rd_u32_le(data, off),
+            COMP_BYTE => data.get(off).map(|&v| (v as i8).max(0) as u32),
+            COMP_SHORT => rd_i16_le(data, off).map(|v| v.max(0) as u32),
+            COMP_FLOAT => rd_f32_le(data, off).map(|v| if v.is_finite() && v > 0.0 { v as u32 } else { 0 }),
             _ => None,
         }
     }
 
     fn read_u8_color(&self, elem: usize, comp: usize) -> Option<u8> {
+        let data = self.data.as_slice();
         let comp_sz = component_size(self.component_type)?;
         let off = elem * self.stride + comp * comp_sz;
         match self.component_type {
-            COMP_UBYTE => self.data.get(off).copied(),
-            COMP_USHORT => rd_u16_le(self.data, off).map(|v| (v >> 8) as u8),
+            COMP_UBYTE => data.get(off).copied(),
+            COMP_USHORT => rd_u16_le(data, off).map(|v| (v >> 8) as u8),
+            COMP_BYTE => data.get(off).map(|&v| ((v as i8).max(0) as u16 * 255 / 127) as u8),
+            COMP_SHORT => rd_i16_le(data, off).map(|v| ((v.max(0) as u32 * 255) / 32767) as u8),
             COMP_FLOAT => {
-                let f = rd_f32_le(self.data, off)?;
+                let f = rd_f32_le(data, off)?;
                 Some((clamp_f32(f, 0.0, 1.0) * 255.0 + 0.5) as u8)
             }
             _ => None,
@@ -1157,7 +1378,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
 
 fn extract_embedded_image(
     root: &JsonVal,
-    bin: Option<&[u8]>,
+    buffers: &BufferStore<'_>,
     tex_info: Option<&JsonVal>,
 ) -> Option<EmbeddedImage> {
     let tex_idx = tex_info?.get("index")?.as_usize()?;
@@ -1167,13 +1388,7 @@ fn extract_embedded_image(
     let img = images.get(img_idx)?;
 
     if let Some(bv_idx) = img.get("bufferView").and_then(JsonVal::as_usize) {
-        let bin = bin?;
-        let bvs = root.get("bufferViews")?.as_arr()?;
-        let bv = bvs.get(bv_idx)?;
-        let off = bv.get("byteOffset").and_then(JsonVal::as_usize).unwrap_or(0);
-        let len = bv.get("byteLength")?.as_usize()?;
-        let end = off.checked_add(len)?;
-        let slice = bin.get(off..end)?;
+        let (slice, _) = resolve_buffer_view(root, buffers, bv_idx).ok()?;
         let mime_type = img
             .get("mimeType")
             .and_then(JsonVal::as_str)
@@ -1200,7 +1415,7 @@ fn extract_embedded_image(
     Some(EmbeddedImage { mime_type, bytes })
 }
 
-fn extract_materials(root: &JsonVal, bin: Option<&[u8]>) -> Vec<GlbMaterial> {
+fn extract_materials(root: &JsonVal, buffers: &BufferStore<'_>) -> Vec<GlbMaterial> {
     let Some(mats) = root.get("materials").and_then(JsonVal::as_arr) else {
         return Vec::new();
     };
@@ -1237,20 +1452,20 @@ fn extract_materials(root: &JsonVal, bin: Option<&[u8]>) -> Vec<GlbMaterial> {
 
         let base_color_image = extract_embedded_image(
             root,
-            bin,
+            buffers,
             pbr.and_then(|p| p.get("baseColorTexture")),
         )
         .or_else(|| {
             extract_embedded_image(
                 root,
-                bin,
+                buffers,
                 spec_gloss.and_then(|sg| sg.get("diffuseTexture")),
             )
         });
-        let normal_image = extract_embedded_image(root, bin, mat.get("normalTexture"));
+        let normal_image = extract_embedded_image(root, buffers, mat.get("normalTexture"));
         let metallic_roughness_image = extract_embedded_image(
             root,
-            bin,
+            buffers,
             pbr.and_then(|p| p.get("metallicRoughnessTexture")),
         );
 
@@ -1281,10 +1496,91 @@ struct SkinData {
     use_rest_skin: bool,
 }
 
+/// Maps a canonical VRM 0.x or VRM 1.0 humanoid bone name to a GTA VI bone ID.
+fn vrm_humanoid_bone_id(vrm_name: &str) -> Option<u32> {
+    use bones::*;
+    match vrm_name {
+        "hips" => Some(SKEL_PELVIS),
+        "spine" => Some(SKEL_SPINE0),
+        "chest" => Some(SKEL_SPINE2),
+        "upperChest" => Some(SKEL_SPINE3),
+        "neck" => Some(SKEL_NECK0),
+        "head" => Some(SKEL_HEAD),
+        "jaw" => Some(FACIAL_JAW),
+        "leftEye" => Some(FACIAL_L_EYE),
+        "rightEye" => Some(FACIAL_R_EYE),
+        "leftShoulder" => Some(SKEL_L_CLAVICLE),
+        "leftUpperArm" => Some(SKEL_L_UPPER_ARM),
+        "leftLowerArm" => Some(SKEL_L_FOREARM),
+        "leftHand" => Some(SKEL_L_HAND),
+        "rightShoulder" => Some(SKEL_R_CLAVICLE),
+        "rightUpperArm" => Some(SKEL_R_UPPER_ARM),
+        "rightLowerArm" => Some(SKEL_R_FOREARM),
+        "rightHand" => Some(SKEL_R_HAND),
+        "leftUpperLeg" => Some(SKEL_L_THIGH),
+        "leftLowerLeg" => Some(SKEL_L_CALF),
+        "leftFoot" => Some(SKEL_L_FOOT),
+        "leftToes" => Some(SKEL_L_TOE0),
+        "rightUpperLeg" => Some(SKEL_R_THIGH),
+        "rightLowerLeg" => Some(SKEL_R_CALF),
+        "rightFoot" => Some(SKEL_R_FOOT),
+        "rightToes" => Some(SKEL_R_TOE0),
+        _ => None,
+    }
+}
+
+/// Extracts a per-scene-node map of explicit VRM humanoid bones from either VRM 0.x
+/// (`extensions.VRM.humanoid.humanBones` array) or VRM 1.0 (`extensions.VRMC_vrm.humanoid.humanBones` object).
+fn extract_vrm_node_bones(root: &JsonVal, node_count: usize) -> Vec<Option<u32>> {
+    let mut out = vec![None; node_count];
+    let Some(exts) = root.get("extensions") else {
+        return out;
+    };
+    // VRM 1.0: extensions.VRMC_vrm.humanoid.humanBones = { "hips": { "node": 5 }, ... }
+    if let Some(JsonVal::Obj(entries)) = exts
+        .get("VRMC_vrm")
+        .and_then(|v| v.get("humanoid"))
+        .and_then(|h| h.get("humanBones"))
+    {
+        for (bone_name, val) in entries {
+            if let (Some(bone_id), Some(ni)) = (
+                vrm_humanoid_bone_id(bone_name),
+                val.get("node").and_then(JsonVal::as_usize),
+            ) {
+                if ni < node_count {
+                    out[ni] = Some(bone_id);
+                }
+            }
+        }
+    }
+    // VRM 0.x: extensions.VRM.humanoid.humanBones = [ { "bone": "hips", "node": 5 }, ... ]
+    if let Some(arr) = exts
+        .get("VRM")
+        .and_then(|v| v.get("humanoid"))
+        .and_then(|h| h.get("humanBones"))
+        .and_then(JsonVal::as_arr)
+    {
+        for item in arr {
+            if let (Some(bone_name), Some(ni)) = (
+                item.get("bone").and_then(JsonVal::as_str),
+                item.get("node").and_then(JsonVal::as_usize),
+            ) {
+                if let Some(bone_id) = vrm_humanoid_bone_id(bone_name) {
+                    if ni < node_count && out[ni].is_none() {
+                        out[ni] = Some(bone_id);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Unified skin table across all `skins[0..]` in a glTF file.
 struct UnifiedSkins {
     joint_names: Vec<String>,
     joint_parents: Vec<Option<u16>>,
+    vrm_humanoid_bones: Vec<Option<u32>>,
     inverse_bind_matrices: Vec<[f32; 16]>,
     skins: Vec<SkinData>,
     /// For every scene node: its unified joint index (if it is a joint) or nearest ancestor joint.
@@ -1314,7 +1610,7 @@ fn point_spread(pts: &[[f32; 3]]) -> f32 {
 
 fn extract_unified_skins(
     root: &JsonVal,
-    bin: Option<&[u8]>,
+    buffers: &BufferStore<'_>,
     nodes: &[JsonVal],
     graph: &SceneGraph,
 ) -> Result<UnifiedSkins, GlbError> {
@@ -1322,6 +1618,7 @@ fn extract_unified_skins(
         return Ok(UnifiedSkins {
             joint_names: Vec::new(),
             joint_parents: Vec::new(),
+            vrm_humanoid_bones: Vec::new(),
             inverse_bind_matrices: Vec::new(),
             skins: Vec::new(),
             node_to_joint: vec![None; nodes.len()],
@@ -1331,6 +1628,7 @@ fn extract_unified_skins(
         return Ok(UnifiedSkins {
             joint_names: Vec::new(),
             joint_parents: Vec::new(),
+            vrm_humanoid_bones: Vec::new(),
             inverse_bind_matrices: Vec::new(),
             skins: Vec::new(),
             node_to_joint: vec![None; nodes.len()],
@@ -1351,7 +1649,7 @@ fn extract_unified_skins(
 
         let mut ibms = Vec::new();
         if let Some(ibm_idx) = skin.get("inverseBindMatrices").and_then(JsonVal::as_usize) {
-            let acc = resolve_accessor(root, bin, ibm_idx)?;
+            let acc = resolve_accessor(root, buffers, ibm_idx)?;
             if acc.num_components != 16 {
                 return Err(GlbError::InvalidAccessor);
             }
@@ -1483,10 +1781,21 @@ fn extract_unified_skins(
         })
         .collect();
 
+    let vrm_node_bones = extract_vrm_node_bones(root, nodes.len());
+    let vrm_humanoid_bones: Vec<Option<u32>> = if vrm_node_bones.iter().any(Option::is_some) {
+        unified_nodes
+            .iter()
+            .map(|jn| jn.and_then(|ni| vrm_node_bones.get(ni).copied().flatten()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     let _ = unified_use_world;
     Ok(UnifiedSkins {
         joint_names,
         joint_parents,
+        vrm_humanoid_bones,
         inverse_bind_matrices: unified_ibms,
         skins: skins_out,
         node_to_joint,
@@ -1607,6 +1916,8 @@ impl GlbAsset {
         let chunks = parse_glb_chunks(data)?;
         let json_str = core::str::from_utf8(chunks.json).map_err(|_| GlbError::InvalidJson)?;
         let root = parse_json(json_str)?;
+        check_unsupported_compression(&root)?;
+        let buffers = BufferStore::from_root(&root, chunks.bin);
 
         let meshes = root
             .get("meshes")
@@ -1628,7 +1939,7 @@ impl GlbAsset {
                 });
             }
         }
-        let unified_skins = extract_unified_skins(&root, chunks.bin, nodes, &graph)?;
+        let unified_skins = extract_unified_skins(&root, &buffers, nodes, &graph)?;
 
         let mut positions = Vec::new();
         let mut normals = Vec::new();
@@ -1655,6 +1966,22 @@ impl GlbAsset {
             };
 
             for prim in prims {
+                // Detect Draco-compressed primitives early so users get an actionable message.
+                if prim
+                    .get("extensions")
+                    .and_then(|e| e.get("KHR_draco_mesh_compression"))
+                    .is_some()
+                {
+                    let has_uncompressed_pos = prim
+                        .get("attributes")
+                        .and_then(|a| a.get("POSITION"))
+                        .and_then(JsonVal::as_usize)
+                        .and_then(|idx| root.get("accessors")?.as_arr()?.get(idx)?.get("bufferView"))
+                        .is_some();
+                    if !has_uncompressed_pos {
+                        return Err(GlbError::UnsupportedCompression);
+                    }
+                }
                 // Default primitive mode is 4 (TRIANGLES); also support 5 (TRIANGLE_STRIP) and 6 (TRIANGLE_FAN).
                 let mode = prim.get("mode").and_then(JsonVal::as_u32).unwrap_or(4);
                 if mode != 4 && mode != 5 && mode != 6 {
@@ -1666,64 +1993,99 @@ impl GlbAsset {
                 let Some(pos_acc_idx) = attrs.get("POSITION").and_then(JsonVal::as_usize) else {
                     continue;
                 };
-                let pos_acc = resolve_accessor(&root, chunks.bin, pos_acc_idx)?;
-                if pos_acc.num_components != 3 || pos_acc.count == 0 {
+                let pos_acc = resolve_accessor(&root, &buffers, pos_acc_idx)?;
+                if pos_acc.num_components != 3 {
                     return Err(GlbError::InvalidAccessor);
+                }
+                if pos_acc.count == 0 {
+                    // Empty placeholder primitive (common in VRChat outfit toggles): skip cleanly.
+                    continue;
                 }
 
                 let base_vertex = positions.len() as u32;
                 let vcount = pos_acc.count;
 
-                // Read JOINTS_0 and WEIGHTS_0 first so skinned primitives can bake the exact
-                // glTF 2.0 rest-pose skinning transform `sum_k w_k * (node_world[j_k] * IBM[j_k])`
-                // into positions, normals and tangents (bringing Armature-scaled/rotated FBX
-                // exports and multi-skin meshes into one consistent scene world space).
+                // Read JOINTS_0/WEIGHTS_0 (and optional JOINTS_1/WEIGHTS_1 for 8-influence VRChat
+                // rigs, keeping the top 4 weights normalized) before POSITION so skinned primitives
+                // can bake the exact glTF 2.0 rest-pose skinning transform
+                // `sum_k w_k * (node_world[j_k] * IBM[j_k])` into positions, normals and tangents.
                 let mut local_joints: Vec<[u16; 4]> = Vec::with_capacity(vcount);
-                if let Some(j_idx) = attrs.get("JOINTS_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, j_idx)?;
-                    if acc.num_components != 4 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
-                    for i in 0..vcount {
-                        local_joints.push([
-                            acc.read_u32(i, 0).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 1).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 2).ok_or(GlbError::InvalidAccessor)? as u16,
-                            acc.read_u32(i, 3).ok_or(GlbError::InvalidAccessor)? as u16,
-                        ]);
-                    }
-                } else {
-                    local_joints.resize(vcount, [0, 0, 0, 0]);
-                }
-
                 let mut prim_weights: Vec<[f32; 4]> = Vec::with_capacity(vcount);
-                if let Some(w_idx) = attrs.get("WEIGHTS_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, w_idx)?;
-                    if acc.num_components != 4 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
+                let j0_acc = attrs
+                    .get("JOINTS_0")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 4 && acc.count >= vcount);
+                let w0_acc = attrs
+                    .get("WEIGHTS_0")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 4 && acc.count >= vcount);
+                let j1_acc = attrs
+                    .get("JOINTS_1")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 4 && acc.count >= vcount);
+                let w1_acc = attrs
+                    .get("WEIGHTS_1")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 4 && acc.count >= vcount);
+
+                if j0_acc.is_some() || w0_acc.is_some() {
+                    let has_second = j1_acc.is_some() && w1_acc.is_some();
                     for i in 0..vcount {
-                        let mut w = [
-                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 3).ok_or(GlbError::InvalidAccessor)?,
-                        ];
-                        for c in &mut w {
-                            if *c < 0.0 || !c.is_finite() {
-                                *c = 0.0;
+                        let mut pairs = [(0u16, 0.0f32); 8];
+                        if let Some(ref ja) = j0_acc {
+                            for k in 0..4 {
+                                pairs[k].0 = ja.read_u32(i, k).unwrap_or(0) as u16;
                             }
                         }
-                        let sum = w[0] + w[1] + w[2] + w[3];
+                        if let Some(ref wa) = w0_acc {
+                            for k in 0..4 {
+                                let w = wa.read_f32(i, k).unwrap_or(0.0);
+                                pairs[k].1 = if w.is_finite() && w > 0.0 { w } else { 0.0 };
+                            }
+                        }
+                        if has_second {
+                            if let (Some(ref ja), Some(ref wa)) = (&j1_acc, &w1_acc) {
+                                for k in 0..4 {
+                                    pairs[4 + k].0 = ja.read_u32(i, k).unwrap_or(0) as u16;
+                                    let w = wa.read_f32(i, k).unwrap_or(0.0);
+                                    pairs[4 + k].1 = if w.is_finite() && w > 0.0 { w } else { 0.0 };
+                                }
+                            }
+                            // Keep top 4 influences descending by weight.
+                            for slot in 0..4 {
+                                let mut best = slot;
+                                for c in (slot + 1)..8 {
+                                    if pairs[c].1 > pairs[best].1 {
+                                        best = c;
+                                    }
+                                }
+                                pairs.swap(slot, best);
+                            }
+                        }
+                        let mut js = [pairs[0].0, pairs[1].0, pairs[2].0, pairs[3].0];
+                        let mut ws = [pairs[0].1, pairs[1].1, pairs[2].1, pairs[3].1];
+                        let sum = ws[0] + ws[1] + ws[2] + ws[3];
                         if sum > 1e-6 {
                             let inv = 1.0 / sum;
-                            w = [w[0] * inv, w[1] * inv, w[2] * inv, w[3] * inv];
+                            ws = [ws[0] * inv, ws[1] * inv, ws[2] * inv, ws[3] * inv];
+                        } else if skin_data.is_some() {
+                            js = [0, 0, 0, 0];
+                            ws = [1.0, 0.0, 0.0, 0.0];
                         } else {
-                            w = [0.0, 0.0, 0.0, 0.0];
+                            ws = [0.0, 0.0, 0.0, 0.0];
                         }
-                        prim_weights.push(w);
+                        local_joints.push(js);
+                        prim_weights.push(ws);
                     }
+                } else if skin_data.is_some() {
+                    local_joints.resize(vcount, [0, 0, 0, 0]);
+                    prim_weights.resize(vcount, [1.0, 0.0, 0.0, 0.0]);
                 } else {
+                    local_joints.resize(vcount, [0, 0, 0, 0]);
                     prim_weights.resize(vcount, [0.0, 0.0, 0.0, 0.0]);
                 }
 
@@ -1782,18 +2144,19 @@ impl GlbAsset {
                     positions.push(convert_vec3(wp, coord_system));
                 }
 
-                // Normals
-                if let Some(nrm_idx) = attrs.get("NORMAL").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, nrm_idx)?;
-                    if acc.num_components != 3 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
+                // Normals (gracefully auto-computed if missing or malformed)
+                let nrm_acc = attrs
+                    .get("NORMAL")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 3 && acc.count >= vcount);
+                if let Some(acc) = nrm_acc {
                     normals.reserve(vcount);
                     for i in 0..vcount {
                         let n = [
-                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 0).unwrap_or(0.0),
+                            acc.read_f32(i, 1).unwrap_or(1.0),
+                            acc.read_f32(i, 2).unwrap_or(0.0),
                         ];
                         let nmat = if skin_data.is_some() {
                             mat3_cofactor(&vertex_xform(i))
@@ -1808,20 +2171,21 @@ impl GlbAsset {
                     normals.resize(normals.len() + vcount, [0.0, 0.0, 1.0]);
                 }
 
-                // Tangents
-                if let Some(tan_idx) = attrs.get("TANGENT").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, tan_idx)?;
-                    if acc.num_components != 4 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
+                // Tangents (gracefully auto-computed if missing or malformed)
+                let tan_acc = attrs
+                    .get("TANGENT")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components == 4 && acc.count >= vcount);
+                if let Some(acc) = tan_acc {
                     tangents.reserve(vcount);
                     for i in 0..vcount {
                         let t = [
-                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 2).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 0).unwrap_or(1.0),
+                            acc.read_f32(i, 1).unwrap_or(0.0),
+                            acc.read_f32(i, 2).unwrap_or(0.0),
                         ];
-                        let w = acc.read_f32(i, 3).ok_or(GlbError::InvalidAccessor)?;
+                        let w = acc.read_f32(i, 3).unwrap_or(1.0);
                         let nmat = if skin_data.is_some() {
                             mat3_cofactor(&vertex_xform(i))
                         } else {
@@ -1836,36 +2200,38 @@ impl GlbAsset {
                     tangents.resize(tangents.len() + vcount, [1.0, 0.0, 0.0, 1.0]);
                 }
 
-                // UVs (TEXCOORD_0)
-                if let Some(uv_idx) = attrs.get("TEXCOORD_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, uv_idx)?;
-                    if acc.num_components != 2 || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
+                // UVs (TEXCOORD_0; gracefully defaulted if missing or malformed)
+                let uv_acc = attrs
+                    .get("TEXCOORD_0")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| acc.num_components >= 2 && acc.count >= vcount);
+                if let Some(acc) = uv_acc {
                     uvs.reserve(vcount);
                     for i in 0..vcount {
                         uvs.push([
-                            acc.read_f32(i, 0).ok_or(GlbError::InvalidAccessor)?,
-                            acc.read_f32(i, 1).ok_or(GlbError::InvalidAccessor)?,
+                            acc.read_f32(i, 0).unwrap_or(0.0),
+                            acc.read_f32(i, 1).unwrap_or(0.0),
                         ]);
                     }
                 } else {
                     uvs.resize(uvs.len() + vcount, [0.0, 0.0]);
                 }
 
-                // Vertex colors (COLOR_0)
-                if let Some(col_idx) = attrs.get("COLOR_0").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, col_idx)?;
-                    if (acc.num_components != 3 && acc.num_components != 4) || acc.count < vcount {
-                        return Err(GlbError::InvalidAccessor);
-                    }
+                // Vertex colors (COLOR_0; gracefully defaulted to white if missing or malformed)
+                let col_acc = attrs
+                    .get("COLOR_0")
+                    .and_then(JsonVal::as_usize)
+                    .and_then(|idx| resolve_accessor(&root, &buffers, idx).ok())
+                    .filter(|acc| (acc.num_components == 3 || acc.num_components == 4) && acc.count >= vcount);
+                if let Some(acc) = col_acc {
                     colors.reserve(vcount);
                     for i in 0..vcount {
-                        let r = acc.read_u8_color(i, 0).ok_or(GlbError::InvalidAccessor)?;
-                        let g = acc.read_u8_color(i, 1).ok_or(GlbError::InvalidAccessor)?;
-                        let b = acc.read_u8_color(i, 2).ok_or(GlbError::InvalidAccessor)?;
+                        let r = acc.read_u8_color(i, 0).unwrap_or(255);
+                        let g = acc.read_u8_color(i, 1).unwrap_or(255);
+                        let b = acc.read_u8_color(i, 2).unwrap_or(255);
                         let a = if acc.num_components == 4 {
-                            acc.read_u8_color(i, 3).ok_or(GlbError::InvalidAccessor)?
+                            acc.read_u8_color(i, 3).unwrap_or(255)
                         } else {
                             255
                         };
@@ -1908,7 +2274,7 @@ impl GlbAsset {
                     .unwrap_or(u16::MAX);
                 let mut raw_indices = Vec::new();
                 if let Some(idx_acc_idx) = prim.get("indices").and_then(JsonVal::as_usize) {
-                    let acc = resolve_accessor(&root, chunks.bin, idx_acc_idx)?;
+                    let acc = resolve_accessor(&root, &buffers, idx_acc_idx)?;
                     if acc.num_components != 1 {
                         return Err(GlbError::InvalidAccessor);
                     }
@@ -1916,9 +2282,10 @@ impl GlbAsset {
                     for i in 0..acc.count {
                         let raw = acc.read_u32(i, 0).ok_or(GlbError::InvalidAccessor)?;
                         if raw as usize >= vcount {
-                            return Err(GlbError::InvalidAccessor);
+                            raw_indices.push(u32::MAX);
+                        } else {
+                            raw_indices.push(base_vertex + raw);
                         }
-                        raw_indices.push(base_vertex + raw);
                     }
                 } else {
                     raw_indices.reserve(vcount);
@@ -1929,6 +2296,9 @@ impl GlbAsset {
 
                 let idx_start = indices.len();
                 let mut push_tri = |a: u32, b: u32, c: u32| {
+                    if a == u32::MAX || b == u32::MAX || c == u32::MAX {
+                        return;
+                    }
                     if flip_winding {
                         indices.push(a);
                         indices.push(c);
@@ -1984,7 +2354,7 @@ impl GlbAsset {
             tangents = compute_tangents(&positions, &normals, &uvs, &indices);
         }
 
-        let materials = extract_materials(&root, chunks.bin);
+        let materials = extract_materials(&root, &buffers);
 
         Ok(Self {
             positions,
@@ -1998,6 +2368,7 @@ impl GlbAsset {
             triangle_materials,
             joint_names: unified_skins.joint_names,
             joint_parents: unified_skins.joint_parents,
+            vrm_humanoid_bones: unified_skins.vrm_humanoid_bones,
             inverse_bind_matrices: unified_skins.inverse_bind_matrices,
             materials,
             coord_system,
@@ -2042,9 +2413,14 @@ impl GlbAsset {
         let mut hi = [f32::MIN; 3];
         for p in &self.positions {
             for a in 0..3 {
-                lo[a] = lo[a].min(p[a]);
-                hi[a] = hi[a].max(p[a]);
+                if p[a].is_finite() {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
             }
+        }
+        if !lo[0].is_finite() || !hi[0].is_finite() {
+            return self.clone();
         }
         let diag = sqrt_f32((0..3).map(|a| (hi[a] - lo[a]) * (hi[a] - lo[a])).sum::<f32>()).max(1e-3);
         type Key = (u32, i32, i32, i32, i16, i16);
@@ -2149,6 +2525,7 @@ impl GlbAsset {
             triangle_materials,
             joint_names: self.joint_names.clone(),
             joint_parents: self.joint_parents.clone(),
+            vrm_humanoid_bones: self.vrm_humanoid_bones.clone(),
             inverse_bind_matrices: self.inverse_bind_matrices.clone(),
             materials: self.materials.clone(),
             coord_system: self.coord_system,
@@ -2180,6 +2557,7 @@ impl GlbAsset {
 
         self.joint_names = AUTO_BONE_NAMES.iter().map(|s| (*s).to_string()).collect();
         self.joint_parents = vec![None; AUTO_BONE_NAMES.len()];
+        self.vrm_humanoid_bones = Vec::new();
         self.inverse_bind_matrices = vec![mat4_identity(); AUTO_BONE_NAMES.len()];
         self.joints.resize(self.positions.len(), [0; 4]);
         self.weights.resize(self.positions.len(), [0.0; 4]);
@@ -2329,8 +2707,19 @@ fn normalize_joint_name(raw: &str) -> String {
 fn strip_known_prefixes(mut s: &str) -> &str {
     const PREFIXES: &[&str] = &[
         "mixamorig_",
+        "mixamorig1_",
+        "mixamorig2_",
+        "mixamorig3_",
+        "mixamorig4_",
+        "mixamorig5_",
+        "mixamorig6_",
+        "mixamorig7_",
+        "mixamorig8_",
+        "mixamorig9_",
         "mixamorig",
         "armature_",
+        "metarig_",
+        "rig_",
         "bip01_",
         "bip001_",
         "valvebiped_",
@@ -2339,6 +2728,8 @@ fn strip_known_prefixes(mut s: &str) -> &str {
         "j_sec_",
         "skel_",
         "def_",
+        "org_",
+        "mch_",
         "cc_base_",
         "character1_",
         "wolf3d_",
@@ -2417,7 +2808,21 @@ fn split_side(s: &str) -> (Side, String) {
             return (Side::Right, rest.trim_end_matches('_').to_string());
         }
     }
-    // Embedded `_l_` / `_r_` (e.g. `face_l_eye`, `bip01_l_upperarm`)
+    // Embedded `_left_` / `_right_` / `_l_` / `_r_` (e.g. `face_l_eye`, `bip01_l_upperarm`)
+    if let Some(idx) = s.find("_left_") {
+        let mut out = String::with_capacity(s.len());
+        out.push_str(&s[..idx]);
+        out.push('_');
+        out.push_str(&s[idx + 6..]);
+        return (Side::Left, out.trim_matches('_').to_string());
+    }
+    if let Some(idx) = s.find("_right_") {
+        let mut out = String::with_capacity(s.len());
+        out.push_str(&s[..idx]);
+        out.push('_');
+        out.push_str(&s[idx + 7..]);
+        return (Side::Right, out.trim_matches('_').to_string());
+    }
     if let Some(idx) = s.find("_l_") {
         let mut out = String::with_capacity(s.len());
         out.push_str(&s[..idx]);
@@ -2513,17 +2918,17 @@ pub fn retarget_joint_name(name: &str) -> Option<u32> {
         "root" | "rootmotion" | "origin" => Some(bones::SKEL_ROOT),
         "pelvis" | "hips" | "hip" if side == Side::Center => Some(bones::SKEL_PELVIS),
 
-        "spine" | "spine0" | "spine00" | "waist" => Some(bones::SKEL_SPINE0),
-        "spine1" | "spine01" | "abdomen" => Some(bones::SKEL_SPINE1),
-        "spine2" | "spine02" | "chest" | "torso" => Some(bones::SKEL_SPINE2),
-        "spine3" | "spine03" | "upperchest" => Some(bones::SKEL_SPINE3),
-        "spine4" | "spine04" => Some(bones::SKEL_SPINE4),
-        "spine5" | "spine05" => Some(bones::SKEL_SPINE5),
+        "spine" | "spine0" | "spine00" | "spine000" | "waist" => Some(bones::SKEL_SPINE0),
+        "spine1" | "spine01" | "spine001" | "abdomen" => Some(bones::SKEL_SPINE1),
+        "spine2" | "spine02" | "spine002" | "chest" | "torso" => Some(bones::SKEL_SPINE2),
+        "spine3" | "spine03" | "spine003" | "upperchest" => Some(bones::SKEL_SPINE3),
+        "spine4" | "spine04" | "spine004" => Some(bones::SKEL_SPINE4),
+        "spine5" | "spine05" | "spine005" => Some(bones::SKEL_SPINE5),
 
-        "neck" | "neck0" | "neck00" => Some(bones::SKEL_NECK0),
-        "neck1" | "neck01" => Some(bones::SKEL_NECK1),
-        "neck2" | "neck02" => Some(bones::SKEL_NECK2),
-        "neck3" | "neck03" => Some(bones::SKEL_NECK3),
+        "neck" | "neck0" | "neck00" | "neck000" => Some(bones::SKEL_NECK0),
+        "neck1" | "neck01" | "neck001" => Some(bones::SKEL_NECK1),
+        "neck2" | "neck02" | "neck002" => Some(bones::SKEL_NECK2),
+        "neck3" | "neck03" | "neck003" => Some(bones::SKEL_NECK3),
 
         "head" | "head0" | "headtop" | "headtopend" => Some(bones::SKEL_HEAD),
 
@@ -2549,12 +2954,12 @@ pub fn retarget_joint_name(name: &str) -> Option<u32> {
             Side::Right => Some(bones::SKEL_R_UPPER_ARM),
             Side::Center => None,
         },
-        "forearm" | "lowerarm" | "elbow" | "loarm" => match side {
+        "forearm" | "lowerarm" | "lowarm" | "elbow" | "loarm" => match side {
             Side::Left => Some(bones::SKEL_L_FOREARM),
             Side::Right => Some(bones::SKEL_R_FOREARM),
             Side::Center => None,
         },
-        "hand" | "wrist" | "palm" => match side {
+        "hand" | "wrist" | "palm" | "frontpaw" | "handpaw" => match side {
             Side::Left => Some(bones::SKEL_L_HAND),
             Side::Right => Some(bones::SKEL_R_HAND),
             Side::Center => None,
@@ -2566,12 +2971,12 @@ pub fn retarget_joint_name(name: &str) -> Option<u32> {
             Side::Right => Some(bones::SKEL_R_THIGH),
             Side::Center => Some(bones::SKEL_PELVIS),
         },
-        "calf" | "leg" | "lowerleg" | "shin" | "knee" => match side {
+        "calf" | "leg" | "lowerleg" | "lowleg" | "shin" | "knee" => match side {
             Side::Left => Some(bones::SKEL_L_CALF),
             Side::Right => Some(bones::SKEL_R_CALF),
             Side::Center => None,
         },
-        "foot" | "ankle" => match side {
+        "foot" | "ankle" | "hindpaw" | "footpaw" => match side {
             Side::Left => Some(bones::SKEL_L_FOOT),
             Side::Right => Some(bones::SKEL_R_FOOT),
             Side::Center => None,
@@ -2645,8 +3050,9 @@ pub struct JointMap {
 }
 
 impl JointMap {
-    /// Maps the skin of `asset` (names, joint hierarchy and, for files without a hierarchy, the
-    /// joint positions from the inverse bind matrices).
+    /// Maps the skin of `asset` (explicit VRM humanoid metadata if present, else joint names,
+    /// joint hierarchy and, for files without a hierarchy, the joint positions from the inverse
+    /// bind matrices).
     pub fn from_asset(asset: &GlbAsset) -> Self {
         let pivots: Vec<[f32; 3]> = asset
             .inverse_bind_matrices
@@ -2656,15 +3062,37 @@ impl JointMap {
                 [w[12], w[13], w[14]]
             })
             .collect();
-        Self::build(&asset.joint_names, &asset.joint_parents, &pivots)
+        Self::build_with_vrm(&asset.joint_names, &asset.joint_parents, &pivots, &asset.vrm_humanoid_bones)
     }
 
     /// Maps joints by `names` and hierarchy `parents` (may be empty). `pivots` (may be empty)
     /// place extra bones of a file without a hierarchy on the nearest recognised joint.
     pub fn build(names: &[String], parents: &[Option<u16>], pivots: &[[f32; 3]]) -> Self {
+        Self::build_with_vrm(names, parents, pivots, &[])
+    }
+
+    /// Like [`Self::build`], giving first priority to explicit VRM 0.x / 1.0 humanoid bone IDs
+    /// (`vrm_bones`, parallel to `names`, or empty for plain `.glb` files).
+    pub fn build_with_vrm(
+        names: &[String],
+        parents: &[Option<u16>],
+        pivots: &[[f32; 3]],
+        vrm_bones: &[Option<u32>],
+    ) -> Self {
         use bones::*;
         let n = names.len();
-        let mut own: Vec<Option<u32>> = names.iter().map(|nm| retarget_joint_name(nm)).collect();
+        let mut own: Vec<Option<u32>> = (0..n)
+            .map(|j| {
+                vrm_bones
+                    .get(j)
+                    .copied()
+                    .flatten()
+                    .or_else(|| retarget_joint_name(&names[j]))
+            })
+            .collect();
+        let vrm_pinned: Vec<bool> = (0..n)
+            .map(|j| vrm_bones.get(j).copied().flatten().is_some())
+            .collect();
         let parents: Vec<Option<u16>> = if parents.len() == n {
             parents.iter().map(|p| p.filter(|&p| (p as usize) < n)).collect()
         } else {
@@ -2689,9 +3117,61 @@ impl JointMap {
             // A facial match (`*lid*`, `*lip*`, `*eye*`, ...) counts only under the head or neck:
             // `Butt_Jiggle_Collider` is not an eyelid.
             for j in 0..n {
+                if vrm_pinned[j] {
+                    continue;
+                }
                 if let Some(b) = own[j] {
                     if body_bone_name(b).is_none() && !ancestors(j).iter().any(|&a| own[a].is_some_and(is_head_or_neck)) {
                         own[j] = None;
+                    }
+                }
+            }
+            // Contextual `paw` matching for furry/dragon avatars (e.g. Nardoragon): a `Paw.L`/`Paw.R`
+            // under a forearm maps to Hand (if no Hand matched), and under a calf/thigh maps to Foot
+            // (if no Foot matched).
+            for j in 0..n {
+                if own[j].is_some() {
+                    continue;
+                }
+                let norm = normalize_joint_name(&names[j]);
+                let (side, base_raw) = split_side(strip_known_prefixes(&norm));
+                let base = strip_known_prefixes(&base_raw);
+                if base == "paw" {
+                    let ancs = ancestors(j);
+                    let under_arm = ancs.iter().any(|&a| {
+                        matches!(
+                            own[a],
+                            Some(SKEL_L_UPPER_ARM | SKEL_L_FOREARM | SKEL_R_UPPER_ARM | SKEL_R_FOREARM)
+                        )
+                    });
+                    let under_leg = ancs.iter().any(|&a| {
+                        matches!(
+                            own[a],
+                            Some(SKEL_L_THIGH | SKEL_L_CALF | SKEL_R_THIGH | SKEL_R_CALF)
+                        )
+                    });
+                    if under_arm {
+                        let target = match side {
+                            Side::Left => Some(SKEL_L_HAND),
+                            Side::Right => Some(SKEL_R_HAND),
+                            Side::Center => None,
+                        };
+                        if let Some(tb) = target {
+                            if !own.contains(&Some(tb)) {
+                                own[j] = Some(tb);
+                            }
+                        }
+                    } else if under_leg {
+                        let target = match side {
+                            Side::Left => Some(SKEL_L_FOOT),
+                            Side::Right => Some(SKEL_R_FOOT),
+                            Side::Center => None,
+                        };
+                        if let Some(tb) = target {
+                            if !own.contains(&Some(tb)) {
+                                own[j] = Some(tb);
+                            }
+                        }
                     }
                 }
             }
@@ -3704,6 +4184,7 @@ mod tests {
             triangle_materials: Vec::new(),
             joint_names: alloc::vec![String::from("a"), String::from("b")],
             joint_parents: alloc::vec![None, Some(0)],
+            vrm_humanoid_bones: Vec::new(),
             inverse_bind_matrices: alloc::vec![mat4_identity(); 2],
             materials: Vec::new(),
             coord_system: CoordSystem::GltfYUp,
@@ -3935,5 +4416,160 @@ mod tests {
         assert_eq!(asset.weights[0][0], 1.0);
         assert_eq!(asset.joints[3][0], 0, "Body skin 0 joint 0 maps to Hips (0)");
         assert_eq!(asset.joints[6][0], 2, "Wings skin 1 joint 0 remaps to Wing_L (2), not Hips (0)");
+    }
+
+    #[test]
+    fn vrm_humanoid_bones_and_sparse_accessors_and_8_weights_and_empty_prim() {
+        // Exercises real VRChat/VRM exporter quirks in one GLB/VRM:
+        // - VRM 0.x `extensions.VRM.humanoid.humanBones` mapping non-English/custom bone names
+        // - An empty placeholder primitive (`count == 0`) that must be skipped, not fail
+        // - A sparse POSITION accessor (omitted `bufferView` + sparse overrides)
+        // - 8-influence skinning (`JOINTS_0`/`WEIGHTS_0` + `JOINTS_1`/`WEIGHTS_1`) keeping top 4
+        // - Malformed optional `TANGENT` (VEC3 instead of VEC4) gracefully auto-computed
+        // - UTF-16 surrogate pair emoji in JSON metadata
+        let mut bin = Vec::new();
+        // Sparse indices for 3 vertices [0, 1, 2] (u16)
+        let sp_idx_off = bin.len();
+        for v in [0u16, 1, 2, 0] {
+            bin.extend_from_slice(&v.to_le_bytes());
+        }
+        let sp_idx_len = 6usize;
+        // Sparse positions for 3 vertices (f32 x 3)
+        let sp_val_off = bin.len();
+        for f in [0.0f32, 0.0, 0.0, 0.5, 0.0, 0.0, 0.25, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let sp_val_len = bin.len() - sp_val_off;
+        // JOINTS_0 (u16x4): [0, 1, 0, 0], WEIGHTS_0 (f32x4): [0.1, 0.1, 0.0, 0.0]
+        let j0_off = bin.len();
+        for _ in 0..3 {
+            for v in [0u16, 1, 0, 0] { bin.extend_from_slice(&v.to_le_bytes()); }
+        }
+        let j0_len = bin.len() - j0_off;
+        let w0_off = bin.len();
+        for _ in 0..3 {
+            for f in [0.1f32, 0.1, 0.0, 0.0] { bin.extend_from_slice(&f.to_le_bytes()); }
+        }
+        let w0_len = bin.len() - w0_off;
+        // JOINTS_1 (u16x4): [2, 3, 0, 0], WEIGHTS_1 (f32x4): [0.6, 0.2, 0.0, 0.0]
+        let j1_off = bin.len();
+        for _ in 0..3 {
+            for v in [2u16, 3, 0, 0] { bin.extend_from_slice(&v.to_le_bytes()); }
+        }
+        let j1_len = bin.len() - j1_off;
+        let w1_off = bin.len();
+        for _ in 0..3 {
+            for f in [0.6f32, 0.2, 0.0, 0.0] { bin.extend_from_slice(&f.to_le_bytes()); }
+        }
+        let w1_len = bin.len() - w1_off;
+        // Indices [0, 1, 2] (u32)
+        let idx_off = bin.len();
+        for v in [0u32, 1, 2] { bin.extend_from_slice(&v.to_le_bytes()); }
+        let idx_len = bin.len() - idx_off;
+        // IBMs for 4 joints
+        let ibm_t = |y: f32| -> [f32; 16] {
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -y, 0.0, 1.0]
+        };
+        let ibm_off = bin.len();
+        for y in [0.9f32, 1.1, 1.6, 0.85] {
+            for f in ibm_t(y) { bin.extend_from_slice(&f.to_le_bytes()); }
+        }
+        let ibm_len = bin.len() - ibm_off;
+
+        let json = format!(
+            concat!(
+                "{{\"asset\":{{\"version\":\"2.0\",\"copyright\":\"Dragon \\uD83D\\uDC09\"}},",
+                "\"scene\":0,\"scenes\":[{{\"nodes\":[0,4]}}],",
+                "\"nodes\":[",
+                    "{{\"name\":\"Koshi_Bone\",\"translation\":[0,0.9,0],\"children\":[1,3]}},",
+                    "{{\"name\":\"Mune_Bone\",\"translation\":[0,0.2,0],\"children\":[2]}},",
+                    "{{\"name\":\"Atama_Bone\",\"translation\":[0,0.5,0]}},",
+                    "{{\"name\":\"Tail_Extra\",\"translation\":[0,-0.05,-0.2]}},",
+                    "{{\"name\":\"Body\",\"mesh\":0,\"skin\":0}}",
+                "],",
+                "\"meshes\":[{{\"primitives\":[",
+                    "{{\"attributes\":{{\"POSITION\":7}}}},",
+                    "{{\"attributes\":{{\"POSITION\":0,\"TANGENT\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2,\"JOINTS_1\":3,\"WEIGHTS_1\":4}},\"indices\":5}}",
+                "]}}],",
+                "\"skins\":[{{\"joints\":[0,1,2,3],\"inverseBindMatrices\":6}}],",
+                "\"extensions\":{{\"VRM\":{{\"humanoid\":{{\"humanBones\":[",
+                    "{{\"bone\":\"hips\",\"node\":0}},",
+                    "{{\"bone\":\"chest\",\"node\":1}},",
+                    "{{\"bone\":\"head\",\"node\":2}}",
+                "]}}}}}},",
+                "\"buffers\":[{{\"byteLength\":{}}}],",
+                "\"bufferViews\":[",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},",
+                    "{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}",
+                "],",
+                "\"accessors\":[",
+                    "{{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"sparse\":{{\"count\":3,\"indices\":{{\"bufferView\":0,\"componentType\":5123}},\"values\":{{\"bufferView\":1}}}}}},",
+                    "{{\"bufferView\":2,\"componentType\":5123,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":3,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":4,\"componentType\":5123,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":5,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}},",
+                    "{{\"bufferView\":6,\"componentType\":5125,\"count\":3,\"type\":\"SCALAR\"}},",
+                    "{{\"bufferView\":7,\"componentType\":5126,\"count\":4,\"type\":\"MAT4\"}},",
+                    "{{\"componentType\":5126,\"count\":0,\"type\":\"VEC3\"}}",
+                "]}}"
+            ),
+            bin.len(),
+            sp_idx_off, sp_idx_len,
+            sp_val_off, sp_val_len,
+            j0_off, j0_len,
+            w0_off, w0_len,
+            j1_off, j1_len,
+            w1_off, w1_len,
+            idx_off, idx_len,
+            ibm_off, ibm_len,
+        );
+        let glb = pack_glb_chunks(&json, &bin);
+        let asset = GlbAsset::from_bytes_with_coords(&glb, CoordSystem::GltfYUp).expect("parse VRM+sparse+8w");
+        assert_eq!(asset.positions.len(), 3);
+        assert!((asset.positions[2][1] - 1.0).abs() < 1e-4, "sparse position loaded");
+        // Dominant joint came from JOINTS_1[0] = 2 (weight 0.6), second from JOINTS_1[1] = 3 (0.2).
+        assert_eq!(asset.joints[0][0], 2);
+        assert_eq!(asset.joints[0][1], 3);
+        assert!((asset.weights[0][0] - 0.6).abs() < 1e-4);
+        // VRM humanoid bones resolved even with Japanese/non-English node names, and Tail_Extra rides Pelvis!
+        let jm = JointMap::from_asset(&asset);
+        assert_eq!(jm.own[0], Some(bones::SKEL_PELVIS));
+        assert_eq!(jm.own[1], Some(bones::SKEL_SPINE2));
+        assert_eq!(jm.own[2], Some(bones::SKEL_HEAD));
+        assert_eq!(jm.own[3], None);
+        assert_eq!(jm.follow[3], Some(bones::SKEL_PELVIS));
+    }
+
+    #[test]
+    fn draco_compression_returns_specific_error() {
+        let json = r#"{"asset":{"version":"2.0"},"extensionsRequired":["KHR_draco_mesh_compression"],"meshes":[]}"#;
+        let glb = pack_glb_chunks(json, &[0u8; 4]);
+        assert_eq!(
+            GlbAsset::from_bytes_with_coords(&glb, CoordSystem::GltfYUp).unwrap_err(),
+            GlbError::UnsupportedCompression
+        );
+    }
+
+    #[test]
+    fn nardoragon_paw_and_blender_spine_suffixes_map_cleanly() {
+        let names: Vec<String> = [
+            "Hips", "Spine.001", "Chest", "UpperArm.L", "LowerArm.L", "Paw.L",
+            "UpperLeg.L", "LowerLeg.L", "Paw.L", "Tail.001",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let parents = [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(0), Some(6), Some(7), Some(0)];
+        let jm = JointMap::build(&names, &parents, &[]);
+        assert_eq!(jm.own[1], Some(bones::SKEL_SPINE1));
+        assert_eq!(jm.own[5], Some(bones::SKEL_L_HAND), "Paw.L under arm -> SKEL_L_HAND");
+        assert_eq!(jm.own[8], Some(bones::SKEL_L_FOOT), "Paw.L under leg -> SKEL_L_FOOT");
+        assert_eq!(jm.follow[9], Some(bones::SKEL_PELVIS), "Tail.001 rides Pelvis");
     }
 }

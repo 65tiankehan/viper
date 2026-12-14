@@ -1077,6 +1077,7 @@ fn build_chunk(
         triangle_materials: Vec::new(),
         joint_names: Vec::new(),
         joint_parents: Vec::new(),
+        vrm_humanoid_bones: Vec::new(),
         inverse_bind_matrices: Vec::new(),
         materials: Vec::new(),
         coord_system: CoordSystem::GltfYUp,

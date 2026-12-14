@@ -103,7 +103,7 @@ pub fn axes_glb() -> Vec<u8> {
     let mut pos = Vec::new();
     let mut nrm = Vec::new();
     let mut col = Vec::new();
-    let mut tris: Vec<u16> = Vec::new();
+    let mut tris: Vec<u32> = Vec::new();
     let mut mn = [f32::MAX; 3];
     let mut mx = [f32::MIN; 3];
     let boxes: [([f32; 3], [f32; 3], [f32; 4]); 4] = [
@@ -123,7 +123,7 @@ pub fn axes_glb() -> Vec<u8> {
             ([0.0, 0.0, -1.0], [[lo[0], lo[1], lo[2]], [lo[0], hi[1], lo[2]], [hi[0], hi[1], lo[2]], [hi[0], lo[1], lo[2]]]),
         ];
         for (fnrm, quad) in faces {
-            let base = (pos.len() / 12) as u16;
+            let base = (pos.len() / 12) as u32;
             for v in quad {
                 for k in 0..3 {
                     mn[k] = mn[k].min(v[k]);
@@ -380,10 +380,16 @@ fn rig_bone(b: u32) -> u32 {
     }
 }
 
-/// Per joint: the body bone recognised from its own name, and the body bone it follows (extra
-/// bones ride their nearest recognised ancestor, keeping their bind pose relative to it).
-fn map_joints(asset_names: &[String], parents: &[Option<u16>], pivots: &[[f32; 3]]) -> (Vec<Option<u32>>, Vec<Option<u32>>, String) {
-    let jm = glb::JointMap::build(asset_names, parents, pivots);
+/// Per joint: the body bone recognised from its own name (or VRM humanoid metadata), and the body
+/// bone it follows (extra bones ride their nearest recognised ancestor, keeping their bind pose
+/// relative to it).
+fn map_joints(
+    asset_names: &[String],
+    parents: &[Option<u16>],
+    pivots: &[[f32; 3]],
+    vrm_bones: &[Option<u32>],
+) -> (Vec<Option<u32>>, Vec<Option<u32>>, String) {
+    let jm = glb::JointMap::build_with_vrm(asset_names, parents, pivots, vrm_bones);
     (
         jm.own.iter().map(|b| b.map(rig_bone)).collect(),
         jm.follow.iter().map(|b| b.map(rig_bone)).collect(),
@@ -396,7 +402,7 @@ struct SegBuild {
     pivot: [f32; 3],
     verts: Vec<u32>,
     remap: Vec<u32>,
-    tris: Vec<u16>,
+    tris: Vec<u32>,
     /// Source triangle of each triangle in `tris`.
     src: Vec<u32>,
 }
@@ -475,7 +481,7 @@ impl BoneRig {
             })
             .collect();
 
-        let (mapped, follow, report) = map_joints(&asset.joint_names, &asset.joint_parents, &pivots);
+        let (mapped, follow, report) = map_joints(&asset.joint_names, &asset.joint_parents, &pivots, &asset.vrm_humanoid_bones);
         if mapped.iter().all(Option::is_none) {
             return Err(RigError::NoMappedJoints);
         }
@@ -537,9 +543,6 @@ impl BoneRig {
             let (sa, sb, sc) = (vert_seg[a], vert_seg[b], vert_seg[c]);
             let si = if sb == sc { sb } else { sa };
             let seg = &mut segs[si];
-            if seg.verts.len() + 3 > u16::MAX as usize {
-                continue;
-            }
             // Reading and writing are the same axis swap, so the winding is kept.
             for &v in &[a, b, c] {
                 let mut local = seg.remap[v];
@@ -548,7 +551,7 @@ impl BoneRig {
                     seg.remap[v] = local;
                     seg.verts.push(v as u32);
                 }
-                seg.tris.push(local as u16);
+                seg.tris.push(local);
             }
             seg.src.push(ti as u32);
         }
@@ -577,7 +580,7 @@ impl BoneRig {
                         model_to_gltf([m[0] * scale - s.pivot[0], m[1] * scale - s.pivot[1], m[2] * scale - s.pivot[2]])
                     })
                     .collect(),
-                indices: s.tris.iter().map(|&t| t as u32).collect(),
+                indices: s.tris.clone(),
                 src_tris: s.src.clone(),
             };
             segments.push(RigSegment {
@@ -951,17 +954,17 @@ pub fn segment_glb(asset: &GlbAsset, p: &SegmentPiece) -> Vec<u8> {
             col.extend_from_slice(&(c[k] as f32 / 255.0).to_le_bytes());
         }
     }
-    let tris: Vec<u16> = p.indices.iter().map(|&t| t as u16).collect();
-    write_glb(&pos, &nrm, &col, &tris, n, mn, mx, base_color, metal, rough)
+    write_glb(&pos, &nrm, &col, &p.indices, n, mn, mx, base_color, metal, rough)
 }
 
 /// Writes a minimal single-primitive `.glb` from packed little-endian f32 attributes.
+/// Automatically emits `UNSIGNED_INT` (5125) indices when vertex count exceeds `u16::MAX`.
 #[allow(clippy::too_many_arguments)]
 fn write_glb(
     pos: &[u8],
     nrm: &[u8],
     col: &[u8],
-    tris: &[u16],
+    tris: &[u32],
     n: usize,
     mn: [f32; 3],
     mx: [f32; 3],
@@ -969,9 +972,18 @@ fn write_glb(
     metal: f32,
     rough: f32,
 ) -> Vec<u8> {
-    let mut idx = Vec::with_capacity(tris.len() * 2);
-    for &t in tris {
-        idx.extend_from_slice(&t.to_le_bytes());
+    let use_u32 = n > u16::MAX as usize;
+    let idx_comp_type: u32 = if use_u32 { 5125 } else { 5123 };
+    let idx_byte_len = tris.len() * if use_u32 { 4 } else { 2 };
+    let mut idx = Vec::with_capacity(idx_byte_len + 2);
+    if use_u32 {
+        for &t in tris {
+            idx.extend_from_slice(&t.to_le_bytes());
+        }
+    } else {
+        for &t in tris {
+            idx.extend_from_slice(&(t as u16).to_le_bytes());
+        }
     }
     while idx.len() % 4 != 0 {
         idx.push(0);
@@ -995,15 +1007,15 @@ fn write_glb(
             r#""materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":{},"roughnessFactor":{}}},"doubleSided":false}}],"#,
             r#""buffers":[{{"byteLength":{}}}],"#,
             r#""bufferViews":[{{"buffer":0,"byteOffset":{},"byteLength":{},"target":34963}},{{"buffer":0,"byteOffset":{},"byteLength":{},"target":34962}},{{"buffer":0,"byteOffset":{},"byteLength":{},"target":34962}},{{"buffer":0,"byteOffset":{},"byteLength":{},"target":34962}}],"#,
-            r#""accessors":[{{"bufferView":0,"componentType":5123,"count":{},"type":"SCALAR"}},{{"bufferView":1,"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":2,"componentType":5126,"count":{},"type":"VEC3"}},{{"bufferView":3,"componentType":5126,"count":{},"type":"VEC4"}}]}}"#
+            r#""accessors":[{{"bufferView":0,"componentType":{},"count":{},"type":"SCALAR"}},{{"bufferView":1,"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":2,"componentType":5126,"count":{},"type":"VEC3"}},{{"bufferView":3,"componentType":5126,"count":{},"type":"VEC4"}}]}}"#
         ),
         base_color[0], base_color[1], base_color[2], base_color[3], metal, rough,
         bin.len(),
-        off_idx, tris.len() * 2,
+        off_idx, idx_byte_len,
         off_pos, pos.len(),
         off_nrm, nrm.len(),
         off_col, col.len(),
-        tris.len(),
+        idx_comp_type, tris.len(),
         n, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
         n,
         n
@@ -1108,10 +1120,53 @@ mod tests {
     #[test]
     fn clavicle_and_shoulder_both_present() {
         let names: Vec<String> = ["L_Clavicle", "L_Shoulder", "L_Elbow", "R_Shoulder"].iter().map(|s| String::from(*s)).collect();
-        let (m, _, _) = map_joints(&names, &[], &[]);
+        let (m, _, _) = map_joints(&names, &[], &[], &[]);
         assert_eq!(m[0], Some(bones::SKEL_L_CLAVICLE));
         assert_eq!(m[1], Some(bones::SKEL_L_UPPER_ARM));
         assert_eq!(m[2], Some(bones::SKEL_L_FOREARM));
         assert_eq!(m[3], Some(bones::SKEL_R_UPPER_ARM));
+    }
+
+    #[test]
+    fn high_poly_over_65535_verts_segment_preserves_all_triangles() {
+        let tri_count = 22_500usize; // 67,500 unique vertices (> u16::MAX) on one Pelvis segment
+        let vcount = tri_count * 3;
+        let mut positions = Vec::with_capacity(vcount);
+        let mut indices = Vec::with_capacity(vcount);
+        for t in 0..tri_count {
+            let x = (t % 150) as f32 * 0.004;
+            let y = (t / 150) as f32 * 0.01;
+            let base = (t * 3) as u32;
+            positions.push([x, y, 0.0]);
+            positions.push([x + 0.002, y, 0.0]);
+            positions.push([x, y + 0.005, 0.0]);
+            indices.extend_from_slice(&[base, base + 1, base + 2]);
+        }
+        let asset = GlbAsset {
+            positions,
+            normals: vec![[0.0, 0.0, 1.0]; vcount],
+            tangents: Vec::new(),
+            uvs: vec![[0.0, 0.0]; vcount],
+            colors: vec![[255, 255, 255, 255]; vcount],
+            joints: vec![[0, 0, 0, 0]; vcount],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; vcount],
+            indices,
+            triangle_materials: vec![0; tri_count],
+            joint_names: vec![String::from("Hips")],
+            joint_parents: vec![None],
+            vrm_humanoid_bones: Vec::new(),
+            inverse_bind_matrices: vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.9, 0.0, 1.0]],
+            materials: Vec::new(),
+            coord_system: CoordSystem::GltfYUp,
+        };
+        let (rig, pieces) = BoneRig::build_pieces(&asset, 1.0).expect("build high-poly rig");
+        assert_eq!(rig.segments.len(), 1);
+        assert_eq!(pieces[0].verts.len(), vcount);
+        assert_eq!(pieces[0].indices.len(), vcount);
+        let seg_bytes = segment_glb(&asset, &pieces[0]);
+        let parsed = GlbAsset::from_bytes_with_coords(&seg_bytes, CoordSystem::GltfYUp)
+            .expect("u32 segment_glb parses cleanly");
+        assert_eq!(parsed.positions.len(), vcount);
+        assert_eq!(parsed.indices.len(), vcount);
     }
 }

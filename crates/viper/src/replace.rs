@@ -599,7 +599,17 @@ impl ModelReplacer {
         let bytes = read_glb_logged(&full)?;
         let asset = GlbAsset::from_bytes_with_coords(&bytes, crate::glb::CoordSystem::GltfYUp).map_err(|e| {
             crate::log!("bone_rig: '{full}' can't be read: {e}");
-            Error::InvalidArgument("invalid .glb / .vrm mesh")
+            Error::InvalidArgument(match e {
+                crate::glb::GlbError::TooShort => "GLB/VRM file is truncated",
+                crate::glb::GlbError::BadMagic => "not a binary .glb/.vrm file (re-export as .glb, not .fbx/.gltf)",
+                crate::glb::GlbError::UnsupportedVersion => "unsupported GLB version (needs glTF 2.0)",
+                crate::glb::GlbError::MissingJsonChunk => "GLB is missing its JSON header chunk",
+                crate::glb::GlbError::InvalidJson => "GLB JSON metadata is corrupt or invalid UTF-8",
+                crate::glb::GlbError::MissingBinChunk => "GLB is missing its binary buffer (re-export embedded .glb)",
+                crate::glb::GlbError::UnsupportedCompression => "GLB uses Draco/meshopt compression (re-export uncompressed)",
+                crate::glb::GlbError::InvalidAccessor => "GLB has an unreadable mesh attribute or bufferView",
+                crate::glb::GlbError::EmptyMesh => "GLB contains no triangle geometry",
+            })
         })?;
         drop(bytes);
         let (mut rig, pieces) = BoneRig::build_pieces(&asset, scale).map_err(|e| {
