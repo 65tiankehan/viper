@@ -84,10 +84,16 @@ fn build_launcher_webview(
     context: Option<&mut wry::WebContext>,
     ipc: impl Fn(String) + 'static,
 ) -> Result<WebView, String> {
-    let builder = match context {
+    let mut builder = match context {
         Some(c) => WebViewBuilder::with_web_context(c),
         None => WebViewBuilder::new(),
     };
+    if transparent {
+        // Ensure `html, body, #root` start transparent from frame 0 before React mounts.
+        builder = builder.with_initialization_script(
+            "window.__VIPER_OVERLAY__=true;if(document.documentElement)document.documentElement.classList.add('viper-overlay-mode');",
+        );
+    }
     note_page_load("WebView2 starting".into());
     builder
         // The page comes from a custom protocol (viper://localhost/ -> http://viper.localhost/ on
@@ -991,6 +997,8 @@ enum IpcAction {
     ApplyChanges,
     /// In-game overlay: hide the overlay and return focus/controls to the game.
     CloseOverlay,
+    /// In-game overlay: device-pixel rectangle of the centered modal card (for the rounded DWM blur backdrop).
+    OverlayRect { x: i32, y: i32, w: i32, h: i32, radius: i32 },
 }
 
 /// Fallback Win32 child controls (used only if WebView2 fails to initialize).
@@ -1274,15 +1282,24 @@ struct OverlayHostState {
     game_proc: Option<windows_sys::Win32::Foundation::HANDLE>,
     game_hwnd: HWND,
     backdrop: HWND,
+    panel_rect: Option<(i32, i32, i32, i32, i32)>,
     badge: Option<crate::overlay::win::BadgeWindow>,
     core_ipc: crate::core_ipc::CoreIpc,
     open: bool,
-    webview_tried: bool,
     root_key: viper_loader::RootKeyDetector,
     started: Instant,
     last_rect: RECT,
     esc_was_down: bool,
     mods_count: usize,
+    log: Option<std::fs::File>,
+}
+
+fn overlay_log(host: &mut OverlayHostState, msg: &str) {
+    use std::io::Write;
+    if let Some(f) = host.log.as_mut() {
+        let _ = writeln!(f, "[{:>8} ms] {msg}", host.started.elapsed().as_millis());
+        let _ = f.flush();
+    }
 }
 
 thread_local! {
@@ -3045,16 +3062,17 @@ fn overlay_window_thread(
         WINDOW_DPI.store(dpi, Ordering::Relaxed);
         let instance = GetModuleHandleW(null());
 
-        // Main transparent overlay class.
+        // Main transparent overlay class (identical to mp-ui's MpUiOverlay: style=0, null brush,
+        // per-pixel DWM alpha via make_transparent).
         let class = wide("VIperInGameOverlay");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_HREDRAW | CS_VREDRAW,
+            style: 0,
             lpfnWndProc: Some(wnd_proc),
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: instance,
-            hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
+            hIcon: null_mut(),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             hbrBackground: null_mut(),
             lpszMenuName: null(),
@@ -3063,38 +3081,20 @@ fn overlay_window_thread(
         };
         RegisterClassExW(&wc);
 
-        // Frosted blur-behind backdrop window (click-through, sits immediately below overlay).
+        // Frosted blur-behind backdrop window (exact mp-ui pattern: WS_EX_LAYERED + LWA_ALPHA 255
+        // + ACCENT_ENABLE_BLURBEHIND, sized & rounded strictly behind the centered modal panel).
         let bd_class = wide("VIperOverlayBackdrop");
-        unsafe extern "system" fn bd_proc(
-            h: HWND,
-            m: u32,
-            w: WPARAM,
-            l: LPARAM,
-        ) -> LRESULT {
-            if m == WM_NCHITTEST {
-                return HTTRANSPARENT as LRESULT;
-            }
-            DefWindowProcW(h, m, w, l)
-        }
         let bd_wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: 0,
-            lpfnWndProc: Some(bd_proc),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: instance,
-            hIcon: null_mut(),
-            hCursor: null_mut(),
-            hbrBackground: null_mut(),
-            lpszMenuName: null(),
+            lpfnWndProc: Some(DefWindowProcW),
             lpszClassName: bd_class.as_ptr(),
-            hIconSm: null_mut(),
+            hInstance: instance,
+            ..wc
         };
         RegisterClassExW(&bd_wc);
 
         let title_w = wide(title);
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             class.as_ptr(),
             title_w.as_ptr(),
             WS_POPUP,
@@ -3110,22 +3110,31 @@ fn overlay_window_thread(
         make_transparent(hwnd);
 
         let backdrop = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
             bd_class.as_ptr(),
             wide("VIper Backdrop").as_ptr(),
             WS_POPUP,
             0,
             0,
-            1280,
-            720,
+            1,
+            1,
             null_mut(),
             null_mut(),
             instance,
             null(),
         );
         if !backdrop.is_null() {
+            // Opaque as a layered window (alpha 255): what shows is DWM's blur of the game.
+            SetLayeredWindowAttributes(backdrop, 0, 255, LWA_ALPHA);
             let _ = set_blur(backdrop, true);
         }
+
+        let log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&log)
+            .ok();
 
         let mut fresh = Shared::blank(Vec::new(), None, log, closed);
         fresh.overlay_mode = true;
@@ -3140,6 +3149,7 @@ fn overlay_window_thread(
             let old = std::mem::replace(&mut *s, fresh);
             s.keep_from(old);
             s.overlay_mode = true;
+            s.overlay_open = false;
             s.game_pid = game_pid;
         }
 
@@ -3165,25 +3175,53 @@ fn overlay_window_thread(
         let game_proc = open_game_process(game_pid);
         let game_hwnd = find_game_window(game_pid);
 
+        let mut host_state = OverlayHostState {
+            game_pid,
+            game_proc,
+            game_hwnd,
+            backdrop,
+            panel_rect: None,
+            badge,
+            core_ipc,
+            open: false,
+            root_key: viper_loader::RootKeyDetector::new(),
+            started: Instant::now(),
+            last_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+            esc_was_down: false,
+            mods_count: initial_mods_count,
+            log: log_file,
+        };
+        overlay_log(
+            &mut host_state,
+            &format!(
+                "overlay up: game_pid={game_pid} hwnd={:#x} backdrop={:#x} mods={initial_mods_count}",
+                hwnd as usize, backdrop as usize
+            ),
+        );
+
+        // Pre-warm the transparent WebView2 right at startup on the hidden HWND (exact mp-ui
+        // pattern): zero black flash on first F10 / Ctrl+R, instant modal open even on loading screens.
+        match build_launcher_webview(hwnd, 1280, 720, true, None, move |body| {
+            post_msg(hwnd_raw as HWND, Msg::Ipc(body));
+        }) {
+            Ok(wv) => {
+                overlay_log(&mut host_state, &format!("WebView2 created (runtime {})", webview2_version()));
+                WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+                HAS_WEBVIEW.store(true, Ordering::Relaxed);
+            }
+            Err(e) => {
+                overlay_log(&mut host_state, &format!("WebView2 init failed: {e}"));
+                HAS_WEBVIEW.store(false, Ordering::Relaxed);
+            }
+        }
+
         OVERLAY_HOST.with(|slot| {
-            *slot.borrow_mut() = Some(OverlayHostState {
-                game_pid,
-                game_proc,
-                game_hwnd,
-                backdrop,
-                badge,
-                core_ipc,
-                open: false,
-                webview_tried: false,
-                root_key: viper_loader::RootKeyDetector::new(),
-                started: Instant::now(),
-                last_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
-                esc_was_down: false,
-                mods_count: initial_mods_count,
-            });
+            *slot.borrow_mut() = Some(host_state);
         });
 
-        SetTimer(hwnd, TIMER_OVERLAY_SYNC, 50, None);
+        // 16 ms tick (matches mp-ui's TICK_MS = 16): smooth window tracking + instant F10/Ctrl+R
+        // detection in splash screens, loading screens, menus, and low-FPS in-game scenes.
+        SetTimer(hwnd, TIMER_OVERLAY_SYNC, 16, None);
         let _ = ready.send(hwnd as isize);
 
         let mut msg: MSG = std::mem::zeroed();
@@ -3224,6 +3262,37 @@ fn overlay_target_rect(host: &OverlayHostState) -> RECT {
     r
 }
 
+/// Puts the rounded DWM blur backdrop strictly behind the centered modal panel (exact mp-ui code).
+fn overlay_place_backdrop(hwnd: HWND, host: &OverlayHostState) {
+    let Some((x, y, w, h, radius)) = host.panel_rect.filter(|_| host.open) else {
+        return;
+    };
+    if host.backdrop.is_null() || w <= 0 || h <= 0 {
+        return;
+    }
+    // SAFETY: our windows; the region belongs to the window once set.
+    unsafe {
+        SetWindowPos(
+            host.backdrop,
+            hwnd,
+            host.last_rect.left + x,
+            host.last_rect.top + y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        let rgn = windows_sys::Win32::Graphics::Gdi::CreateRoundRectRgn(
+            0,
+            0,
+            w + 1,
+            h + 1,
+            radius * 2,
+            radius * 2,
+        );
+        windows_sys::Win32::Graphics::Gdi::SetWindowRgn(host.backdrop, rgn, 1);
+    }
+}
+
 fn overlay_place(hwnd: HWND, host: &mut OverlayHostState, r: RECT) {
     let changed = r.left != host.last_rect.left
         || r.top != host.last_rect.top
@@ -3233,27 +3302,22 @@ fn overlay_place(hwnd: HWND, host: &mut OverlayHostState, r: RECT) {
     let w = (r.right - r.left).max(320);
     let h = (r.bottom - r.top).max(240);
     unsafe {
-        if !host.backdrop.is_null() {
-            SetWindowPos(host.backdrop, HWND_TOPMOST, r.left, r.top, w, h, SWP_NOACTIVATE);
-        }
         SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, w, h, SWP_NOACTIVATE);
     }
     if changed {
-        WEBVIEW.with(|slot| {
-            if let Some(wv) = slot.borrow().as_ref() {
-                let _ = wv.set_bounds(WryRect {
-                    position: PhysicalPosition::new(0, 0).into(),
-                    size: PhysicalSize::new(w as u32, h as u32).into(),
-                });
-            }
-        });
+        overlay_place_backdrop(hwnd, host);
+        let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
+        if let Some(wv) = wv {
+            let _ = wv.set_bounds(WryRect {
+                position: PhysicalPosition::new(0, 0).into(),
+                size: PhysicalSize::new(w as u32, h as u32).into(),
+            });
+            WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+        }
     }
 }
 
 fn overlay_set_open(hwnd: HWND, want_open: bool) {
-    let mut need_webview = false;
-    let mut target_w = 1280;
-    let mut target_h = 720;
     let mut restore_game: HWND = null_mut();
 
     let changed = OVERLAY_HOST.with(|slot| {
@@ -3273,24 +3337,23 @@ fn overlay_set_open(hwnd: HWND, want_open: bool) {
                 host.game_hwnd = crate::overlay::win::find_game_window(host.game_pid);
             }
             let r = overlay_target_rect(host);
-            target_w = (r.right - r.left).max(320);
-            target_h = (r.bottom - r.top).max(240);
             overlay_place(hwnd, host, r);
             host.esc_was_down = true;
-            if !host.webview_tried {
-                host.webview_tried = true;
-                need_webview = true;
-            }
+            overlay_log(
+                host,
+                &format!(
+                    "show overlay at {}x{}+{}+{} (ui_ready={})",
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    r.left,
+                    r.top,
+                    UI_READY.load(Ordering::Relaxed)
+                ),
+            );
             host.core_ipc.set_overlay_state(true, 1, hwnd as u64);
-            unsafe {
-                if !host.backdrop.is_null() {
-                    ShowWindow(host.backdrop, SW_SHOWNOACTIVATE);
-                }
-                ShowWindow(hwnd, SW_SHOW);
-                SetForegroundWindow(hwnd);
-                windows_sys::Win32::UI::WindowsAndMessaging::ClipCursor(null());
-            }
         } else {
+            overlay_log(host, "hide overlay");
+            host.panel_rect = None;
             host.core_ipc.set_overlay_state(false, 0, hwnd as u64);
             unsafe {
                 ShowWindow(hwnd, SW_HIDE);
@@ -3307,92 +3370,97 @@ fn overlay_set_open(hwnd: HWND, want_open: bool) {
         return;
     }
 
-    if need_webview {
-        let hwnd_raw = hwnd as isize;
-        UI_READY.store(false, Ordering::Relaxed);
-        match build_launcher_webview(hwnd, target_w, target_h, true, None, move |body| {
-            post_msg(hwnd_raw as HWND, Msg::Ipc(body));
-        }) {
-            Ok(wv) => {
-                let _ = wv.focus();
-                WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
-                HAS_WEBVIEW.store(true, Ordering::Relaxed);
-            }
-            Err(e) => {
-                eprintln!("VIper overlay: {e}");
-                HAS_WEBVIEW.store(false, Ordering::Relaxed);
-            }
-        }
-    } else if want_open {
-        WEBVIEW.with(|slot| {
-            if let Some(wv) = slot.borrow().as_ref() {
-                let _ = wv.focus();
-            }
-        });
-    } else if !restore_game.is_null() {
-        unsafe { SetForegroundWindow(restore_game) };
-    }
-
     {
         let mut s = state();
         s.overlay_open = want_open;
     }
     redraw_state();
+
+    if want_open {
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+            windows_sys::Win32::UI::WindowsAndMessaging::ClipCursor(null());
+        }
+        let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
+        if let Some(wv) = wv {
+            let _ = wv.focus();
+            WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+        }
+    } else if !restore_game.is_null() {
+        unsafe { SetForegroundWindow(restore_game) };
+    }
 }
 
 fn overlay_sync_tick(hwnd: HWND) {
     let mut should_quit = false;
-    let mut should_close = false;
+    let mut toggle_to: Option<bool> = None;
 
     OVERLAY_HOST.with(|slot| {
         let mut guard = slot.borrow_mut();
         let Some(host) = guard.as_mut() else { return };
 
         if !crate::overlay::win::game_alive(host.game_proc) {
+            overlay_log(host, "game exited; quitting overlay");
             should_quit = true;
             return;
         }
 
         if host.game_hwnd.is_null() || unsafe { IsWindow(host.game_hwnd) == 0 } {
             host.game_hwnd = crate::overlay::win::find_game_window(host.game_pid);
+            if !host.game_hwnd.is_null() {
+                overlay_log(host, &format!("found game window {:#x}", host.game_hwnd as usize));
+            }
         }
 
         let game_rect = crate::overlay::win::game_client_rect(host.game_hwnd);
         let game_fg = crate::overlay::win::game_is_foreground(host.game_pid);
+        let fg = unsafe { GetForegroundWindow() };
+        let my_fg = fg == hwnd || (!fg.is_null() && unsafe { GetAncestor(fg, GA_ROOT) } == hwnd);
         let dpi = WINDOW_DPI.load(Ordering::Relaxed).max(96);
 
         if let Some(badge) = host.badge.as_mut() {
             badge.sync(game_rect, game_fg, host.open, dpi);
         }
 
-        if host.open {
-            if let Some(r) = game_rect {
-                overlay_place(hwnd, host, r);
+        // Single unified 16 ms root-key poller (F10, Ctrl+R, Cmd+R) active whenever either the
+        // game window OR our overlay has focus — works on splash screens, loading screens, pause
+        // menus, and in-game with zero double-toggle races.
+        let now = host.started.elapsed().as_millis() as u64;
+        if game_fg || my_fg {
+            let down = |vk: u8| {
+                (unsafe {
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
+                } as u16)
+                    & 0x8000
+                    != 0
+            };
+            if let Some(key) = host.root_key.poll(now, down) {
+                overlay_log(
+                    host,
+                    &format!("root key {} -> open={}", key.as_str(), !host.open),
+                );
+                toggle_to = Some(!host.open);
             }
-            // While our overlay has focus, poll F10 / Ctrl+R / Cmd+R to toggle closed cleanly.
-            let fg = unsafe { GetForegroundWindow() };
-            let my_fg = fg == hwnd || (!fg.is_null() && unsafe { GetAncestor(fg, GA_ROOT) } == hwnd);
-            let now = host.started.elapsed().as_millis() as u64;
-            if my_fg {
-                let down = |vk: u8| {
-                    (unsafe {
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
-                    } as u16)
-                        & 0x8000
-                        != 0
-                };
-                if host.root_key.poll(now, down).is_some() {
-                    should_close = true;
-                }
+            if host.open && my_fg {
                 // Fallback Escape if WebView hasn't loaded yet.
                 let esc = down(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as u8);
                 if esc && !host.esc_was_down && !UI_READY.load(Ordering::Relaxed) {
-                    should_close = true;
+                    toggle_to = Some(false);
                 }
                 host.esc_was_down = esc;
             } else {
-                let _ = host.root_key.poll(now, |_| false);
                 host.esc_was_down = false;
+            }
+        } else {
+            let _ = host.root_key.poll(now, |_| false);
+            host.esc_was_down = false;
+        }
+
+        if host.open && toggle_to.is_none() {
+            match game_rect {
+                Some(r) => overlay_place(hwnd, host, r),
+                None => toggle_to = Some(false),
             }
         }
     });
@@ -3402,8 +3470,8 @@ fn overlay_sync_tick(hwnd: HWND) {
             KillTimer(hwnd, TIMER_OVERLAY_SYNC);
             DestroyWindow(hwnd);
         }
-    } else if should_close {
-        overlay_set_open(hwnd, false);
+    } else if let Some(want) = toggle_to {
+        overlay_set_open(hwnd, want);
     }
 }
 
@@ -3701,19 +3769,18 @@ fn runtime_credit_label(
 /// cross-process call pumps Win32 messages on this thread and can re-enter `wnd_proc`, which would
 /// self-deadlock on the non-reentrant `Mutex`.
 fn redraw_state() {
-    let has_wv = WEBVIEW.with(|slot| slot.borrow().is_some());
-    if has_wv {
+    // Never hold `WEBVIEW` borrow across `evaluate_script`: WebView2 pumps messages inside it
+    // (exact pattern from mp-ui).
+    let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
+    if let Some(wv) = wv {
         let script = {
             let s = state();
             build_ui_script(&s)
         };
         if let Some(script) = script {
-            WEBVIEW.with(|slot| {
-                if let Some(wv) = slot.borrow().as_ref() {
-                    let _ = wv.evaluate_script(&script);
-                }
-            });
+            let _ = wv.evaluate_script(&script);
         }
+        WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
         return;
     }
 
@@ -4478,6 +4545,11 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             if !UI_READY.swap(true, Ordering::Relaxed) {
                 let ms = UI_LOAD.lock().ok().and_then(|l| l.as_ref().map(|(t, _)| t.elapsed().as_millis())).unwrap_or(0);
                 println!("launcher page rendered in {ms} ms (WebView2 {})", webview2_version());
+                OVERLAY_HOST.with(|slot| {
+                    if let Some(host) = slot.borrow_mut().as_mut() {
+                        overlay_log(host, &format!("page ready in {ms} ms"));
+                    }
+                });
                 unsafe { KillTimer(hwnd, TIMER_UI_READY) };
             }
             let (sync, start_vise) = {
@@ -5878,6 +5950,14 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         }
         IpcAction::CloseOverlay => {
             overlay_set_open(hwnd, false);
+        }
+        IpcAction::OverlayRect { x, y, w, h, radius } => {
+            OVERLAY_HOST.with(|slot| {
+                if let Some(host) = slot.borrow_mut().as_mut() {
+                    host.panel_rect = Some((x, y, w, h, radius));
+                    overlay_place_backdrop(hwnd, host);
+                }
+            });
         }
         IpcAction::ViseUpdate => {
             spawn_vise_sync(hwnd, true);

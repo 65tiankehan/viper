@@ -127,6 +127,7 @@ extern "system" fn server_thread(_: H) -> u32 {
         serve_client(h);
         log!("ipc: overlay disconnected");
         hot::set_overlay_state(false, bus::OVERLAY_NONE);
+        hot::set_overlay_peer(0, 0);
         unsafe {
             DisconnectNamedPipe(h);
             CloseHandle(h);
@@ -329,6 +330,11 @@ fn handle_message(msg: &str) -> Option<String> {
                 }
             }
             hot::set_overlay_state(open, owner);
+            if open {
+                // Hand foreground permission & focus from the game process (same trick as mp-ui:
+                // Windows always allows the foreground process to hand focus to our overlay HWND).
+                hot::hand_foreground_to_overlay();
+            }
             None
         }
         "apply_changes" => {

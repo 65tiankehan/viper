@@ -1877,8 +1877,9 @@ export default function App() {
     };
   }, []);
 
-  // Transparent viewport background + F10 / Ctrl+R / Cmd+R / Escape close shortcut in in-game overlay mode.
+  // Transparent viewport background + Escape close + prevent Chromium Ctrl+R reload in overlay mode.
   const overlayInitializedTabRef = useRef(false);
+  const overlayShellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const isOv = Boolean(state.overlayMode);
     document.documentElement.classList.toggle("viper-overlay-mode", isOv);
@@ -1889,23 +1890,54 @@ export default function App() {
     if (!isOv) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const keyLower = e.key.toLowerCase();
+      // Suppress browser reload / menubar activation on Ctrl+R, Cmd+R, and F10 (the native host
+      // toggles the overlay at 16 ms so both loading screens and in-game work without races).
       if (e.key === "F10" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyLower === "r")) {
         e.preventDefault();
         e.stopPropagation();
-        send({ type: "close_overlay" });
         return;
       }
       if (e.key === "Escape") {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-        if (addModal || accountOpen || runtimeModalOpen || confirmRemove) return;
+        if (addModal || accountOpen || runtimeModalOpen) return;
         e.preventDefault();
         send({ type: "close_overlay" });
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [state.overlayMode, addModal, accountOpen, runtimeModalOpen, confirmRemove]);
+  }, [state.overlayMode, addModal, accountOpen, runtimeModalOpen]);
+
+  // Report the modal card's exact device-pixel rect so the native DWM blur backdrop window sits
+  // strictly behind the rounded modal card (identical to mp-ui's PanelHost.tsx).
+  useEffect(() => {
+    const el = overlayShellRef.current;
+    if (!state.overlayMode || !state.overlayOpen || !el) return;
+    const report = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const k = window.devicePixelRatio || 1;
+      send({
+        type: "overlay_rect",
+        x: Math.round(r.left * k),
+        y: Math.round(r.top * k),
+        w: Math.round(r.width * k),
+        h: Math.round(r.height * k),
+        radius: Math.round(18 * k),
+      });
+    };
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    const t = window.setTimeout(report, 300);
+    window.addEventListener("resize", report);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+      window.removeEventListener("resize", report);
+    };
+  }, [state.overlayMode, state.overlayOpen]);
 
   // Currently open mod settings page on the Mod Settings tab (null = show poster grid).
   const activeMod = useMemo(() => {
@@ -2984,7 +3016,9 @@ export default function App() {
     visibleStoreMods.some((m) => isModUpdateAvailable(m)) ||
     state.installedMods.some((m) => Boolean(m.replacedBy));
 
-  const isOverlay = Boolean(state.overlayMode);
+  const isOverlay = Boolean(
+    state.overlayMode || (window as unknown as { __VIPER_OVERLAY__?: boolean }).__VIPER_OVERLAY__,
+  );
   const pendingChanges = state.pendingChanges ?? [];
   const applyingChanges = Boolean(state.applyingChanges);
   const applyResult = state.applyResult ?? null;
@@ -3001,6 +3035,10 @@ export default function App() {
     send({ type: "close_overlay" });
   };
 
+  if (isOverlay && !state.overlayOpen) {
+    return null;
+  }
+
   return (
     <div
       className={`app ${isOverlay ? "is-overlay" : ""}`}
@@ -3012,7 +3050,7 @@ export default function App() {
           : undefined
       }
     >
-      <div className={isOverlay ? "overlay-shell" : "desktop-shell"}>
+      <div ref={isOverlay ? overlayShellRef : undefined} className={isOverlay ? "overlay-shell" : "desktop-shell"}>
       <div className="bg-glow bg-glow-1" />
       <div className="bg-glow bg-glow-2" />
       {/* At the root: inside <main> (z-index 1) the drawer (z-index 2) covered it. */}
@@ -3208,28 +3246,6 @@ export default function App() {
             {drawerOpen && (
               <>
                 <span className="nav-label">{t("app.nav.marketplace")}</span>
-                <div className="cl-filter-group marketplace-framework-filter" role="tablist" aria-label="Mod Framework">
-                  {(
-                    [
-                      { id: "all", label: "All", count: frameworkCounts.all },
-                      { id: "viper", label: "VIper", count: frameworkCounts.viper },
-                      { id: "vise", label: "VISE", count: frameworkCounts.vise },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={frameworkFilter === opt.id}
-                      className={`cl-filter-pill ${frameworkFilter === opt.id ? "active" : ""}`}
-                      onClick={() => setFrameworkFilter(opt.id)}
-                    >
-                      {opt.label}
-                      <span className="cl-filter-count">{opt.count}</span>
-                    </button>
-                  ))}
-                </div>
-
                 {visibleStoreMods.length > 0 && (
                   <span className="nav-badge">{visibleStoreMods.length}</span>
                 )}

@@ -484,9 +484,12 @@ extern "C" fn __viper_core_dispatch() {
             update_bus_overlay(fresh_open, OVERLAY_OWNER.load(Ordering::Acquire), now);
         }
 
-        // Poll F10 / Ctrl+R / Cmd+R when the game window is foreground (or on early ticks).
+        // Poll F10 / Ctrl+R / Cmd+R as a fallback only when no overlay host is connected; when the
+        // overlay host is connected (`OVERLAY_PID != 0`), it polls at 16 ms across loading screens,
+        // menus, and in-game without double-toggle races.
         let fg = game_is_foreground();
-        if fg || ticks > 0 {
+        let has_overlay = OVERLAY_PID.load(Ordering::Acquire) != 0;
+        if !has_overlay && (fg || ticks > 0) {
             let triggered = {
                 let mut det = ROOT_KEY.lock();
                 if fg {
