@@ -1030,27 +1030,38 @@ Players install store mods from the launcher (or `viper store install <id>`); VI
 DLL into `mods` and keeps it updated. The store index is signed, and lists every mod with its
 download URL, size and SHA-256, so players only ever get the exact file that was listed.
 
-Every store mod lives in its own public repository in the `viper-mods` GitHub organization,
-`viper-mods/mod-<id>`, and GitHub Actions builds the DLL there from source. Nobody uploads a DLL;
-an uploaded binary never ships.
-
 * **Merge before you create.** If a store mod already covers the same game system (same menu
   area, hotkeys or entities), add your feature to it through a pull request on its repository
   instead of publishing a second mod.
-* **First publish.** Start from [viper-mods/mod-template](https://github.com/viper-mods/mod-template),
-  push your mod to a public GitHub repository, then on the store's upload page
-  (`https://viper-mods.com/upload`) give the repository and a store id and sign in with GitHub to
-  prove you can push to it. After the intake checks, the repository is forked into the org as
-  `mod-<id>` and you get Maintain access to the fork.
-* **Releases.** Bump `version` in `Cargo.toml`, add a `## v<version>` section to `CHANGELOG.md`,
-  and merge the change into `main` through a pull request. The build on `main` attests the DLL;
-  the marketplace checks the attestation, the DLL (x64, no entry point, no imports, no TLS, no
-  writable and executable section, under 8 MB), the version and changelog, and scans the source
-  for security and licensing problems. A clean release goes live within minutes; anything the scan
-  flags is held for a VIper maintainer to review.
-
-The details (repository layout, `viper-mod.toml`, the build workflow and every check) are in
-**[Mod repositories](mod-repos.md)**.
+* **Direct upload via API (coding agents & CLI) or VIper Launcher.**
+  You — or your coding agent — can upload a finished mod directly to `POST https://viper-mods.com/suggestions`
+  (`multipart/form-data`), or use the **Upload Mod** tab in the VIper Launcher. No prior account is
+  needed: the first upload mints a developer token (`devToken`, returned once in JSON) for checking
+  status (`GET /api/dev/me`), editing metadata (`POST /api/dev/mods/<id>`), or uploading updates
+  (`POST /suggestions` with `updatesModId=<id>` and `Authorization: Bearer <devToken>`).
+  Required fields: `name`, `description`, `authorName`, `source` (`https://github.com/<owner>/<repo>`,
+  omit when `closedSource=true`), `discordUsername` (private to moderators), `thumbnail`
+  (PNG/JPG/WebP/GIF < 4 MB), and `dll` (passing `python3 scripts/pe-check.py --strict <dll>`).
+  Optional: `version`, `closedSource` (`false` default or `true`), `ui` (`.ui.html`), `videoUrl`,
+  `license`, `authorSocials`, `validateOnly=1` (dry-run validation).
+  ```sh
+  curl -sS -X POST "https://viper-mods.com/suggestions" \
+    -F "name=My Mod" \
+    -F "version=0.1.0" \
+    -F "description=What the mod does and its controls" \
+    -F "authorName=YourName" \
+    -F "discordUsername=your_discord_handle" \
+    -F "source=https://github.com/owner/my-mod" \
+    -F "thumbnail=@thumbnail.png" \
+    -F "dll=@target/x86_64-pc-windows-msvc/release/viper_my_mod.dll"
+  ```
+* **GitHub CI auto-publishing (`https://viper-mods.com/upload`).**
+  Alternatively, start from [viper-mods/mod-template](https://github.com/viper-mods/mod-template),
+  push your mod to a public GitHub repository, then on `https://viper-mods.com/upload` give the
+  repository and a store id and sign in with GitHub. After intake checks, the repo is forked into
+  `viper-mods/mod-<id>` with Maintain access for you, and every PR merged to `main` with a bumped
+  `version` in `Cargo.toml` and a `## v<version>` section in `CHANGELOG.md` is built and attested
+  by GitHub Actions and published automatically (see **[Mod repositories](mod-repos.md)**).
 
 ## Status notes
 
