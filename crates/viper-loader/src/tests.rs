@@ -553,3 +553,30 @@ fn root_key_detector_triggers_on_f10_ctrl_r_and_meta_r() {
     assert_eq!(d.poll(1900, down(&[])), None);
     assert_eq!(d.poll(2000, down(&[0x5B, 0x52])), Some(RootKey::MetaR));
 }
+
+#[test]
+fn root_key_detector_supports_custom_chord_and_unbound_primary() {
+    let mut d = RootKeyDetector::new();
+    let down = |keys: &'static [u8]| move |vk: u8| keys.contains(&vk);
+
+    // Rebind primary to Ctrl+Shift+O (`VK_O = 0x4F`).
+    d.set_primary(Some(OverlayChord::new(0x4F, true, true, false)));
+    // Holding the key just bound does NOT fire until released and pressed again.
+    assert_eq!(d.poll(1000, down(&[0x11, 0x10, 0x4F])), None);
+    assert_eq!(d.poll(1020, down(&[])), None);
+    // Old default F10 no longer triggers.
+    assert_eq!(d.poll(1100, down(&[0x79])), None);
+    // Plain O or Ctrl+O does not trigger.
+    assert_eq!(d.poll(1200, down(&[0x4F])), None);
+    assert_eq!(d.poll(1300, down(&[0x11, 0x4F])), None);
+    // Exact Ctrl+Shift+O fires RootKey::Custom.
+    assert_eq!(d.poll(1400, down(&[0x11, 0x10, 0x4F])), Some(RootKey::Custom));
+    assert_eq!(d.poll(1420, down(&[0x11, 0x10, 0x4F])), None);
+
+    // Unbinding primary disables it while keeping Ctrl+R fallback active.
+    d.set_primary(None);
+    assert_eq!(d.poll(1700, down(&[])), None);
+    assert_eq!(d.poll(1800, down(&[0x79])), None);
+    assert_eq!(d.poll(1900, down(&[0x11, 0x10, 0x4F])), None);
+    assert_eq!(d.poll(2000, down(&[0xA2, 0x52])), Some(RootKey::CtrlR));
+}

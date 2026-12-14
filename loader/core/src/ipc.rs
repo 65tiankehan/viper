@@ -43,7 +43,7 @@ const PIPE_WAIT: u32 = 0x0000_0000;
 const ERROR_PIPE_CONNECTED: u32 = 535;
 const INVALID_HANDLE: isize = -1;
 
-/// Pending root-key toggle notification: 0 = none, 1 = F10, 2 = Ctrl+R, 3 = Cmd+R.
+/// Pending root-key toggle notification: 0 = none, 1 = F10, 2 = Ctrl+R, 3 = Cmd+R, 4 = Custom.
 static TOGGLE_KEY: AtomicU8 = AtomicU8::new(0);
 static TOGGLE_EVENT: AtomicU64 = AtomicU64::new(0);
 
@@ -56,12 +56,14 @@ struct IpcConfig {
 
 static mut IPC_CFG: Option<IpcConfig> = None;
 
-/// Called by the hook thread when `F10`, `Ctrl+R`, or `Cmd+R` is pressed.
+/// Called by the hook thread when the overlay root key (`F10`, custom chord, `Ctrl+R`, or `Cmd+R`)
+/// is pressed.
 pub fn notify_toggle(key: vl::RootKey) {
     let code = match key {
         vl::RootKey::F10 => 1,
         vl::RootKey::CtrlR => 2,
         vl::RootKey::MetaR => 3,
+        vl::RootKey::Custom => 4,
     };
     TOGGLE_KEY.store(code, Ordering::Release);
     let ev = TOGGLE_EVENT.load(Ordering::Acquire) as H;
@@ -160,7 +162,8 @@ fn serve_client(h: H) {
             let key = match code {
                 1 => "F10",
                 2 => "Ctrl+R",
-                _ => "Cmd+R",
+                3 => "Cmd+R",
+                _ => "Overlay",
             };
             let msg = format!("{{\"type\":\"toggle_overlay\",\"key\":\"{key}\"}}");
             if !write_line(h, &msg) {
@@ -310,6 +313,9 @@ fn handle_message(msg: &str) -> Option<String> {
             let pid = json_u64_val(msg, "pid").unwrap_or(0) as u32;
             let hwnd = json_u64_val(msg, "hwnd").unwrap_or(0);
             hot::set_overlay_peer(pid, hwnd);
+            if let Some(cfg) = unsafe { (*core::ptr::addr_of!(IPC_CFG)).as_ref() } {
+                hot::load_overlay_hotkey(&cfg.home);
+            }
             let mods = hot::live_mods_snapshot();
             let count = hot::active_user_mod_count();
             let game_pid = unsafe { GetCurrentProcessId() };
@@ -329,6 +335,11 @@ fn handle_message(msg: &str) -> Option<String> {
                     );
                 }
             }
+            if !open {
+                if let Some(cfg) = unsafe { (*core::ptr::addr_of!(IPC_CFG)).as_ref() } {
+                    hot::load_overlay_hotkey(&cfg.home);
+                }
+            }
             hot::set_overlay_state(open, owner);
             if open {
                 // Hand foreground permission & focus from the game process (same trick as mp-ui:
@@ -339,6 +350,7 @@ fn handle_message(msg: &str) -> Option<String> {
         }
         "apply_changes" => {
             let cfg = unsafe { (*core::ptr::addr_of!(IPC_CFG)).as_ref()? };
+            hot::load_overlay_hotkey(&cfg.home);
             let report = hot::apply_changes_from_disk(&cfg.mods_dir, &cfg.cache_dir, &cfg.home);
             let _ = &cfg.status_dir;
             Some(encode_apply_report(&report))

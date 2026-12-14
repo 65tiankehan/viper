@@ -87,12 +87,35 @@ pub fn notice_for(text: &str, count: usize) -> Option<String> {
     other
 }
 
+/// Reads the user-configured primary overlay hotkey from `{home}\overlay_hotkey.txt` (default `"F10"`).
+pub fn overlay_hotkey_label(home: &str) -> String {
+    match read_file(&format!("{home}\\overlay_hotkey.txt"), 256) {
+        Some(b) => {
+            let raw = String::from_utf8_lossy(&b);
+            let s = raw.trim();
+            if s.is_empty() || s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("unbound") {
+                String::from("none")
+            } else {
+                String::from(s)
+            }
+        }
+        None => String::from("F10"),
+    }
+}
+
 /// The startup notice for the mods loaded (the host mod left out of the count).
 pub fn notice(home: &str, mods: &[String]) -> String {
     let count = mods.iter().filter(|m| !m.eq_ignore_ascii_case(HOST_MOD)).count();
     read_file(&format!("{home}\\notice.txt"), 64 * 1024)
         .and_then(|b| notice_for(&String::from_utf8_lossy(&b), count))
-        .unwrap_or_else(|| format!("VIper loaded \u{b7} {count} mods \u{b7} F10 or Ctrl+R for VIper"))
+        .unwrap_or_else(|| {
+            let hk = overlay_hotkey_label(home);
+            if hk.eq_ignore_ascii_case("none") || hk.eq_ignore_ascii_case("Ctrl+R") {
+                format!("VIper loaded \u{b7} {count} mods \u{b7} Ctrl+R for VIper")
+            } else {
+                format!("VIper loaded \u{b7} {count} mods \u{b7} {hk} or Ctrl+R for VIper")
+            }
+        })
 }
 
 /// Whether to hold this runtime's title until Play. `VIPER_HOLD=0` / `1` decides; otherwise only

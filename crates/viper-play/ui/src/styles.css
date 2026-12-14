@@ -3772,6 +3772,24 @@ button {
   border: 1px solid rgba(255, 62, 138, 0.32);
 }
 
+.kb-tag-system {
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.kb-map-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kb-map-toggle.active {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+}
+
 .kb-tag-action {
   background: rgba(34, 211, 238, 0.12);
   color: #a5f3fc;
@@ -5302,6 +5320,11 @@ html.viper-overlay-mode #root {
   border-color: rgba(255, 255, 255, 0.18);
 }
 
+.kb-hcard-system {
+  border-color: rgba(56, 189, 248, 0.24);
+  background: rgba(56, 189, 248, 0.04);
+}
+
 .kb-hcard-conflict {
   border-color: rgba(248, 113, 113, 0.5);
   background: rgba(248, 113, 113, 0.07);
@@ -5309,6 +5332,10 @@ html.viper-overlay-mode #root {
 
 .kb-hcard-disabled {
   opacity: 0.6;
+}
+
+.kb-hcard-dimmed {
+  opacity: 0.32;
 }
 
 .kb-hcard-left {

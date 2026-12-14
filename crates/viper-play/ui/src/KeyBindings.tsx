@@ -2,6 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import type { InstalledModItem, KeyRemapRule, ModButtonSpec } from "./App";
 import { getLanguage, t, tn, tx } from "./i18n";
 
+const F_KEYS = [
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
+] as const;
+
+const SHOW_KEY_MAP_STORAGE_KEY = "viper.keybinds.showKeyMap";
+
 /** The Default Mod's optional actions (fallback when an older trainer DLL lacks `VIPER_BUTTONS`). */
 const TRAINER_OPTIONAL_ACTIONS: { action: string; label: () => string }[] = [
   { action: "spawn_vehicle", label: () => t("keys.action.spawnVehicle") },
@@ -311,7 +328,7 @@ function buttonsForMod(mod: InstalledModItem): ModButtonSpec[] {
 }
 
 export interface BindingCardItem {
-  kind: "button" | "remap";
+  kind: "overlay" | "button" | "remap";
   keyId: string;
   chords: string[];
   modName: string;
@@ -333,6 +350,9 @@ export interface BindingCardItem {
 export interface KeyBindingsProps {
   installedMods: InstalledModItem[];
   keyRemaps: KeyRemapRule[];
+  overlayHotkey: string;
+  onSetOverlayHotkey: (binding: string) => void;
+  onSetKeyCapturing?: (active: boolean) => void;
   onSetKeybind: (modName: string, action: string, binding: string) => void;
   onResetKeybind: (modName: string, action: string) => void;
   onAutoAssign: () => void;
@@ -343,6 +363,9 @@ export interface KeyBindingsProps {
 export function KeyBindings({
   installedMods,
   keyRemaps,
+  overlayHotkey,
+  onSetOverlayHotkey,
+  onSetKeyCapturing,
   onSetKeybind,
   onResetKeybind,
   onAutoAssign,
@@ -350,8 +373,18 @@ export function KeyBindings({
   onDeleteKeyRemap,
 }: KeyBindingsProps) {
   const lang = getLanguage();
+  // Optional visual key map (F1–F12, M, and custom chords in use), persisted locally
+  const [showKeyMap, setShowKeyMap] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SHOW_KEY_MAP_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [selectedKeyFilter, setSelectedKeyFilter] = useState<string | null>(null);
   // Live rebind capture on an existing card
   const [capturing, setCapturing] = useState<
+    | { kind: "overlay" }
     | { kind: "button"; modName: string; action: string }
     | { kind: "remap-trigger"; rule: KeyRemapRule }
     | null
@@ -394,6 +427,25 @@ export function KeyBindings({
         usage.set(k, arr);
       }
     };
+
+    // Built-in VIper In-Game Overlay toggle (always listed first; default F10, rebindable or unbound).
+    const overlayChords = parseBindingChords(overlayHotkey);
+    const overlayItem: BindingCardItem = {
+      kind: "overlay",
+      keyId: "system:viper_overlay",
+      chords: overlayChords,
+      modName: "viper_overlay",
+      modDisplayName: "VIper Overlay",
+      enabled: true,
+      buttonName: "Open / Close In-Game Overlay",
+      description:
+        overlayChords.length === 0
+          ? "Primary overlay key unbound · Ctrl+R still opens the in-game VIper overlay"
+          : "Opens or closes the in-game VIper overlay (Ctrl+R also remains available as a fallback)",
+      framework: "system",
+    };
+    items.push(overlayItem);
+    record(overlayItem);
 
     const sortedMods = [...installedMods].sort((a, b) => {
       if (isDefaultTrainer(a.name) !== isDefaultTrainer(b.name)) {
@@ -507,7 +559,46 @@ export function KeyBindings({
     }
 
     return { cards: items, keyUsage: usage, conflicts: conflictList };
-  }, [installedMods, keyRemaps, lang]);
+  }, [installedMods, keyRemaps, overlayHotkey, lang]);
+
+  // Build ordered visual key-map tiles: F1–F12, M, plus any extra custom chords in use.
+  const keyTiles = useMemo(() => {
+    const base: string[] = [...F_KEYS, "M"];
+    const baseSet = new Set(base.map((k) => k.toLowerCase()));
+    const extra: string[] = [];
+    for (const [lower, entries] of keyUsage.entries()) {
+      if (!baseSet.has(lower) && entries.length > 0) {
+        const display =
+          entries[0].chords.find((c) => c.toLowerCase() === lower) ?? lower.toUpperCase();
+        extra.push(display);
+      }
+    }
+    extra.sort((a, b) => a.localeCompare(b));
+    return [...base, ...extra];
+  }, [keyUsage]);
+
+  const toggleKeyMap = () => {
+    setShowKeyMap((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SHOW_KEY_MAP_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      if (!next) setSelectedKeyFilter(null);
+      return next;
+    });
+  };
+
+  // Tell the native overlay host when we are listening for a keypress so pressing the current
+  // overlay hotkey (e.g. F10 or Ctrl+R) binds it instead of toggling the overlay closed.
+  const isListeningForKey = capturing !== null || (modalOpen && modalListening !== null);
+  useEffect(() => {
+    onSetKeyCapturing?.(isListeningForKey);
+    return () => {
+      if (isListeningForKey) onSetKeyCapturing?.(false);
+    };
+  }, [isListeningForKey, onSetKeyCapturing]);
 
   // Capture key for inline card rebinding
   useEffect(() => {
@@ -527,7 +618,9 @@ export function KeyBindings({
         return;
       }
       setCaptureError(null);
-      if (capturing.kind === "button") {
+      if (capturing.kind === "overlay") {
+        onSetOverlayHotkey(chord);
+      } else if (capturing.kind === "button") {
         onSetKeybind(capturing.modName, capturing.action, chord);
       } else {
         onSaveKeyRemap({
@@ -542,7 +635,7 @@ export function KeyBindings({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [capturing, onSetKeybind, onSaveKeyRemap]);
+  }, [capturing, onSetOverlayHotkey, onSetKeybind, onSaveKeyRemap]);
 
   // Capture key inside "+ New Key Binding" modal
   useEffect(() => {
@@ -641,6 +734,28 @@ export function KeyBindings({
           </p>
         </div>
         <div className="view-actions">
+          {selectedKeyFilter && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => setSelectedKeyFilter(null)}
+            >
+              {t("keys.filter.clear", { key: selectedKeyFilter })}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`btn-ghost btn-sm kb-map-toggle ${showKeyMap ? "active" : ""}`}
+            aria-pressed={showKeyMap}
+            onClick={toggleKeyMap}
+            title={showKeyMap ? "Hide visual key map" : "Show visual key map"}
+          >
+            <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+              <rect x="1.75" y="4" width="14.5" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M4.5 7.25h1.5M8.25 7.25h1.5M12 7.25h1.5M4.5 10.5h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <span>{showKeyMap ? "Hide key map" : "Key map"}</span>
+          </button>
           <button type="button" className="btn-ghost btn-sm" onClick={onAutoAssign}>
             {t("keys.autoAssign")}
           </button>
@@ -676,9 +791,64 @@ export function KeyBindings({
         </div>
       )}
 
+      {showKeyMap && (
+        <section className="kb-section">
+          <div className="kb-section-head">
+            <h3>{t("keys.map.title")}</h3>
+            <span className="kb-section-hint">{t("keys.map.hint")}</span>
+          </div>
+          <div className="kb-map-grid">
+            {keyTiles.map((keyLabel) => {
+              const isF1 = keyLabel === "F1";
+              const owners = isF1 ? [] : keyUsage.get(keyLabel.toLowerCase()) ?? [];
+              const isConflict = owners.length > 1;
+              const isSelected = selectedKeyFilter?.toLowerCase() === keyLabel.toLowerCase();
+              return (
+                <button
+                  key={keyLabel}
+                  type="button"
+                  className={`kb-tile ${isF1 ? "kb-tile-reserved" : ""} ${owners.length > 0 ? "kb-tile-used" : "kb-tile-free"} ${isConflict ? "kb-tile-conflict" : ""} ${isSelected ? "kb-tile-selected" : ""}`}
+                  onClick={() => !isF1 && setSelectedKeyFilter(isSelected ? null : keyLabel)}
+                  disabled={isF1}
+                  title={
+                    isF1
+                      ? t("keys.map.f1Title")
+                      : owners.length > 0
+                        ? owners
+                            .map((o) => t("keys.map.ownerLine", { mod: o.modDisplayName, action: o.buttonName }))
+                            .join("\n")
+                        : t("keys.map.freeTitle", { key: keyLabel })
+                  }
+                >
+                  <span className="kb-tile-key">{keyLabel}</span>
+                  <span className="kb-tile-desc">
+                    {isF1 ? (
+                      t("keys.map.f1Desc")
+                    ) : owners.length === 0 ? (
+                      t("keys.map.available")
+                    ) : owners.length === 1 ? (
+                      <>
+                        <strong>{owners[0].modDisplayName}</strong>
+                        <span>{owners[0].buttonName}</span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>{tn("keys.map.conflicts", owners.length)}</strong>
+                        <span>{joinList(owners.map((o) => o.modDisplayName), "unit")}</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <div className="kb-card-list">
         {cards.map((item) => {
           const isCapturing =
+            (item.kind === "overlay" && capturing?.kind === "overlay") ||
             (item.kind === "button" &&
               capturing?.kind === "button" &&
               capturing.modName === item.modName &&
@@ -688,11 +858,14 @@ export function KeyBindings({
               capturing.rule.id === item.remapId);
           const hasConflict =
             item.enabled && item.chords.some((c) => (keyUsage.get(c.toLowerCase())?.length ?? 0) > 1);
+          const dimmed =
+            selectedKeyFilter !== null &&
+            !item.chords.some((c) => c.toLowerCase() === selectedKeyFilter.toLowerCase());
 
           return (
             <article
               key={item.keyId}
-              className={`kb-hcard ${hasConflict ? "kb-hcard-conflict" : ""} ${!item.enabled ? "kb-hcard-disabled" : ""}`}
+              className={`kb-hcard ${item.kind === "overlay" ? "kb-hcard-system" : ""} ${hasConflict ? "kb-hcard-conflict" : ""} ${!item.enabled ? "kb-hcard-disabled" : ""} ${dimmed ? "kb-hcard-dimmed" : ""}`}
             >
               {/* LEFT: Key */}
               <div className="kb-hcard-left">
@@ -704,6 +877,8 @@ export function KeyBindings({
                     setCaptureError(null);
                     if (isCapturing) {
                       setCapturing(null);
+                    } else if (item.kind === "overlay") {
+                      setCapturing({ kind: "overlay" });
                     } else if (item.kind === "button" && item.action) {
                       setCapturing({ kind: "button", modName: item.modName, action: item.action });
                     } else if (item.kind === "remap" && item.remapId) {
@@ -734,6 +909,7 @@ export function KeyBindings({
                   <strong className="kb-hcard-mod">{item.modDisplayName}</strong>
                   <span className="kb-hcard-sep">·</span>
                   <span className="kb-hcard-btn-name">{item.buttonName}</span>
+                  {item.kind === "overlay" && <span className="kb-tag kb-tag-system">System</span>}
                   {item.primary && <span className="kb-tag kb-tag-menu">Primary</span>}
                   {item.kind === "remap" && item.emulate && (
                     <span className="kb-tag kb-tag-remap">Emulates {item.emulate}</span>
@@ -745,6 +921,28 @@ export function KeyBindings({
               </div>
 
               <div className="kb-hcard-actions">
+                {item.kind === "overlay" && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-xs"
+                      disabled={overlayHotkey.toUpperCase() === "F10"}
+                      onClick={() => onSetOverlayHotkey("F10")}
+                      title="Reset to default key (F10)"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-xs"
+                      disabled={item.chords.length === 0}
+                      onClick={() => onSetOverlayHotkey("none")}
+                      title="Unbind primary overlay key (Ctrl+R remains active)"
+                    >
+                      ×
+                    </button>
+                  </>
+                )}
                 {item.kind === "button" && item.action && (
                   <>
                     <button

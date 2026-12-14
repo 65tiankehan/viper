@@ -42,13 +42,23 @@ impl OverlayArgs {
 }
 
 /// Text shown in the top-right discoverability badge before the menu is opened for the first time.
-pub fn badge_text(mods_count: usize) -> String {
-    if mods_count == 0 {
-        "VIper loaded  \u{00B7}  Press F10 or Ctrl+R".to_string()
-    } else if mods_count == 1 {
-        "VIper  \u{00B7}  1 mod  \u{00B7}  Press F10 or Ctrl+R".to_string()
+pub fn badge_text(mods_count: usize, overlay_hotkey: &str) -> String {
+    let hk = overlay_hotkey.trim();
+    let hint = if hk.is_empty()
+        || hk.eq_ignore_ascii_case("none")
+        || hk.eq_ignore_ascii_case("unbound")
+        || hk.eq_ignore_ascii_case("Ctrl+R")
+    {
+        "Press Ctrl+R".to_string()
     } else {
-        format!("VIper  \u{00B7}  {mods_count} mods  \u{00B7}  Press F10 or Ctrl+R")
+        format!("Press {hk} or Ctrl+R")
+    };
+    if mods_count == 0 {
+        format!("VIper loaded  \u{00B7}  {hint}")
+    } else if mods_count == 1 {
+        format!("VIper  \u{00B7}  1 mod  \u{00B7}  {hint}")
+    } else {
+        format!("VIper  \u{00B7}  {mods_count} mods  \u{00B7}  {hint}")
     }
 }
 
@@ -638,8 +648,11 @@ mod tests {
 
     #[test]
     fn badge_text_formats_counts() {
-        assert!(badge_text(0).contains("F10 or Ctrl+R"));
-        assert!(badge_text(1).contains("1 mod"));
-        assert!(badge_text(4).contains("4 mods"));
+        assert!(badge_text(0, "F10").contains("F10 or Ctrl+R"));
+        assert!(badge_text(1, "F10").contains("1 mod"));
+        assert!(badge_text(4, "F10").contains("4 mods"));
+        assert!(badge_text(3, "F9").contains("Press F9 or Ctrl+R"));
+        assert!(badge_text(3, "none").ends_with("Press Ctrl+R"));
+        assert!(badge_text(3, "Ctrl+R").ends_with("Press Ctrl+R"));
     }
 }

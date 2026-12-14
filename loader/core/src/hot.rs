@@ -60,6 +60,31 @@ static BUS_WAS_OPEN: AtomicBool = AtomicBool::new(false);
 /// Cached bus block address once discovered (`0` = not yet found).
 static CACHED_BUS: AtomicUsize = AtomicUsize::new(0);
 
+/// Loads the user-configured primary overlay hotkey from `{home}\overlay_hotkey.txt` into
+/// `ROOT_KEY` (default `F10`; `"none"` disables the primary chord while keeping `Ctrl+R`).
+pub fn load_overlay_hotkey(home: &str) {
+    let primary = match read_file(&format!("{home}\\overlay_hotkey.txt"), 256) {
+        Some(b) => {
+            let raw = String::from_utf8_lossy(&b);
+            let s = raw.trim();
+            if s.is_empty() || s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("unbound") {
+                None
+            } else {
+                viper_rt::keys::parse_bindings(s)
+                    .ok()
+                    .and_then(|v| v.first().copied())
+                    .map(|c| vl::OverlayChord::new(c.key.vk(), c.ctrl, c.shift, c.alt))
+                    .or(Some(vl::OverlayChord::DEFAULT))
+            }
+        }
+        None => Some(vl::OverlayChord::DEFAULT),
+    };
+    let mut rk = ROOT_KEY.lock();
+    if rk.primary() != primary {
+        rk.set_primary(primary);
+    }
+}
+
 /// Serializes access to `ROOT_KEY` and `PENDING_PLAN` on the hook thread.
 static DISPATCH_GUARD: AtomicBool = AtomicBool::new(false);
 static RELOAD_PENDING: AtomicBool = AtomicBool::new(false);

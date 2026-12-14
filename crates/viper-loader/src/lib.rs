@@ -170,6 +170,8 @@ pub enum RootKey {
     F10,
     CtrlR,
     MetaR,
+    /// A user-rebound primary overlay chord (anything other than default `F10`).
+    Custom,
 }
 
 impl RootKey {
@@ -178,18 +180,50 @@ impl RootKey {
             RootKey::F10 => "F10",
             RootKey::CtrlR => "Ctrl+R",
             RootKey::MetaR => "Cmd+R",
+            RootKey::Custom => "Overlay",
         }
     }
 }
 
-/// Edge-triggered root key detector for the in-game VIper overlay (`F10` or `Ctrl+R` or `Cmd/Win+R`).
+/// A configurable primary chord for the in-game VIper overlay (default `F10`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayChord {
+    pub vk: u8,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+impl OverlayChord {
+    /// Default primary overlay hotkey: `F10` (`VK_F10 = 0x79`) with no modifiers.
+    pub const DEFAULT: Self = Self {
+        vk: 0x79,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+
+    pub const fn new(vk: u8, ctrl: bool, shift: bool, alt: bool) -> Self {
+        Self { vk, ctrl, shift, alt }
+    }
+}
+
+/// Edge-triggered root key detector for the in-game VIper overlay (configurable primary chord —
+/// default `F10` — plus `Ctrl+R` / `Cmd/Win+R` fallbacks).
 /// Allocation-free so both `viper_core.dll` (in-game hook) and `viper.exe --overlay` can share it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct RootKeyDetector {
-    f10_down: bool,
+    primary: Option<OverlayChord>,
+    primary_down: bool,
     ctrl_r_down: bool,
     meta_r_down: bool,
     last_trigger_ms: u64,
+}
+
+impl Default for RootKeyDetector {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RootKeyDetector {
@@ -197,16 +231,34 @@ impl RootKeyDetector {
     pub const COOLDOWN_MS: u64 = 250;
 
     pub const fn new() -> Self {
+        Self::with_primary(Some(OverlayChord::DEFAULT))
+    }
+
+    pub const fn with_primary(primary: Option<OverlayChord>) -> Self {
         Self {
-            f10_down: false,
+            primary,
+            primary_down: false,
             ctrl_r_down: false,
             meta_r_down: false,
             last_trigger_ms: 0,
         }
     }
 
+    /// Updates the primary overlay hotkey at runtime (pass `None` to disable the primary key while
+    /// keeping `Ctrl+R` / `Cmd+R` active). Primes edge state so a key currently held during
+    /// interactive rebinding does not immediately fire on the next poll tick.
+    pub fn set_primary(&mut self, primary: Option<OverlayChord>) {
+        self.primary = primary;
+        self.primary_down = primary.is_some();
+    }
+
+    pub const fn primary(&self) -> Option<OverlayChord> {
+        self.primary
+    }
+
     /// Polls key state via `is_down(vk)` at monotonic timestamp `now_ms`.
-    /// Returns `Some(RootKey)` on the rising edge of `F10`, `Ctrl+R`, or `Win/Cmd+R`.
+    /// Returns `Some(RootKey)` on the rising edge of the configured primary chord, `Ctrl+R`, or
+    /// `Win/Cmd+R`.
     pub fn poll(&mut self, now_ms: u64, is_down: impl Fn(u8) -> bool) -> Option<RootKey> {
         const VK_SHIFT: u8 = 0x10;
         const VK_LSHIFT: u8 = 0xA0;
@@ -220,27 +272,33 @@ impl RootKeyDetector {
         const VK_LWIN: u8 = 0x5B;
         const VK_RWIN: u8 = 0x5C;
         const VK_R: u8 = 0x52;
-        const VK_F10: u8 = 0x79;
 
         let shift = is_down(VK_SHIFT) || is_down(VK_LSHIFT) || is_down(VK_RSHIFT);
         let ctrl = is_down(VK_CONTROL) || is_down(VK_LCONTROL) || is_down(VK_RCONTROL);
         let alt = is_down(VK_MENU) || is_down(VK_LMENU) || is_down(VK_RMENU);
         let meta = is_down(VK_LWIN) || is_down(VK_RWIN);
 
-        let f10_now = is_down(VK_F10) && !ctrl && !alt && !shift && !meta;
+        let primary_now = match self.primary {
+            Some(p) => is_down(p.vk) && ctrl == p.ctrl && shift == p.shift && alt == p.alt && !meta,
+            None => false,
+        };
         let ctrl_r_now = ctrl && is_down(VK_R) && !alt && !shift && !meta;
         let meta_r_now = meta && is_down(VK_R) && !alt && !shift && !ctrl;
 
         let mut fired = None;
-        if f10_now && !self.f10_down {
-            fired = Some(RootKey::F10);
+        if primary_now && !self.primary_down {
+            fired = Some(if self.primary == Some(OverlayChord::DEFAULT) {
+                RootKey::F10
+            } else {
+                RootKey::Custom
+            });
         } else if ctrl_r_now && !self.ctrl_r_down {
             fired = Some(RootKey::CtrlR);
         } else if meta_r_now && !self.meta_r_down {
             fired = Some(RootKey::MetaR);
         }
 
-        self.f10_down = f10_now;
+        self.primary_down = primary_now;
         self.ctrl_r_down = ctrl_r_now;
         self.meta_r_down = meta_r_now;
 

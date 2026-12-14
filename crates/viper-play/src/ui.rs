@@ -45,6 +45,9 @@ const NAVIGATE_TO_STRING_LIMIT: usize = 2 * 1024 * 1024;
 
 /// The launcher page reported its first render (the React app's `ready` message after mounting).
 static UI_READY: AtomicBool = AtomicBool::new(false);
+/// True while Key Bindings is actively capturing a keypress, so pressing the current overlay
+/// hotkey (e.g. `F10` or `Ctrl+R`) binds it instead of closing the overlay.
+static OVERLAY_CAPTURING: AtomicBool = AtomicBool::new(false);
 /// When the window started loading the page, and the last page-load event (for the reason a page
 /// didn't render).
 static UI_LOAD: Mutex<Option<(Instant, String)>> = Mutex::new(None);
@@ -825,6 +828,8 @@ struct UiState<'a> {
     overlay_open: bool,
     /// Whether the overlay host is connected to `viper_core.dll` over the named pipe.
     overlay_connected: bool,
+    /// User-configured primary hotkey for the in-game VIper overlay (`"F10"`, `"Ctrl+Shift+O"`, or `"none"`).
+    overlay_hotkey: &'a str,
     /// Pending changes waiting for the player to click "Apply Changes" (hot reload).
     pending_changes: &'a [String],
     /// Whether an "Apply Changes" hot-reload pass is currently running in `viper_core.dll`.
@@ -943,6 +948,10 @@ enum IpcAction {
     ModSaveConfig { name: String, config: String },
     ModSetKeybind { name: String, action: String, binding: String },
     ModResetKeybind { name: String, action: String },
+    /// Rebinds the primary in-game VIper overlay hotkey (`"F10"`, `"Ctrl+Shift+O"`, or `"none"`).
+    SetOverlayHotkey { binding: String },
+    /// Suppresses the 16 ms overlay root-key toggle while Key Bindings is actively capturing a key.
+    SetKeyCapturing { active: bool },
     AutoAssignKeybinds,
     ModListFiles { req_id: String, subdir: String },
     ModReadFile { req_id: String, path: String },
@@ -1146,6 +1155,7 @@ struct Shared {
     overlay_mode: bool,
     overlay_open: bool,
     overlay_connected: bool,
+    overlay_hotkey: String,
     pending_changes: Vec<String>,
     applying_changes: bool,
     apply_result: Option<crate::core_ipc::ApplyResult>,
@@ -1244,6 +1254,7 @@ impl Shared {
             overlay_mode: false,
             overlay_open: false,
             overlay_connected: false,
+            overlay_hotkey: viper_patch::update::overlay_hotkey(&viper_patch::cli::program_dir()),
             pending_changes: Vec::new(),
             applying_changes: false,
             apply_result: None,
@@ -1299,6 +1310,7 @@ impl Shared {
         self.owned_mods = old.owned_mods;
         self.player_drops = old.player_drops;
         self.vise_latest_version = old.vise_latest_version;
+        self.overlay_hotkey = old.overlay_hotkey;
         refresh_vise_in_state(self);
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
         if let Some(dir) = Some(mods_base()) {
@@ -3308,7 +3320,8 @@ fn overlay_window_thread(
         });
         core_ipc.set_overlay_state(false, 0, hwnd as u64);
 
-        let badge = BadgeWindow::new(crate::overlay::badge_text(initial_mods_count), dpi);
+        let overlay_hotkey = viper_patch::update::overlay_hotkey(&viper_patch::cli::program_dir());
+        let badge = BadgeWindow::new(crate::overlay::badge_text(initial_mods_count, &overlay_hotkey), dpi);
         let game_proc = open_game_process(game_pid);
         let game_hwnd = find_game_window(game_pid);
 
@@ -3321,7 +3334,7 @@ fn overlay_window_thread(
             badge,
             core_ipc,
             open: false,
-            root_key: viper_loader::RootKeyDetector::new(),
+            root_key: viper_loader::RootKeyDetector::with_primary(crate::keybinds::overlay_chord(&overlay_hotkey)),
             started: Instant::now(),
             last_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
             esc_was_down: false,
@@ -3496,6 +3509,7 @@ fn overlay_set_open(hwnd: HWND, want_open: bool) {
             );
             host.core_ipc.set_overlay_state(true, 1, hwnd as u64);
         } else {
+            OVERLAY_CAPTURING.store(false, Ordering::Relaxed);
             overlay_log(host, "hide overlay");
             host.panel_rect = None;
             host.core_ipc.set_overlay_state(false, 0, hwnd as u64);
@@ -3571,7 +3585,7 @@ fn overlay_sync_tick(hwnd: HWND) {
         // game window OR our overlay has focus — works on splash screens, loading screens, pause
         // menus, and in-game with zero double-toggle races.
         let now = host.started.elapsed().as_millis() as u64;
-        if game_fg || my_fg {
+        if (game_fg || my_fg) && !OVERLAY_CAPTURING.load(Ordering::Relaxed) {
             let down = |vk: u8| {
                 (unsafe {
                     windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
@@ -4090,6 +4104,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         overlay_mode: s.overlay_mode,
         overlay_open: s.overlay_open,
         overlay_connected: s.overlay_connected,
+        overlay_hotkey: &s.overlay_hotkey,
         pending_changes: &s.pending_changes,
         applying_changes: s.applying_changes,
         apply_result: s.apply_result.as_ref(),
@@ -5809,6 +5824,42 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 redraw_state();
             }
         }
+        IpcAction::SetKeyCapturing { active } => {
+            OVERLAY_CAPTURING.store(active, Ordering::Relaxed);
+        }
+        IpcAction::SetOverlayHotkey { binding } => {
+            let prog = {
+                let s = state();
+                s.program_dir.clone().unwrap_or_else(viper_patch::cli::program_dir)
+            };
+            let result = viper_patch::update::set_overlay_hotkey(&prog, &binding);
+            {
+                let mut s = state();
+                match result {
+                    Ok(norm) => {
+                        s.overlay_hotkey = norm.clone();
+                        let chord = crate::keybinds::overlay_chord(&norm);
+                        let dpi = WINDOW_DPI.load(Ordering::Relaxed).max(96);
+                        OVERLAY_HOST.with(|slot| {
+                            if let Some(host) = slot.borrow_mut().as_mut() {
+                                host.root_key.set_primary(chord);
+                                let mods_count = host.mods_count;
+                                if let Some(badge) = host.badge.as_mut() {
+                                    badge.set_text(crate::overlay::badge_text(mods_count, &norm), dpi);
+                                }
+                            }
+                        });
+                        if norm == "none" {
+                            s.toast = Some("VIper Overlay primary hotkey unbound (Ctrl+R still opens it)".into());
+                        } else {
+                            s.toast = Some(format!("VIper Overlay bound to {norm}"));
+                        }
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
         IpcAction::AutoAssignKeybinds => {
             let changed = {
                 let mut s = state();
@@ -6824,11 +6875,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     s.overlay_connected = true;
                     s.live_mods = mods;
                     let dpi = WINDOW_DPI.load(Ordering::Relaxed).max(96);
+                    let hk = s.overlay_hotkey.clone();
                     OVERLAY_HOST.with(|slot| {
                         if let Some(host) = slot.borrow_mut().as_mut() {
                             host.mods_count = mods_count;
                             if let Some(badge) = host.badge.as_mut() {
-                                badge.set_text(crate::overlay::badge_text(mods_count), dpi);
+                                badge.set_text(crate::overlay::badge_text(mods_count, &hk), dpi);
                             }
                         }
                     });

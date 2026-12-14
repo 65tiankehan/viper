@@ -13,7 +13,7 @@ import {
   type AccountState,
   type PurchasesState,
 } from "./Account";
-import { KeyBindings, isDefaultTrainer, parseKeysSection } from "./KeyBindings";
+import { KeyBindings, isDefaultTrainer, keyboardEventToChord, parseKeysSection } from "./KeyBindings";
 import { Profiles } from "./Profiles";
 import { Changelog } from "./Changelog";
 import { GameFinder } from "./GameFinder";
@@ -463,6 +463,8 @@ export interface LauncherState {
   overlayMode?: boolean;
   overlayOpen?: boolean;
   overlayConnected?: boolean;
+  /** User-configured primary hotkey for the in-game VIper overlay (default `"F10"`, or `"none"`). */
+  overlayHotkey?: string;
   pendingChanges?: string[];
   applyingChanges?: boolean;
   applyResult?: ApplyResult | null;
@@ -1977,6 +1979,7 @@ export default function App() {
   }, []);
 
   // Transparent viewport background + Escape close + prevent Chromium Ctrl+R reload in overlay mode.
+  const [overlayKeyCapturing, setOverlayKeyCapturing] = useState(false);
   const overlayInitializedTabRef = useRef(false);
   const overlayShellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1987,11 +1990,20 @@ export default function App() {
       setTab("installed");
     }
     if (!isOv) return;
+    const configuredOverlayKey = (state.overlayHotkey ?? "F10").trim();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (overlayKeyCapturing) return;
       const keyLower = e.key.toLowerCase();
-      // Suppress browser reload / menubar activation on Ctrl+R, Cmd+R, and F10 (the native host
-      // toggles the overlay at 16 ms so both loading screens and in-game work without races).
-      if (e.key === "F10" || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyLower === "r")) {
+      // Suppress browser reload / menubar activation on Ctrl+R, Cmd+R, and the configured
+      // overlay hotkey (the native host toggles the overlay at 16 ms so both loading screens and
+      // in-game work without races).
+      const pressedChord = keyboardEventToChord(e);
+      const matchesPrimary =
+        configuredOverlayKey !== "" &&
+        configuredOverlayKey.toLowerCase() !== "none" &&
+        pressedChord !== null &&
+        pressedChord.toLowerCase() === configuredOverlayKey.toLowerCase();
+      if (matchesPrimary || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyLower === "r")) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -2006,7 +2018,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [state.overlayMode, addModal, accountOpen, runtimeModalOpen]);
+  }, [state.overlayMode, state.overlayHotkey, overlayKeyCapturing, addModal, accountOpen, runtimeModalOpen]);
 
   // Report the modal card's exact device-pixel rect so the native DWM blur backdrop window sits
   // strictly behind the rounded modal card (identical to mp-ui's PanelHost.tsx).
@@ -2912,6 +2924,29 @@ export default function App() {
       handleSetKeybind(name, action, fallback);
     }
   };
+
+  const handleSetOverlayHotkey = useCallback((binding: string) => {
+    if (isNative) {
+      send({ type: "set_overlay_hotkey", binding });
+    } else {
+      const norm = !binding || binding.toLowerCase() === "none" ? "none" : binding;
+      setState((s) => ({
+        ...s,
+        overlayHotkey: norm,
+        toast:
+          norm === "none"
+            ? "VIper Overlay primary hotkey unbound (Ctrl+R still opens it)"
+            : `VIper Overlay bound to ${norm}`,
+      }));
+    }
+  }, [isNative]);
+
+  const handleSetKeyCapturing = useCallback((active: boolean) => {
+    setOverlayKeyCapturing(active);
+    if (isNative) {
+      send({ type: "set_key_capturing", active });
+    }
+  }, [isNative]);
 
   const handleAutoAssignKeybinds = () => {
     if (isNative) {
@@ -5382,6 +5417,9 @@ export default function App() {
           <KeyBindings
             installedMods={state.installedMods.filter((m) => !m.native)}
             keyRemaps={state.keyRemaps ?? []}
+            overlayHotkey={state.overlayHotkey ?? "F10"}
+            onSetOverlayHotkey={handleSetOverlayHotkey}
+            onSetKeyCapturing={handleSetKeyCapturing}
             onSetKeybind={handleSetKeybind}
             onResetKeybind={handleResetKeybind}
             onAutoAssign={handleAutoAssignKeybinds}
@@ -6282,16 +6320,29 @@ export default function App() {
                     ? `${liveUserModsCount} live mod${liveUserModsCount === 1 ? "" : "s"}`
                     : "Connecting to game…"}
                 </span>
-                <span className="overlay-shortcut-pill">F10 / Ctrl+R · Esc</span>
-                <button
-                  type="button"
-                  className="overlay-resume-btn"
-                  onClick={handleCloseOverlay}
-                  title="Close VIper overlay and return to the game (F10, Ctrl+R, or Esc)"
-                >
-                  Resume
-                  <span aria-hidden="true">×</span>
-                </button>
+                {(() => {
+                  const hk = (state.overlayHotkey ?? "F10").trim();
+                  const showPrimary =
+                    hk !== "" && hk.toLowerCase() !== "none" && hk.toLowerCase() !== "ctrl+r";
+                  const pill = showPrimary ? `${hk} / Ctrl+R · Esc` : "Ctrl+R · Esc";
+                  const tip = showPrimary
+                    ? `Close VIper overlay and return to the game (${hk}, Ctrl+R, or Esc)`
+                    : "Close VIper overlay and return to the game (Ctrl+R or Esc)";
+                  return (
+                    <>
+                      <span className="overlay-shortcut-pill">{pill}</span>
+                      <button
+                        type="button"
+                        className="overlay-resume-btn"
+                        onClick={handleCloseOverlay}
+                        title={tip}
+                      >
+                        Resume
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
               {pendingChanges.length > 0 && (
                 <div className="overlay-bottom-pending">

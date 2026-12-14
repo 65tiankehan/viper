@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.2 - 2026-12-14
+> The in-game VIper overlay hotkey (default `F10`) is now rebindable or unbindable directly from Key Bindings (with live updates in-game and `Ctrl+R` always kept as a fallback). Also brings back the interactive visual Key Map in Key Bindings as an optional toggle.
+
+- **Rebindable VIper in-game overlay hotkey**: rebind the `F10` overlay toggle to any key/chord or unbind it (`none`) in the **VIper Overlay** card at the top of Key Bindings; persists to `%LOCALAPPDATA%\VIper\overlay_hotkey.txt`, participates in conflict detection and auto-assign reservation, suppresses overlay toggling during key capture, and updates both `viper.exe --overlay` and `viper_core.dll` live without restarting GTA VI (`Ctrl+R` / `Cmd+R` always stays available as a fallback).
+- **Optional visual Key Map in Key Bindings**: added a **Key map** / **Hide key map** toggle button in the Key Bindings toolbar (persisted locally, off by default) showing an interactive layout of `F1`–`F12`, `M`, and all active bound chords with click-to-filter support.
+
 ## v0.3.11-beta.1 - 2026-12-14
 > VIper now lives inside GTA VI as a translucent in-game overlay (F10 or Ctrl+R) with one-click hot reload for mods, settings, and key bindings. Includes a redesigned unified launcher UI, built-in VISE mod support, per-mod key remapping, and mod profiles.
 

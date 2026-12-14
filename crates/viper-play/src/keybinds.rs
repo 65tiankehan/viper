@@ -183,10 +183,36 @@ fn read_config(path: &Path) -> Config {
     }
 }
 
+/// Parses a configured VIper overlay hotkey string (`"F10"`, `"Ctrl+Shift+O"`, `"none"`, etc.)
+/// into an [`viper_loader::OverlayChord`] for [`viper_loader::RootKeyDetector`].
+pub fn overlay_chord(binding: &str) -> Option<viper_loader::OverlayChord> {
+    let trimmed = binding.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("unbound")
+    {
+        return None;
+    }
+    let chords = parse_bindings(trimmed).ok()?;
+    let c = chords.first()?;
+    Some(viper_loader::OverlayChord::new(c.key.vk(), c.ctrl, c.shift, c.alt))
+}
+
 fn collect_used_chords(mods_dir: &Path, enabled_stems: &[String]) -> HashSet<Chord> {
     let mut used = HashSet::new();
     // Reserve F1 (VIctory overlay) so it is never auto-assigned.
     used.insert(Chord::new(Key::F1));
+    // Also reserve the user's configured VIper Overlay hotkey (default F10) when present so
+    // auto-assign does not collide with the overlay toggle.
+    if let Some(parent) = mods_dir.parent() {
+        let overlay_raw = std::fs::read_to_string(parent.join(viper_patch::loader::OVERLAY_HOTKEY_FILE))
+            .ok();
+        if let Some(raw) = overlay_raw {
+            if let Ok(chords) = parse_bindings(raw.trim()) {
+                used.extend(chords);
+            }
+        }
+    }
 
     // Also respect any global `[keys]` in `<game_dir>/viper.toml`.
     if let Some(game_dir) = mods_dir.parent() {

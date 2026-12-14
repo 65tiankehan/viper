@@ -241,6 +241,10 @@ struct UpdateState {
     /// Store mod ids the player starred in the Mod Marketplace.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     favorite_mods: Vec<String>,
+    /// User-configured primary hotkey for the in-game VIper overlay (`None` = default `"F10"`,
+    /// `Some("none")` = unbound, or a chord like `"F9"` / `"Ctrl+Shift+O"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overlay_hotkey: Option<String>,
     /// Previously added VIctory / custom runtimes (must stay last: TOML requires tables/arrays-of-tables after scalars).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     runtimes: Vec<RuntimeEntry>,
@@ -295,6 +299,66 @@ pub fn set_upload_logs(dir: &Path, enabled: bool) -> Result<(), String> {
     let mut state = UpdateState::load(dir);
     state.upload_logs = Some(enabled);
     state.save(dir)
+}
+
+/// Default primary hotkey for the in-game VIper overlay.
+pub const DEFAULT_OVERLAY_HOTKEY: &str = "F10";
+
+/// Normalizes a user-supplied overlay hotkey string (`"F10"`, `"Ctrl+Shift+O"`, `"none"`, etc.).
+/// Rejects `F1` (reserved by VIctory) and invalid key strings.
+pub fn normalize_overlay_hotkey(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("unbound")
+    {
+        return Ok("none".to_string());
+    }
+    let chords = viper_rt::keys::parse_bindings(trimmed)
+        .map_err(|_| format!("invalid key binding: {trimmed}"))?;
+    let Some(first) = chords.first() else {
+        return Ok("none".to_string());
+    };
+    if *first == viper_rt::keys::Chord::new(viper_rt::keys::Key::F1) {
+        return Err("F1 is reserved by the runtime and cannot be bound".to_string());
+    }
+    Ok(viper_rt::keys::format_bindings(&[*first]))
+}
+
+/// Configured primary hotkey for the in-game VIper overlay (default `"F10"`, or `"none"`).
+/// Reads `%LOCALAPPDATA%\VIper\overlay_hotkey.txt` first so `--overlay` and desktop launches
+/// always stay in sync even when started from different directories, falling back to `dir`'s
+/// `.viper-update-state.toml`.
+pub fn overlay_hotkey(dir: &Path) -> String {
+    if let Some(home) = crate::loader::home() {
+        if let Ok(text) = std::fs::read_to_string(home.join(crate::loader::OVERLAY_HOTKEY_FILE)) {
+            if let Ok(norm) = normalize_overlay_hotkey(&text) {
+                return norm;
+            }
+        }
+    }
+    UpdateState::load(dir)
+        .overlay_hotkey
+        .and_then(|s| normalize_overlay_hotkey(&s).ok())
+        .unwrap_or_else(|| DEFAULT_OVERLAY_HOTKEY.to_string())
+}
+
+/// Persists the primary hotkey for the in-game VIper overlay (in both `dir`'s update state and
+/// `%LOCALAPPDATA%\VIper\overlay_hotkey.txt` so `viper_core.dll` and `--overlay` share it).
+pub fn set_overlay_hotkey(dir: &Path, binding: &str) -> Result<String, String> {
+    let norm = normalize_overlay_hotkey(binding)?;
+    let mut state = UpdateState::load(dir);
+    state.overlay_hotkey = if norm == DEFAULT_OVERLAY_HOTKEY {
+        None
+    } else {
+        Some(norm.clone())
+    };
+    state.save(dir)?;
+    if let Some(home) = crate::loader::home() {
+        let _ = std::fs::create_dir_all(&home);
+        let _ = std::fs::write(home.join(crate::loader::OVERLAY_HOTKEY_FILE), norm.as_bytes());
+    }
+    Ok(norm)
 }
 
 /// Whether the "Show Console" toggle is enabled in `dir`.
@@ -1908,5 +1972,23 @@ mod tests {
 
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&legacy).unwrap();
+    }
+
+    #[test]
+    fn overlay_hotkey_normalizes_and_persists() {
+        assert_eq!(normalize_overlay_hotkey("f10").unwrap(), "F10");
+        assert_eq!(normalize_overlay_hotkey("ctrl+shift+o").unwrap(), "Ctrl+Shift+O");
+        assert_eq!(normalize_overlay_hotkey("none").unwrap(), "none");
+        assert_eq!(normalize_overlay_hotkey("").unwrap(), "none");
+        assert!(normalize_overlay_hotkey("F1").is_err(), "F1 is reserved");
+        assert!(normalize_overlay_hotkey("NotAKey").is_err());
+
+        let d = tmp("overlay-hotkey");
+        let mut s = UpdateState::load(&d);
+        assert_eq!(s.overlay_hotkey, None);
+        s.overlay_hotkey = Some(normalize_overlay_hotkey("F9").unwrap());
+        s.save(&d).unwrap();
+        assert_eq!(UpdateState::load(&d).overlay_hotkey.as_deref(), Some("F9"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

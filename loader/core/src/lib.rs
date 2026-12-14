@@ -1319,6 +1319,8 @@ fn run() -> u32 {
         log!("the game: {}", st.game_exe);
     }
     st.from_viper = attach::started_by_viper();
+    // Load user-configured overlay hotkey before starting IPC / overlay host.
+    hot::load_overlay_hotkey(&s.home);
     // Start named-pipe IPC server first so the overlay process connects immediately.
     ipc::start(&s.home, &s.mods, &cache, &status_dir);
     // Launch viper.exe silently in in-game overlay mode (no desktop window, no entry hold;
