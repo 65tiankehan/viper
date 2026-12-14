@@ -356,6 +356,9 @@ pub(crate) struct PhoneRuntime {
     last_tick_ms: u64,
     keys: KeyPresses,
     pad: PadPresses,
+    arbiter: crate::pad_menu::Arbiter,
+    chord_filter: crate::pad_menu::ChordFilter,
+    diag_conflict_logs: u8,
 }
 
 impl PhoneRuntime {
@@ -377,6 +380,9 @@ impl PhoneRuntime {
             last_tick_ms: 0,
             keys: KeyPresses::new().with_release_debounce(PHONE_RELEASE_DEBOUNCE_MS),
             pad: PadPresses::new().with_release_debounce(PHONE_RELEASE_DEBOUNCE_MS),
+            arbiter: Default::default(),
+            chord_filter: Default::default(),
+            diag_conflict_logs: 0,
         }
     }
 
@@ -408,9 +414,14 @@ impl PhoneRuntime {
     }
 
     /// Keeps key/pad state synced without firing navigation events (e.g. while a mod menu has focus).
-    pub(crate) fn sync_inputs(&mut self, table: &dyn KeyState, pad_state: &PadState) {
+    pub(crate) fn sync_inputs(&mut self, table: &dyn KeyState, sources: &crate::pad_menu::Sources, now: u64) {
         self.keys.sync(table);
-        self.pad.sync(pad_state);
+        self.arbiter.sync(sources);
+        let all = self.chord_filter.apply(sources.pad(), crate::pad_menu::active_chord());
+        let picked = self.chord_filter.hide(self.arbiter.pick(sources, now));
+        let mut combined = all;
+        combined.buttons |= picked.buttons;
+        self.pad.sync(&combined);
     }
 
     /// High-frequency (~30 Hz, pre-`gate.admit`) phone navigation poller.
@@ -420,12 +431,13 @@ impl PhoneRuntime {
     /// * Keeps `OVERRIDE_ACTIVE` decoupled from `phone_rendering` (`web_mode && producer_up`) so
     ///   the very first rendered phone frame and frames right after a render hitch blit the web UI
     ///   with zero stock-phone flash.
-    /// * Polls keyboard + gamepad navigation with a snappy 15 ms release debounce and pushes
-    ///   `nav::*` events straight into the lock-free atomic SHM `InputRing`.
+    /// * Uses [`crate::pad_menu::Arbiter`] + [`crate::pad_menu::ChordFilter`] so only one pad
+    ///   source drives the phone at a time, chord buttons (`View + DPadDown`) never steer the
+    ///   phone, and keyboard + pad presses are deduplicated per canonical `nav::*` direction.
     pub(crate) fn poll_nav_fast(
         &mut self,
         table: &dyn KeyState,
-        pad_state: &PadState,
+        sources: &crate::pad_menu::Sources,
         now: u64,
     ) {
         if !self.started || !self.focused {
@@ -440,13 +452,17 @@ impl PhoneRuntime {
         surface::set_override_active(self.web_mode && producer_up);
 
         if !phone_rendering {
-            self.keys.sync(table);
-            self.pad.sync(pad_state);
+            self.sync_inputs(table, sources, now);
             return;
         }
 
+        // Arbitrate single pad source (Device / GameInput / XInput+Bus) and filter out active
+        // mod-menu chord buttons so opening a mod menu never leaks D-pad presses into the phone.
+        let _ = self.chord_filter.apply(sources.pad(), crate::pad_menu::active_chord());
+        let pad_state = self.chord_filter.hide(self.arbiter.pick(sources, now));
+
         let key_presses = self.keys.poll(table, now);
-        let pad_presses = self.pad.poll(pad_state, now);
+        let pad_presses = self.pad.poll(&pad_state, now);
 
         // Allow toggling Web Phone <-> Stock Phone whenever the 3D phone is open (Tab / Y).
         if key_presses.contains(&Key::Tab) || pad_presses.contains(&PadButton::Y) {
@@ -459,8 +475,29 @@ impl PhoneRuntime {
             return;
         }
 
-        // Forward keyboard & gamepad navigation directly into the lock-free SHM InputRing.
-        let push_nav = |code: i32| {
+        // Rate-limited diagnostic if an external remapper/driver ever fires Left/Right
+        // simultaneously with A/B in the same tick.
+        let lr_hit = pad_presses.contains(&PadButton::Left) || pad_presses.contains(&PadButton::Right);
+        let ab_hit = pad_presses.contains(&PadButton::A) || pad_presses.contains(&PadButton::B);
+        if lr_hit && ab_hit && self.diag_conflict_logs < 8 {
+            self.diag_conflict_logs += 1;
+            crate::log!(
+                "phone nav conflict: simultaneous L/R + A/B ({})",
+                sources.describe(viper_rt::pad::gameinput_status())
+            );
+        }
+
+        // Forward keyboard & gamepad navigation directly into the lock-free SHM InputRing,
+        // deduplicating canonical nav directions so one physical press never fires twice.
+        let mut emitted_mask = 0u16;
+        let mut push_nav = |code: i32| {
+            if (0..16).contains(&code) {
+                let bit = 1u16 << (code as u16);
+                if (emitted_mask & bit) != 0 {
+                    return;
+                }
+                emitted_mask |= bit;
+            }
             let _ = surface::push_input(InputEvent {
                 kind: ev_kind::NAV,
                 modifiers: 0,
@@ -790,7 +827,10 @@ mod tests {
         rt.started = true;
 
         let no_keys = FakeKeys::new(&[]);
-        let idle_pad = PadState { connected: true, ..Default::default() };
+        let idle_src = crate::pad_menu::Sources {
+            xinput_bus: PadState { connected: true, ..Default::default() },
+            ..Default::default()
+        };
         surface::set_last_phone_frame_ms_for_test(1_000);
 
         // Press Down, Up, Left, Right, A (Select), LB (TabPrev), RB (TabNext) at 30 Hz without step().
@@ -805,10 +845,13 @@ mod tests {
         ];
         let mut t = 1_000u64;
         for (btn, _) in seq {
-            let p = PadState { buttons: btn, connected: true, ..Default::default() };
-            rt.poll_nav_fast(&no_keys, &p, t);
+            let s = crate::pad_menu::Sources {
+                xinput_bus: PadState { buttons: btn, connected: true, ..Default::default() },
+                ..Default::default()
+            };
+            rt.poll_nav_fast(&no_keys, &s, t);
             t += 16;
-            rt.poll_nav_fast(&no_keys, &idle_pad, t);
+            rt.poll_nav_fast(&no_keys, &idle_src, t);
             t += 17;
             surface::set_last_phone_frame_ms_for_test(t);
         }
@@ -819,8 +862,9 @@ mod tests {
 
         // Now run `step()` while Down is held (already polled in `poll_nav_fast`) -> zero duplicates!
         let down_pad = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
+        let down_src = crate::pad_menu::Sources { xinput_bus: down_pad, ..Default::default() };
         t += 20;
-        rt.poll_nav_fast(&no_keys, &down_pad, t);
+        rt.poll_nav_fast(&no_keys, &down_src, t);
         assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::DOWN]);
 
         let state = RefCell::new(crate::game::State::default());
@@ -840,9 +884,18 @@ mod tests {
         surface::set_last_phone_frame_ms_for_test(2_000);
 
         let no_keys = FakeKeys::new(&[]);
-        let down = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
-        let up = PadState { buttons: pad::BTN_DPAD_UP, connected: true, ..Default::default() };
-        let idle = PadState { connected: true, ..Default::default() };
+        let down = crate::pad_menu::Sources {
+            xinput_bus: PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() },
+            ..Default::default()
+        };
+        let up = crate::pad_menu::Sources {
+            xinput_bus: PadState { buttons: pad::BTN_DPAD_UP, connected: true, ..Default::default() },
+            ..Default::default()
+        };
+        let idle = crate::pad_menu::Sources {
+            xinput_bus: PadState { connected: true, ..Default::default() },
+            ..Default::default()
+        };
 
         // Three rapid 30 ms Down taps followed by two rapid 30 ms Up taps.
         rt.poll_nav_fast(&no_keys, &down, 2_000);
@@ -871,18 +924,19 @@ mod tests {
 
         let no_keys = FakeKeys::new(&[]);
         let idle = PadState { connected: true, ..Default::default() };
+        let idle_src = crate::pad_menu::Sources { xinput_bus: idle, ..Default::default() };
         let state = RefCell::new(crate::game::State::default());
 
         // Phone opens at t=1000.
         surface::set_last_phone_frame_ms_for_test(1_000);
-        rt.poll_nav_fast(&no_keys, &idle, 1_000);
+        rt.poll_nav_fast(&no_keys, &idle_src, 1_000);
         assert!(surface::is_override_active());
         rt.step(&Game::new(&state, 1_000), &no_keys, &idle, 1_000);
         assert_eq!(counters.borrow().opens, 1);
         assert_eq!(counters.borrow().closes, 0);
 
         // 500 ms and 600 ms render hitches: OVERRIDE_ACTIVE stays true and on_close does NOT fire!
-        rt.poll_nav_fast(&no_keys, &idle, 1_500);
+        rt.poll_nav_fast(&no_keys, &idle_src, 1_500);
         assert!(surface::is_override_active());
         rt.step(&Game::new(&state, 1_600), &no_keys, &idle, 1_600);
         assert!(surface::is_override_active());
@@ -921,8 +975,59 @@ mod tests {
         rt.on_focus_event("crime_syndicate");
         assert!(!rt.wants_control_block(&no_keys, &idle, 2_200));
         surface::set_last_phone_frame_ms_for_test(2_200);
-        let down = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
+        let down = crate::pad_menu::Sources {
+            xinput_bus: PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() },
+            ..Default::default()
+        };
         rt.poll_nav_fast(&no_keys, &down, 2_200);
         assert!(shm.drain_nav_codes().is_empty(), "yielded app must not steal SHM inputs");
+    }
+
+    #[test]
+    fn dpad_left_right_deduplicate_across_sources_and_never_emit_select_or_back() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters }));
+        rt.started = true;
+        surface::set_last_phone_frame_ms_for_test(3_000);
+
+        let no_keys = FakeKeys::new(&[]);
+        let left_keys = FakeKeys::new(&[Key::Left]);
+        let left_pad = PadState { buttons: pad::BTN_DPAD_LEFT, connected: true, ..Default::default() };
+        let right_pad = PadState { buttons: pad::BTN_DPAD_RIGHT, connected: true, ..Default::default() };
+        let idle_src = crate::pad_menu::Sources {
+            device: Some(PadState { connected: true, ..Default::default() }),
+            xinput_bus: PadState { connected: true, ..Default::default() },
+            ..Default::default()
+        };
+
+        // Press D-Pad Left on BOTH game device + XInput bridge + Left arrow simultaneously -> ONE nav::LEFT!
+        let both_left = crate::pad_menu::Sources {
+            device: Some(left_pad),
+            xinput_bus: left_pad,
+            keyboard_busy: true,
+            ..Default::default()
+        };
+        rt.poll_nav_fast(&left_keys, &both_left, 3_000);
+        // Device releases 16 ms before XInput bridge releases -> Arbiter prevents double fire!
+        let xinput_lag = crate::pad_menu::Sources {
+            device: Some(PadState { connected: true, ..Default::default() }),
+            xinput_bus: left_pad,
+            ..Default::default()
+        };
+        rt.poll_nav_fast(&no_keys, &xinput_lag, 3_016);
+        rt.poll_nav_fast(&no_keys, &idle_src, 3_200);
+
+        // Press D-Pad Right -> ONE nav::RIGHT (never SELECT or BACK)!
+        let right_src = crate::pad_menu::Sources {
+            device: Some(right_pad),
+            xinput_bus: right_pad,
+            ..Default::default()
+        };
+        rt.poll_nav_fast(&no_keys, &right_src, 3_250);
+        rt.poll_nav_fast(&no_keys, &idle_src, 3_270);
+
+        assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::LEFT, nav::RIGHT]);
     }
 }

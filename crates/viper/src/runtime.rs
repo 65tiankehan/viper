@@ -747,12 +747,14 @@ impl Runtime {
         // threads), not just the home thread, and keep blocking briefly after closing so pressing
         // Esc or B to close the menu never leaks through to the game.
         let mut phone_blocked = false;
-        if menu_block_until <= now && !self.state.borrow().menu_allow_game_input {
+        let other_menu_blocking = bus::any_menu_blocking(now);
+        if menu_block_until <= now && !other_menu_blocking && !self.state.borrow().menu_allow_game_input {
             if let Some(phone) = self.phone.as_mut() {
-                let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
+                let sources = crate::pad_menu::Sources::read(&table, now);
+                let pad_state = *held_pad.get_or_insert_with(|| sources.pad());
                 // Poll 3D phone navigation at full ~30 Hz (pre-`gate.admit`) into the lock-free
                 // SHM InputRing so rapid D-Pad / keyboard taps never stall behind the home thread.
-                phone.poll_nav_fast(&table, &pad_state, now);
+                phone.poll_nav_fast(&table, &sources, now);
                 if phone.wants_control_block(&table, &pad_state, now) {
                     // Disable stock phone nav & conflicting gameplay buttons individually
                     // (disable_related = false, NO disable_all_for deadline, NO bus menu block)
@@ -763,8 +765,9 @@ impl Runtime {
                 }
             }
         } else if let Some(phone) = self.phone.as_mut() {
-            let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
-            phone.sync_inputs(&table, &pad_state);
+            let sources = crate::pad_menu::Sources::read(&table, now);
+            let _ = held_pad.get_or_insert_with(|| sources.pad());
+            phone.sync_inputs(&table, &sources, now);
         }
         if menu_block_until > now && !self.state.borrow().menu_allow_game_input {
             bus::set_menu_blocking_until(menu_block_until);
