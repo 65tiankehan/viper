@@ -89,6 +89,7 @@ extern "system" {
     fn ReadFile(h: H, b: *mut u8, n: u32, r: *mut u32, o: H) -> i32;
     fn WriteFile(h: H, b: *const u8, n: u32, w: *mut u32, o: H) -> i32;
     fn GetFileSizeEx(h: H, s: *mut i64) -> i32;
+    fn SetFilePointerEx(h: H, dist: i64, new_pos: *mut i64, method: u32) -> i32;
     fn CloseHandle(h: H) -> i32;
     fn CreateDirectoryW(n: *const u16, sa: H) -> i32;
     fn DeleteFileW(n: *const u16) -> i32;
@@ -115,6 +116,7 @@ extern "system" {
     fn VirtualProtect(a: usize, s: usize, p: u32, o: *mut u32) -> i32;
     fn FlushInstructionCache(p: H, a: usize, s: usize) -> i32;
     fn LoadLibraryExW(n: *const u16, f: H, fl: u32) -> usize;
+    fn GetProcAddress(m: H, name: *const u8) -> *const c_void;
     fn GetLastError() -> u32;
     fn GetProcessHeap() -> H;
     fn HeapAlloc(h: H, f: u32, n: usize) -> *mut u8;
@@ -789,6 +791,8 @@ struct Status {
     held: bool,
     /// VISE runtime state: `"disabled"`, `"builtin"`, `"external"`, or `"failed"`.
     vise_state: &'static str,
+    /// Shared beta-log session ID so periodic DLL uploads and final launcher exit upload coalesce.
+    session_id: String,
     heartbeat: u64,
 }
 
@@ -820,7 +824,13 @@ impl Status {
         ));
         o.push_str("\"core_version\":");
         json_str(&mut o, env!("CARGO_PKG_VERSION"));
-        for (k, v) in [("runtime_exe", &self.runtime_exe), ("game_exe", &self.game_exe), ("via", &self.via), ("detail", &self.detail)] {
+        for (k, v) in [
+            ("runtime_exe", &self.runtime_exe),
+            ("game_exe", &self.game_exe),
+            ("via", &self.via),
+            ("detail", &self.detail),
+            ("session_id", &self.session_id),
+        ] {
             o.push_str(&format!(",\"{k}\":"));
             json_str(&mut o, v);
         }
@@ -1315,7 +1325,15 @@ fn run() -> u32 {
     // shows the top-right badge and opens on F10 / Ctrl+R).
     st.held = false;
     st.launcher_started = attach::start_overlay(&s.home, hot::active_user_mod_count());
+    st.session_id = beta_logs::new_session_id(st.pid, st.started_at);
     st.write(&status_dir);
+    beta_logs::start(
+        s.home.clone(),
+        &st.game_exe,
+        &st.runtime_exe,
+        st.mods_loaded.clone(),
+        st.session_id.clone(),
+    );
 
     // 6. Watch the sites for a while: a runtime that writes over them gets them written again.
     let t2 = now_ms();
@@ -1366,6 +1384,7 @@ fn run() -> u32 {
 }
 
 mod attach;
+mod beta_logs;
 mod hot;
 mod ipc;
 mod keyremap;

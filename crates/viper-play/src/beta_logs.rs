@@ -1,17 +1,42 @@
 //! Automatic anonymized session/crash log upload for Beta Testers (24-hour server retention,
-//! hard 256 KB server cap). Runs best-effort after the game exits; never blocks or fails launch.
+//! hard 256 KB server cap). Runs both periodically every 60 s while a game is running (deduped
+//! by content hash and coalesced server-side per session) and best-effort after the game exits;
+//! never blocks or fails launch.
 
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 const UPLOAD_URL: &str = "https://viper-mods.com/api/beta-logs";
-const MAX_VIPER_LOG_BYTES: usize = 96 * 1024;
+const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
+const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
+const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
 const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
 const MAX_MOD_LOG_FILES: usize = 12;
 const MAX_COLLECTED_VIPER_BYTES: usize = 152 * 1024;
 const MAX_LAUNCHER_LOG_BYTES: usize = 40 * 1024;
 const MAX_JSON_BODY_BYTES: usize = 240 * 1024;
+
+/// How often live in-game snapshots are uploaded for Beta Testers.
+pub const PERIODIC_UPLOAD_INTERVAL: Duration = Duration::from_secs(60);
+
+static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Generates a unique per-session ID (16 hex chars) so periodic in-game uploads and the final
+/// exit upload coalesce into one server entry instead of filling the ring buffer.
+pub fn new_session_id() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let seed = format!("{now}:{}:{seq}", std::process::id());
+    blake3::hash(seed.as_bytes()).to_hex()[..16].to_string()
+}
 
 /// Reads at most the last `max_bytes` of `path` as lossy UTF-8.
 pub fn read_tail(path: &Path, max_bytes: usize) -> String {
@@ -32,9 +57,11 @@ pub fn read_tail(path: &Path, max_bytes: usize) -> String {
     }
     let mut text = String::from_utf8_lossy(&buf).into_owned();
     if start > 0 {
-        // Drop partial leading line after seeking into the middle of a file.
+        // Drop partial leading line after seeking into the middle of a file (unless it's the only line).
         if let Some(nl) = text.find('\n') {
-            text = text[nl + 1..].to_string();
+            if nl + 1 < text.len() {
+                text = text[nl + 1..].to_string();
+            }
         }
     }
     text
@@ -219,13 +246,39 @@ fn newest_crash_log(folders: &[std::path::PathBuf], within: std::time::Duration)
     (!tail.is_empty()).then_some((p, tail))
 }
 
-/// Collects `game_dir/viper.log` plus tails of any per-mod `game_dir/mods/*.log` files
-/// (since VIper splits logs into `mods/<name>.log` when multiple mods are loaded).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+fn append_section(out: &mut String, header: &str, body: &str) {
+    if body.is_empty() {
+        return;
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(header);
+    out.push_str(body);
+}
+
+/// Collects `viper-core.log`, recent runtime crash logs, `viper.log`, legacy `game_dir` logs
+/// (`game_dir/viper.log` and `game_dir/multiplayer.log` for pre-`VIPER_HOME_DIR` mods), plus
+/// tails of per-mod `mods/*.log` files, all redacted.
 fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
-    let game_dir = &mods_base(game_dir);
+    let base = mods_base(game_dir);
+    collect_viper_and_mod_logs_with_base(game_dir, &base)
+}
+
+fn collect_viper_and_mod_logs_with_base(game_dir: &Path, base: &Path) -> String {
     let mut out = String::new();
     // The loader's own log (which runtime, the build check, which mods loaded).
-    let core = read_tail(&game_dir.join("logs").join("viper-core.log"), 64 * 1024);
+    let core = read_tail(&base.join("logs").join("viper-core.log"), MAX_CORE_LOG_BYTES);
     if !core.is_empty() {
         out.push_str("--- viper-core.log ---\n");
         out.push_str(&core);
@@ -233,16 +286,32 @@ fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
     }
     // The runtime's own crash record (VODKA, LARP, VIctory, Darner write `crashes.log` in their
     // data folder), when one was written this session.
-    if let Some((path, tail)) = newest_crash_log(&crash_log_folders(game_dir), std::time::Duration::from_secs(2 * 3600)) {
+    if let Some((path, tail)) = newest_crash_log(&crash_log_folders(base), std::time::Duration::from_secs(2 * 3600)) {
         out.push_str(&format!("--- runtime crash log: {} ---\n", path.display()));
         out.push_str(&tail);
         out.push('\n');
     }
-    let main_log = read_tail(&game_dir.join("viper.log"), MAX_VIPER_LOG_BYTES);
+    let main_log = read_tail(&base.join("viper.log"), MAX_VIPER_LOG_BYTES);
     if !main_log.is_empty() {
         out.push_str(&main_log);
     }
-    if let Ok(rd) = std::fs::read_dir(game_dir.join("mods")) {
+    let base_mp_log = read_tail(&base.join("multiplayer.log"), MAX_LEGACY_LOG_BYTES);
+    if !base_mp_log.is_empty() && out.len() < MAX_COLLECTED_VIPER_BYTES {
+        append_section(&mut out, "\n=== multiplayer.log ===\n", &base_mp_log);
+    }
+    // Pre-VIPER_HOME_DIR mods (including viper_multiplayer.dll) write viper.log / multiplayer.log
+    // directly inside game_dir; include capped tails when game_dir differs from mods_base.
+    if !same_dir(game_dir, base) {
+        if out.len() < MAX_COLLECTED_VIPER_BYTES {
+            let legacy_mp = read_tail(&game_dir.join("multiplayer.log"), MAX_LEGACY_LOG_BYTES);
+            append_section(&mut out, "\n=== game/multiplayer.log ===\n", &legacy_mp);
+        }
+        if out.len() < MAX_COLLECTED_VIPER_BYTES {
+            let legacy_viper = read_tail(&game_dir.join("viper.log"), MAX_LEGACY_LOG_BYTES);
+            append_section(&mut out, "\n=== game/viper.log ===\n", &legacy_viper);
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(base.join("mods")) {
         let mut logs: Vec<(std::time::SystemTime, String, std::path::PathBuf)> = Vec::new();
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -264,11 +333,7 @@ fn collect_viper_and_mod_logs(game_dir: &Path) -> String {
             if tail.is_empty() {
                 continue;
             }
-            if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push_str(&format!("\n=== mods/{name} ===\n"));
-            out.push_str(&tail);
+            append_section(&mut out, &format!("\n=== mods/{name} ===\n"), &tail);
         }
     }
     redact_log(&out)
@@ -290,33 +355,67 @@ fn build_curl_config(token: Option<&str>) -> String {
     cfg
 }
 
-/// Best-effort upload of the session's redacted `viper.log` + per-mod `mods/*.log` +
-/// `%LOCALAPPDATA%\VIper\launcher.log` tail for Beta Testers.
-/// Returns the server's short log ID (e.g. `bl_...`) on success.
-pub fn upload_session_logs(
-    program_dir: &Path,
-    game_dir: &Path,
-    runtime_label: &str,
-    exit_code: i32,
-) -> Option<String> {
-    let mut viper_log = collect_viper_and_mod_logs(game_dir);
-    let mut launcher_log = redact_log(&read_tail(&launcher_log_path(), MAX_LAUNCHER_LOG_BYTES));
-    if viper_log.is_empty() && launcher_log.is_empty() {
-        return None;
-    }
+fn snapshot_hash(viper_log: &str, launcher_log: &str) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(&(viper_log.len() as u64).to_le_bytes());
+    h.update(viper_log.as_bytes());
+    h.update(&(launcher_log.len() as u64).to_le_bytes());
+    h.update(launcher_log.as_bytes());
+    *h.finalize().as_bytes()
+}
 
-    let cid = client_id(program_dir);
-    let mods = installed_mod_names(game_dir);
-    let mut body = serde_json::to_vec(&serde_json::json!({
-        "clientId": cid,
-        "viperVersion": env!("CARGO_PKG_VERSION"),
-        "runtime": runtime_label,
-        "exitCode": exit_code,
-        "mods": mods,
-        "viperLog": viper_log,
-        "launcherLog": launcher_log,
-    }))
-    .ok()?;
+fn upload_if_changed<F>(
+    viper_log: String,
+    launcher_log: String,
+    last_hash: &mut Option<[u8; 32]>,
+    upload: F,
+) -> bool
+where
+    F: FnOnce(String, String) -> bool,
+{
+    if viper_log.is_empty() && launcher_log.is_empty() {
+        return false;
+    }
+    let hash = snapshot_hash(&viper_log, &launcher_log);
+    if *last_hash == Some(hash) {
+        return false;
+    }
+    if upload(viper_log, launcher_log) {
+        *last_hash = Some(hash);
+        true
+    } else {
+        false
+    }
+}
+
+fn build_upload_payload(
+    cid: &str,
+    session_id: Option<&str>,
+    runtime_label: &str,
+    exit_code: Option<i32>,
+    live: bool,
+    mods: &[String],
+    mut viper_log: String,
+    mut launcher_log: String,
+) -> Option<Vec<u8>> {
+    let make_json = |v_log: &str, l_log: &str| {
+        let mut obj = serde_json::json!({
+            "clientId": cid,
+            "viperVersion": env!("CARGO_PKG_VERSION"),
+            "runtime": runtime_label,
+            "exitCode": exit_code,
+            "live": live,
+            "mods": mods,
+            "viperLog": v_log,
+            "launcherLog": l_log,
+        });
+        if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
+            obj["sessionId"] = serde_json::Value::String(sid.to_string());
+        }
+        serde_json::to_vec(&obj).ok()
+    };
+
+    let mut body = make_json(&viper_log, &launcher_log)?;
 
     // Ensure JSON-escaped body always fits comfortably under the server's 256 KB hard cap.
     if body.len() > MAX_JSON_BODY_BYTES {
@@ -332,19 +431,41 @@ pub fn upload_session_logs(
         };
         viper_log = trim_tail(&viper_log, 64 * 1024);
         launcher_log = trim_tail(&launcher_log, 24 * 1024);
-        body = serde_json::to_vec(&serde_json::json!({
-            "clientId": cid,
-            "viperVersion": env!("CARGO_PKG_VERSION"),
-            "runtime": runtime_label,
-            "exitCode": exit_code,
-            "mods": mods,
-            "viperLog": viper_log,
-            "launcherLog": launcher_log,
-        }))
-        .ok()?;
+        body = make_json(&viper_log, &launcher_log)?;
     }
 
-    let tmp_path = std::env::temp_dir().join(format!("viper-betalog-{}.json", std::process::id()));
+    Some(body)
+}
+
+fn upload_collected_logs(
+    program_dir: &Path,
+    game_dir: &Path,
+    runtime_label: &str,
+    exit_code: Option<i32>,
+    session_id: Option<&str>,
+    live: bool,
+    viper_log: String,
+    launcher_log: String,
+) -> Option<String> {
+    if viper_log.is_empty() && launcher_log.is_empty() {
+        return None;
+    }
+
+    let cid = client_id(program_dir);
+    let mods = installed_mod_names(game_dir);
+    let body = build_upload_payload(
+        &cid,
+        session_id,
+        runtime_label,
+        exit_code,
+        live,
+        &mods,
+        viper_log,
+        launcher_log,
+    )?;
+
+    let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = std::env::temp_dir().join(format!("viper-betalog-{}-{seq}.json", std::process::id()));
     std::fs::write(&tmp_path, &body).ok()?;
 
     // Read the player's viper-mods.com session token (Windows Credential Manager) and pass it
@@ -396,6 +517,201 @@ pub fn upload_session_logs(
     }
     let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     parsed.get("id").and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+/// Best-effort upload of the session's redacted `viper.log` + per-mod `mods/*.log` +
+/// `%LOCALAPPDATA%\VIper\launcher.log` tail for Beta Testers.
+/// Returns the server's short log ID (e.g. `bl_...`) on success.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn upload_session_logs(
+    program_dir: &Path,
+    game_dir: &Path,
+    runtime_label: &str,
+    exit_code: i32,
+) -> Option<String> {
+    upload_session_logs_for_session(program_dir, game_dir, runtime_label, Some(exit_code), None)
+}
+
+/// Same as [`upload_session_logs`], but tags the upload with `session_id` so the server coalesces
+/// this final exit upload into the same bundle as any periodic in-game snapshots from the session.
+pub fn upload_session_logs_for_session(
+    program_dir: &Path,
+    game_dir: &Path,
+    runtime_label: &str,
+    exit_code: Option<i32>,
+    session_id: Option<&str>,
+) -> Option<String> {
+    let viper_log = collect_viper_and_mod_logs(game_dir);
+    let launcher_log = redact_log(&read_tail(&launcher_log_path(), MAX_LAUNCHER_LOG_BYTES));
+    upload_collected_logs(
+        program_dir,
+        game_dir,
+        runtime_label,
+        exit_code,
+        session_id,
+        false,
+        viper_log,
+        launcher_log,
+    )
+}
+
+/// RAII background uploader that ships live Beta Tester log snapshots every 60 seconds while a
+/// game is running, skipping redundant uploads when log content has not changed.
+///
+/// Stopping or dropping this guard wakes the background thread immediately via `Condvar` (so game
+/// exit never blocks waiting on the 60 s timer) and joins it before returning so a periodic upload
+/// can never race with or overwrite the final exit upload.
+pub struct PeriodicBetaLogs {
+    stop: Option<Arc<(Mutex<bool>, Condvar)>>,
+    handle: Option<JoinHandle<()>>,
+    session_id: String,
+    enabled: bool,
+}
+
+/// Looks up the shared `session_id` written by `viper_core.dll` into `<home>\status\<pid>.json`
+/// (checking `pid` directly, then any child whose `parent_pid == pid`).
+pub fn core_session_id(pid: u32) -> Option<String> {
+    let home = viper_patch::loader::home()?;
+    if let Some(st) = viper_patch::loader::status_of(&home, pid) {
+        if !st.session_id.is_empty() {
+            return Some(st.session_id);
+        }
+    }
+    viper_patch::loader::statuses(&home)
+        .into_iter()
+        .find(|st| (st.pid == pid || st.parent_pid == pid) && !st.session_id.is_empty())
+        .map(|st| st.session_id)
+}
+
+/// Returns `true` when `viper_core.dll` is currently alive inside `pid` (or its child game
+/// process) and handling periodic 60 s in-game beta log uploads itself, so `viper.exe` yields on
+/// periodic ticks and avoids duplicate uploads.
+fn core_owns_periodic_uploads(pid: u32) -> bool {
+    let Some(home) = viper_patch::loader::home() else {
+        return false;
+    };
+    if let Some(st) = viper_patch::loader::status_of(&home, pid) {
+        if st.live && !st.session_id.is_empty() {
+            return true;
+        }
+    }
+    viper_patch::loader::statuses(&home)
+        .into_iter()
+        .any(|st| st.live && (st.pid == pid || st.parent_pid == pid) && !st.session_id.is_empty())
+}
+
+impl PeriodicBetaLogs {
+    /// Starts periodic 60 s uploads when `enabled` is true; otherwise returns a no-op guard that
+    /// spawns no thread.
+    ///
+    /// When `watched_pid` has a live `viper_core.dll` session (the normal case for modded runs),
+    /// `viper_core.dll` owns the in-game 60 s uploads directly and this guard yields on periodic
+    /// ticks so zero duplicate uploads occur, while still serving as a fallback for unrouted /
+    /// `--no-mods` runs.
+    pub fn start(
+        program_dir: PathBuf,
+        game_dir: PathBuf,
+        runtime_label: String,
+        watched_pid: Option<u32>,
+        enabled: bool,
+    ) -> Self {
+        let session_id = new_session_id();
+        if !enabled {
+            return Self {
+                stop: None,
+                handle: None,
+                session_id,
+                enabled: false,
+            };
+        }
+        let sid_bg = session_id.clone();
+        Self::start_with_runner(PERIODIC_UPLOAD_INTERVAL, session_id, move |last_hash| {
+            if watched_pid.is_some_and(core_owns_periodic_uploads) {
+                return;
+            }
+            let viper_log = collect_viper_and_mod_logs(&game_dir);
+            let launcher_log = redact_log(&read_tail(&launcher_log_path(), MAX_LAUNCHER_LOG_BYTES));
+            upload_if_changed(viper_log, launcher_log, last_hash, |v_log, l_log| {
+                upload_collected_logs(
+                    &program_dir,
+                    &game_dir,
+                    &runtime_label,
+                    None,
+                    Some(&sid_bg),
+                    true,
+                    v_log,
+                    l_log,
+                )
+                .is_some()
+            });
+        })
+    }
+
+    fn start_with_runner<F>(interval: Duration, session_id: String, mut tick: F) -> Self
+    where
+        F: FnMut(&mut Option<[u8; 32]>) + Send + 'static,
+    {
+        let stop = Arc::new((Mutex::new(false), Condvar::new()));
+        let stop_bg = Arc::clone(&stop);
+        let handle = std::thread::Builder::new()
+            .name("viper-beta-logs".into())
+            .spawn(move || {
+                let mut last_hash: Option<[u8; 32]> = None;
+                let (lock, cvar) = &*stop_bg;
+                loop {
+                    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    if *guard {
+                        break;
+                    }
+                    let (guard, _) = cvar
+                        .wait_timeout(guard, interval)
+                        .unwrap_or_else(|e| e.into_inner());
+                    if *guard {
+                        break;
+                    }
+                    drop(guard);
+                    tick(&mut last_hash);
+                }
+            })
+            .ok();
+        Self {
+            stop: handle.as_ref().map(|_| stop),
+            handle,
+            session_id,
+            enabled: true,
+        }
+    }
+
+    /// Returns `viper_core.dll`'s shared `session_id` when available for `pid` (so the final exit
+    /// upload coalesces into the DLL's live bundle), falling back to this guard's own `session_id`.
+    pub fn effective_session_id(&self, pid: Option<u32>) -> String {
+        pid.and_then(core_session_id)
+            .unwrap_or_else(|| self.session_id.clone())
+    }
+
+    /// Whether periodic beta log uploads were enabled for this session.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Wakes the background thread immediately and waits for it to exit cleanly.
+    pub fn stop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let (lock, cvar) = &*stop;
+            let mut flag = lock.lock().unwrap_or_else(|e| e.into_inner());
+            *flag = true;
+            cvar.notify_all();
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for PeriodicBetaLogs {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[cfg(test)]
@@ -489,12 +805,144 @@ mod tests {
         std::fs::write(logs_dir.join("viper-core.log"), "core init ok\n").unwrap();
         std::fs::write(dir.join("viper.log"), format!("boot C:\\{U}\\Bob\\game\n")).unwrap();
         std::fs::write(mods_dir.join("npc_slot_unequip.log"), "stripped 4 peds\n").unwrap();
-        let out = collect_viper_and_mod_logs(&dir);
+        let out = collect_viper_and_mod_logs_with_base(&dir, &dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(out.contains("--- viper-core.log ---"));
         assert!(out.contains("core init ok"));
         assert!(out.contains(&format!("boot C:\\{U}\\<user>\\game")));
         assert!(out.contains("=== mods/npc_slot_unequip.log ==="));
         assert!(out.contains("stripped 4 peds"));
+        assert!(!out.contains("=== game/viper.log ==="), "must not duplicate viper.log when game_dir == mods_base");
+    }
+
+    #[test]
+    fn collects_legacy_game_dir_logs_redacted_and_capped() {
+        let root = std::env::temp_dir().join(format!("viper-legacylogs-test-{}", std::process::id()));
+        let viper_home = root.join("viper_home");
+        let game_dir = root.join("game_dir");
+        std::fs::create_dir_all(viper_home.join("mods")).unwrap();
+        std::fs::create_dir_all(&game_dir).unwrap();
+
+        let token = format!("vpr_{}", "b".repeat(64));
+        std::fs::write(viper_home.join("viper.log"), "home viper log\n").unwrap();
+        std::fs::write(
+            game_dir.join("viper.log"),
+            format!("legacy C:\\{U}\\Eve\\GTA6 token={token}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            game_dir.join("multiplayer.log"),
+            format!("{}\nmp sync C:\\{U}\\Frank\\mods\n", "x".repeat(40_000)),
+        )
+        .unwrap();
+
+        let out = collect_viper_and_mod_logs_with_base(&game_dir, &viper_home);
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(out.contains("home viper log"));
+        assert!(out.contains("=== game/viper.log ==="));
+        assert!(out.contains(&format!("legacy C:\\{U}\\<user>\\GTA6 token=vpr_<redacted>")));
+        assert!(out.contains("=== game/multiplayer.log ==="));
+        assert!(out.contains(&format!("mp sync C:\\{U}\\<user>\\mods")));
+        assert!(!out.contains("Eve"));
+        assert!(!out.contains("Frank"));
+        assert!(!out.contains(&token));
+        assert!(out.len() < MAX_COLLECTED_VIPER_BYTES, "legacy logs must stay capped");
+    }
+
+    #[test]
+    fn periodic_uploader_stops_instantly_on_drop() {
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ticks_bg = Arc::clone(&ticks);
+        let start = std::time::Instant::now();
+        {
+            let _guard = PeriodicBetaLogs::start_with_runner(
+                Duration::from_secs(60),
+                new_session_id(),
+                move |_| {
+                    ticks_bg.fetch_add(1, Ordering::Relaxed);
+                },
+            );
+            // Drop immediately without waiting 60 s.
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "dropping PeriodicBetaLogs must wake and join immediately, took {:?}",
+            start.elapsed()
+        );
+        assert_eq!(ticks.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn periodic_uploader_ticks_and_dedups_unchanged_logs() {
+        let log_state = Arc::new(Mutex::new((String::from("line 1\n"), String::from("launcher 1\n"))));
+        let uploaded = Arc::new(Mutex::new(Vec::<String>::new()));
+
+        let log_state_bg = Arc::clone(&log_state);
+        let uploaded_bg = Arc::clone(&uploaded);
+
+        let mut guard = PeriodicBetaLogs::start_with_runner(
+            Duration::from_millis(20),
+            new_session_id(),
+            move |last_hash| {
+                let (v, l) = log_state_bg.lock().unwrap().clone();
+                upload_if_changed(v, l, last_hash, |v_log, _| {
+                    uploaded_bg.lock().unwrap().push(v_log);
+                    true
+                });
+            },
+        );
+
+        // Wait for several ticks while logs are unchanged -> should upload only once!
+        std::thread::sleep(Duration::from_millis(90));
+        assert_eq!(uploaded.lock().unwrap().len(), 1);
+
+        // Mutate log content -> next tick should upload the new snapshot!
+        log_state.lock().unwrap().0.push_str("line 2 multiplayer\n");
+        std::thread::sleep(Duration::from_millis(80));
+        guard.stop();
+
+        let snaps = uploaded.lock().unwrap();
+        assert_eq!(snaps.len(), 2, "expected exactly 2 uploads (initial + after change), got {}", snaps.len());
+        assert_eq!(snaps[0], "line 1\n");
+        assert_eq!(snaps[1], "line 1\nline 2 multiplayer\n");
+    }
+
+    #[test]
+    fn upload_if_changed_retries_after_failed_upload_and_skips_empty() {
+        let mut last_hash = None;
+        // Empty logs never upload.
+        assert!(!upload_if_changed(String::new(), String::new(), &mut last_hash, |_, _| true));
+        assert!(last_hash.is_none());
+
+        // Failed upload does not advance last_hash so next tick retries.
+        assert!(!upload_if_changed("log\n".into(), String::new(), &mut last_hash, |_, _| false));
+        assert!(last_hash.is_none());
+
+        // Successful upload records hash; identical content is skipped.
+        assert!(upload_if_changed("log\n".into(), String::new(), &mut last_hash, |_, _| true));
+        assert!(last_hash.is_some());
+        assert!(!upload_if_changed("log\n".into(), String::new(), &mut last_hash, |_, _| true));
+    }
+
+    #[test]
+    fn payload_includes_session_id_and_live_flag() {
+        let bytes = build_upload_payload(
+            "aabb1122",
+            Some("0123456789abcdef"),
+            "VODKA",
+            None,
+            true,
+            &["viper_multiplayer.dll".into()],
+            "live log\n".into(),
+            "launcher\n".into(),
+        )
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["clientId"], "aabb1122");
+        assert_eq!(v["sessionId"], "0123456789abcdef");
+        assert_eq!(v["live"], true);
+        assert!(v["exitCode"].is_null());
+        assert_eq!(v["runtime"], "VODKA");
     }
 }

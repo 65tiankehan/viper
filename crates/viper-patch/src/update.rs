@@ -193,6 +193,11 @@ struct UpdateState {
     /// toggle. When `false`, the copy's `ab_group` is still defined but not used for update checks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     beta: bool,
+    /// Opted into automatic anonymized crash/session log uploads ("Autosend Crash Reports & Logs").
+    /// `None` preserves pre-0.3.9 behavior (follows `beta`); once set explicitly, it is completely
+    /// independent from the Beta Tester toggle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upload_logs: Option<bool>,
     /// Selected runtime id (empty = built-in VIctory).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     selected_runtime: String,
@@ -265,12 +270,30 @@ pub fn is_beta_tester(dir: &Path) -> bool {
 
 /// Enables or disables the "Become Beta Tester" toggle in `dir`.
 /// Enabling clears any update snooze so beta releases are checked right away.
+/// Preserves the effective `upload_logs` choice so toggling beta never flips log uploads.
 pub fn set_beta_tester(dir: &Path, enabled: bool) -> Result<(), String> {
     let mut state = UpdateState::load(dir);
+    if state.upload_logs.is_none() {
+        state.upload_logs = Some(state.beta);
+    }
     state.beta = enabled;
     if enabled {
         state.snooze_until = 0;
     }
+    state.save(dir)
+}
+
+/// Whether the "Autosend Crash Reports & Logs" toggle is enabled in `dir`.
+/// Falls back to `beta` for pre-0.3.9 configs that have no explicit `upload_logs` entry yet.
+pub fn upload_logs(dir: &Path) -> bool {
+    let state = UpdateState::load(dir);
+    state.upload_logs.unwrap_or(state.beta)
+}
+
+/// Enables or disables the "Autosend Crash Reports & Logs" toggle in `dir`.
+pub fn set_upload_logs(dir: &Path, enabled: bool) -> Result<(), String> {
+    let mut state = UpdateState::load(dir);
+    state.upload_logs = Some(enabled);
     state.save(dir)
 }
 
@@ -1852,5 +1875,38 @@ mod tests {
         assert!(share_saves(&d), "share_saves=true should persist");
 
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn upload_logs_is_independent_from_beta_and_preserves_legacy_beta_opt_in() {
+        let d = tmp("upload-logs-toggle");
+        // Fresh install: both off.
+        assert!(!is_beta_tester(&d));
+        assert!(!upload_logs(&d));
+
+        // Turning on Beta Tester does NOT silently turn on log uploads.
+        set_beta_tester(&d, true).unwrap();
+        assert!(is_beta_tester(&d));
+        assert!(!upload_logs(&d));
+
+        // Turning on log uploads independently works whether beta is on or off.
+        set_upload_logs(&d, true).unwrap();
+        assert!(upload_logs(&d));
+        set_beta_tester(&d, false).unwrap();
+        assert!(!is_beta_tester(&d));
+        assert!(upload_logs(&d), "disabling beta must keep explicit upload_logs=true");
+
+        // Pre-0.3.9 state file with `beta = true` and no `upload_logs` key inherits true,
+        // and can then be toggled off while staying a Beta Tester.
+        let legacy = tmp("upload-logs-legacy");
+        std::fs::write(legacy.join(STATE_FILE), "beta = true\n").unwrap();
+        assert!(is_beta_tester(&legacy));
+        assert!(upload_logs(&legacy));
+        set_upload_logs(&legacy, false).unwrap();
+        assert!(is_beta_tester(&legacy));
+        assert!(!upload_logs(&legacy));
+
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&legacy).unwrap();
     }
 }

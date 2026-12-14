@@ -91,9 +91,17 @@ keys! {
     F1 = 0x70, "F1"; F2 = 0x71, "F2"; F3 = 0x72, "F3"; F4 = 0x73, "F4";
     F5 = 0x74, "F5"; F6 = 0x75, "F6"; F7 = 0x76, "F7"; F8 = 0x77, "F8";
     F9 = 0x78, "F9"; F10 = 0x79, "F10"; F11 = 0x7A, "F11"; F12 = 0x7B, "F12";
+    Semicolon = 0xBA, "Semicolon";
+    Equal = 0xBB, "Equal" | "Equals";
     Comma = 0xBC, "Comma";
     Minus = 0xBD, "Minus";
     Period = 0xBE, "Period";
+    Slash = 0xBF, "Slash" | "/";
+    Backquote = 0xC0, "Backquote" | "Grave" | "Tilde";
+    BracketLeft = 0xDB, "BracketLeft" | "LBracket";
+    Backslash = 0xDC, "Backslash";
+    BracketRight = 0xDD, "BracketRight" | "RBracket";
+    Quote = 0xDE, "Quote" | "Apostrophe";
 }
 
 impl Key {
@@ -760,6 +768,11 @@ mod tests {
     #[test]
     fn names_and_codes() {
         assert_eq!(Key::F5.vk(), 0x74);
+        assert_eq!(Key::Slash.vk(), 0xBF);
+        assert_eq!(Key::NumpadDivide.vk(), 0x6F);
+        assert_eq!(Key::from_name("slash"), Some(Key::Slash));
+        assert_eq!(Key::from_name("/"), Some(Key::Slash));
+        assert_eq!(Key::from_name("numpadslash"), Some(Key::NumpadDivide));
         assert_eq!(Key::from_name("f12"), Some(Key::F12));
         assert_eq!(Key::from_name("num5"), Some(Key::Numpad5));
         assert_eq!(Key::from_name("esc"), Some(Key::Escape));
@@ -785,6 +798,10 @@ mod tests {
         }
         assert_eq!(parse_binding("None"), Ok(None));
         assert_eq!(parse_binding("F2"), Ok(Some(Chord::new(Key::F2))));
+        assert_eq!(parse_binding("/"), Ok(Some(Chord::new(Key::Slash))));
+        assert_eq!(parse_binding("Slash"), Ok(Some(Chord::new(Key::Slash))));
+        assert_eq!(parse_binding("Ctrl+/"), Ok(Some(Chord::new(Key::Slash).ctrl())));
+        assert_eq!(Chord::new(Key::Slash).to_string(), "Slash");
     }
 
     #[test]

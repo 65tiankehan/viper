@@ -6,6 +6,32 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.1 - 2026-12-14
+> VIper now lives inside GTA VI as a translucent in-game overlay (F10 or Ctrl+R) with one-click hot reload for mods, settings, and key bindings. Includes a redesigned unified launcher UI, built-in VISE mod support, per-mod key remapping, and mod profiles.
+
+- **In-game VIper overlay & hot-reload-first workflow**: press `F10` or `Ctrl+R` at any time in GTA VI (including loading screens) to open the translucent frosted VIper overlay without leaving the game, then click **Apply Changes** in the bottom bar to hot-load, reload, unload, or apply config changes live.
+- **Unified launcher & overlay UI**: refreshed sidebar navigation with **What's new?** pill next to the version, **Select game exe** and runtime selector inside the Launcher tab, horizontal 2:1 mod cards, beta toggle switches, and a timed top-center toast notification with progress bar.
+- **Built-in VISE mod support**: install, toggle, and hot-reload VISE `.asi`, `.luau`, and `.zip` mods directly alongside VIper mods with automatic runtime management and conflict detection.
+- **Mod buttons, per-mod key remapping & profiles**: bind mod actions declared via `VIPER_BUTTONS`, create per-mod key-emulation remaps, and save/switch full mod + keybind profiles.
+
+## v0.3.10 - 2026-12-14
+> Cleaned up the VIper account sign-in dialog copy across all 29 languages and simplified the Marketplace header so the sign-in flow stays focused on your VIper account.
+
+- **Cleaner account sign-in copy (all 29 languages)**: updated the sign-in and account-creation dialog subtitle to simply explain signing in with your `viper-mods.com` username and password (no email needed), and removed the redundant header action from the Marketplace toolbar.
+
+## v0.3.9 - 2026-12-13
+> Automatic crash report and session log uploads now have their own dedicated **Autosend Crash Reports & Logs** toggle right below **Become Beta Tester**, so anyone can opt in or out independently of the beta release channel. Also fixes multiplayer menu key remapping (`mp_menu` vs `menu`) and adds support for Slash/OEM keys.
+
+- **Separate "Autosend Crash Reports & Logs" toggle**: decoupled automatic 60 s in-game and post-exit/crash log uploads (`upload_logs` in `.viper-update-state.toml`, respected by both `viper_core.dll` and `viper.exe`) from **Become Beta Tester**, placed directly beneath it in the launcher drawer across all 29 languages (existing Beta Testers keep log uploads enabled until toggled off).
+- **Multiplayer key remapping & OEM keys**: fixed `mp_menu` vs `menu` keybind remapping and added support for Slash and OEM keys in the keybind editor and runtime.
+
+## v0.3.8 - 2026-12-13
+> Beta Tester session logs now upload automatically every 60 seconds directly from `viper_core.dll` while the game is running — working across every launch method (`viper.exe`, VODKA, Clancy, AmerLauncher, LARP, or even with the launcher closed). Legacy game-folder `viper.log` and `multiplayer.log` files are now included automatically too.
+
+- **In-game 60 s beta log uploads inside `viper_core.dll`**: every 60 seconds while the game is running, `viper_core.dll` uploads deduplicated, redacted live log snapshots via WinHTTP (zero child processes or temp files, with verified session attribution via Windows Credential Manager) across both `viper.exe` and non-`viper.exe` launches, coalesced per `(clientId, sessionId)` on `viper-mods.com`.
+- **Shared `session_id` + seamless launcher exit/close handoff**: `viper_core.dll` writes its `session_id` to `status/<pid>.json` so `viper.exe`'s final post-exit/crash upload (with real exit code and runtime `crashes.log`) updates the same server bundle in-place; closing an attached `viper.exe` window (`WM_CLOSE`) while a game is running now closes the window immediately while keeping phone surfaces, companion `mp-link`, and the final crash/exit log upload alive until the game closes.
+- **Legacy game-folder mod log collection**: both `viper_core.dll` and `viper.exe` now also include redacted, size-capped tails of `<game_dir>\viper.log` and `<game_dir>\multiplayer.log` (for pre-`VIPER_HOME_DIR` mods such as `viper_multiplayer.dll`) whenever `game_dir` differs from `%LOCALAPPDATA%\VIper`.
+
 ## v0.3.7 - 2026-12-13
 > Picking wrapper launchers like `AmerLauncher.exe` (or any `*Launcher*.exe` sitting next to a supported runtime) now automatically unwraps to the underlying `bin\larp.exe` / runtime so VIper loads cleanly instead of warning that it can't load into the launcher. Portable VODKA installs configured inside VODKA Launcher are also discovered automatically.
 

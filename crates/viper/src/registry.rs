@@ -382,12 +382,29 @@ impl Mod {
         let mut hk = Hotkeys::new();
         let mut bad = Vec::new();
         let overrides = self.config.section(SECTION_KEYS);
-        for a in &self.actions {
-            let chords = match overrides.iter().find(|(k, _)| *k == a.name) {
-                Some((_, v)) => match parse_bindings(v) {
+        // When a mod registers its primary menu under a custom action name (such as
+        // `viper_multiplayer`'s `named_menu("mp_menu", Key::F5, ...)`), with no action literally
+        // named `"menu"`, honour `[keys] menu = "..."` as a fallback if the custom name is not
+        // explicitly overridden. In a multi-mod bundle that also has a `"menu"` action (e.g.
+        // `viper_trainer`), `menu_alias_idx` is `None` so `[keys] menu` binds only `"menu"`.
+        let menu_alias_idx = if self.actions.iter().any(|a| a.name == "menu") {
+            None
+        } else {
+            self.menus.first().map(|&(idx, _)| idx)
+        };
+        for (idx, a) in self.actions.iter().enumerate() {
+            let found = overrides.iter().find(|(k, _)| *k == a.name).or_else(|| {
+                if menu_alias_idx == Some(idx) {
+                    overrides.iter().find(|(k, _)| *k == "menu")
+                } else {
+                    None
+                }
+            });
+            let chords = match found {
+                Some((k, v)) => match parse_bindings(v) {
                     Ok(c) => c,
                     Err(e) => {
-                        bad.push(alloc::format!("`keys.{}` = {v}: {e}; keeping the default", a.name));
+                        bad.push(alloc::format!("`keys.{k}` = {v}: {e}; keeping the default"));
                         a.default.clone()
                     }
                 },
@@ -396,7 +413,8 @@ impl Mod {
             hk.add_many(chords);
         }
         for (k, _) in overrides.iter().filter(|_| strict) {
-            if !self.actions.iter().any(|a| a.name == *k) {
+            let aliased = *k == "menu" && menu_alias_idx.is_some();
+            if !aliased && !self.actions.iter().any(|a| a.name == *k) {
                 bad.push(alloc::format!("`keys.{k}`: no action has that name"));
             }
         }
@@ -573,5 +591,42 @@ mod tests {
         let (hk2, bad2) = m_over.bindings(true);
         assert!(bad2.is_empty(), "{bad2:?}");
         assert_eq!(hk2.bindings(0), &[Chord::new(Key::P).ctrl()]);
+    }
+
+    #[test]
+    fn named_primary_menu_honors_keys_menu_and_slash_override() {
+        // Reproduces sirbobinson's multiplayer remap bug: `viper_multiplayer` registers its
+        // primary menu as `named_menu("mp_menu", Key::F5, ...)` while the launcher writes
+        // `[keys] menu = "/"` (or `"Slash"` / `"NumpadDivide"`). Rebinding must move `mp_menu`
+        // off F5 so F5 no longer fires it and Slash does.
+        for cfg in ["[keys]\nmenu = \"/\"\n", "[keys]\nmenu = \"Slash\"\n", "[keys]\nmp_menu = \"/\"\n"] {
+            let mut mp = with_config(cfg);
+            mp.named_menu("mp_menu", Chord::new(Key::F5), M)
+                .named_menu("mp_interaction_menu", Chord::new(Key::M), M);
+            let (mut hk, bad) = mp.bindings(true);
+            assert!(bad.is_empty(), "cfg={cfg:?} bad={bad:?}");
+            assert_eq!(hk.bindings(0), &[Chord::new(Key::Slash)], "cfg={cfg:?}");
+            assert!(hk.poll(&Down(&[Key::F5])).is_empty(), "F5 must not fire mp_menu once rebound");
+            assert_eq!(hk.poll(&Down(&[Key::Slash])), vec![0], "Slash must fire mp_menu");
+        }
+
+        // Explicit `keys.mp_menu` wins over `keys.menu`.
+        let mut mp = with_config("[keys]\nmenu = \"F6\"\nmp_menu = \"NumpadDivide\"\n");
+        mp.named_menu("mp_menu", Chord::new(Key::F5), M);
+        let (mut hk, bad) = mp.bindings(true);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(hk.bindings(0), &[Chord::new(Key::NumpadDivide)]);
+        assert!(hk.poll(&Down(&[Key::F5])).is_empty());
+        assert!(hk.poll(&Down(&[Key::F6])).is_empty());
+        assert_eq!(hk.poll(&Down(&[Key::NumpadDivide])), vec![0]);
+
+        // In a bundle that has both a `menu` action (trainer) and `named_menu("mp_menu")`,
+        // `keys.menu` only rebinds `menu` and never hijacks `mp_menu`.
+        let mut bundle = with_config("[keys]\nmenu = \"F9\"\n");
+        bundle.menu(Key::F4, M).named_menu("mp_menu", Key::F5, M);
+        let (hk_b, bad_b) = bundle.bindings(true);
+        assert!(bad_b.is_empty(), "{bad_b:?}");
+        assert_eq!(hk_b.bindings(0), &[Chord::new(Key::F9)]);
+        assert_eq!(hk_b.bindings(1), &[Chord::new(Key::F5)]);
     }
 }

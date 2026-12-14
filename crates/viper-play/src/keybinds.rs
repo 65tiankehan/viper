@@ -115,6 +115,7 @@ const COMPILED_DEFAULT_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("viper_kidnap_ransom", &[("kidnap_npc", "5"), ("backseat_ambush", "6")]),
     ("viper_lfr", &[("call_911", "9")]),
     ("viper_manual_transmission", &[("transmission_mode", "End"), ("shift_up", "PageUp, Shift+PageUp"), ("shift_down", "PageDown, Shift+PageDown")]),
+    ("viper_multiplayer", &[("mp_unstuck", "F2"), ("mp_tp_friend", "F3"), ("mp_voice_mute", "Shift+F3"), ("mp_voice_range", "Ctrl+F3"), ("mp_status", "Alt+F3")]),
     ("viper_noclip", &[("*", "Delete")]),
     ("viper_epoch_mod_menu", &[("*", "Insert")]),
     ("viper_outfit_lock", &[("npc_menu", "Numpad5")]),
@@ -155,6 +156,21 @@ pub fn is_default_trainer(stem: &str) -> bool {
     stem.eq_ignore_ascii_case("viper_trainer")
 }
 
+/// Whether `stem` is the multiplayer mod (`viper_multiplayer`), whose primary menu action is
+/// registered as `mp_menu` rather than `menu`.
+pub fn is_multiplayer(stem: &str) -> bool {
+    stem.eq_ignore_ascii_case("viper_multiplayer")
+}
+
+/// The `[keys]` action name that opens `stem`'s primary menu.
+pub fn menu_action_for(stem: &str) -> &'static str {
+    if is_multiplayer(stem) {
+        "mp_menu"
+    } else {
+        "menu"
+    }
+}
+
 /// Built-in infrastructure mods that have no in-game menu and should not consume an `F#` key.
 pub fn is_utility_mod_without_menu(stem: &str) -> bool {
     stem.eq_ignore_ascii_case("viper_kbm") || stem.eq_ignore_ascii_case("viper_hotload")
@@ -184,10 +200,11 @@ fn collect_used_chords(mods_dir: &Path, enabled_stems: &[String]) -> HashSet<Cho
 
     for stem in enabled_stems {
         let cfg = read_config(&mods_dir.join(format!("{stem}.toml")));
+        let menu_action = menu_action_for(stem);
         let mut saw_menu = false;
         let mut configured: HashSet<String> = HashSet::new();
         for (k, v) in cfg.section(SECTION_KEYS) {
-            if k.eq_ignore_ascii_case("menu") {
+            if k.eq_ignore_ascii_case(menu_action) || k.eq_ignore_ascii_case("menu") {
                 saw_menu = true;
             }
             configured.insert(k.to_ascii_lowercase());
@@ -283,15 +300,34 @@ pub fn ensure_auto_assigned_menu_keys(mods_dir: &Path) -> Vec<(String, String)> 
             }
         }
 
-        // 2. Fallback F5–F12 pool for mods' `menu` button if still unset.
-        if !is_default_trainer(stem) && !is_utility_mod_without_menu(stem) && cfg.get("keys.menu").is_none() {
-            if let Some(chord) = auto_assign_candidates().find(|c| !used.contains(c)) {
-                let key_name = chord.to_string();
-                cfg.set("keys.menu", &key_name);
-                used.insert(chord);
-                dirty = true;
-                println!("keybinds: assigned {key_name} to {stem}'s menu");
-                assigned.push((stem.clone(), key_name));
+        // 2. Fallback F5–F12 pool for mods' primary menu button (`menu` or `mp_menu`) if still unset,
+        // migrating legacy `[keys] menu = ...` on mods with a custom primary menu action.
+        if !is_default_trainer(stem) && !is_utility_mod_without_menu(stem) {
+            let menu_action = menu_action_for(stem);
+            let menu_key = format!("keys.{menu_action}");
+            if cfg.get(&menu_key).is_none() {
+                if menu_action != "menu" {
+                    if let Some(legacy) = cfg.get("keys.menu").map(str::to_string) {
+                        cfg.remove("keys.menu");
+                        cfg.set(&menu_key, &legacy);
+                        if let Ok(chords) = parse_bindings(&legacy) {
+                            used.extend(chords);
+                        }
+                        dirty = true;
+                        println!("keybinds: migrated {stem}'s menu ({legacy}) to {menu_action}");
+                        assigned.push((stem.clone(), legacy));
+                    }
+                }
+                if cfg.get(&menu_key).is_none() {
+                    if let Some(chord) = auto_assign_candidates().find(|c| !used.contains(c)) {
+                        let key_name = chord.to_string();
+                        cfg.set(&menu_key, &key_name);
+                        used.insert(chord);
+                        dirty = true;
+                        println!("keybinds: assigned {key_name} to {stem}'s {menu_action}");
+                        assigned.push((stem.clone(), key_name));
+                    }
+                }
             }
         }
 
@@ -522,10 +558,16 @@ fn with_write_hint(message: String, err: &std::io::Error) -> String {
 /// Rejects `F1` (reserved by VIctory's in-game overlay) and malformed chord strings.
 /// Returns the normalized binding string (e.g. `"F5"`, `"F4, M"`, or `"none"`).
 pub fn set_mod_key_binding(mods_dir: &Path, stem: &str, action: &str, binding: &str) -> Result<String, String> {
-    let action = action.trim().to_ascii_lowercase();
-    if action.is_empty() || !action.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
-        return Err(tr!("native.keybinds.invalidAction", action = action));
+    let raw_action = action.trim().to_ascii_lowercase();
+    if raw_action.is_empty() || !raw_action.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
+        return Err(tr!("native.keybinds.invalidAction", action = raw_action));
     }
+    let menu_action = menu_action_for(stem);
+    let action = if raw_action == "menu" && menu_action != "menu" {
+        menu_action.to_string()
+    } else {
+        raw_action
+    };
     let chords = parse_bindings(binding).map_err(|e| tr!("native.keybinds.invalidBinding", binding = binding, error = e))?;
     if chords.iter().any(|c| c.key == Key::F1 && !c.ctrl && !c.shift && !c.alt) {
         return Err(tr!("native.keybinds.f1Reserved"));
@@ -534,6 +576,9 @@ pub fn set_mod_key_binding(mods_dir: &Path, stem: &str, action: &str, binding: &
     let _ = std::fs::create_dir_all(mods_dir);
     let toml_path = mods_dir.join(format!("{stem}.toml"));
     let mut cfg = read_config(&toml_path);
+    if action == menu_action && menu_action != "menu" {
+        cfg.remove("keys.menu");
+    }
     cfg.set(&format!("keys.{action}"), &normalized);
     std::fs::write(&toml_path, cfg.to_toml().as_bytes())
         .map_err(|e| with_write_hint(tr!("native.keybinds.saveFailed", path = toml_path.display(), error = e), &e))?;
@@ -542,17 +587,20 @@ pub fn set_mod_key_binding(mods_dir: &Path, stem: &str, action: &str, binding: &
 
 /// Resets `keys.<action>` for `stem` back to its default:
 /// - Default Mod `menu`: `"F4, M"`
-/// - Other mods' `menu`: removes any override and auto-assigns the next free chord (`F5`–`F12`, then modifier chords)
+/// - Other mods' primary menu (`menu`, or `mp_menu` for `viper_multiplayer`): removes any override
+///   and auto-assigns the next free chord (`F5`–`F12`, then modifier chords)
 /// - Any other action: `"none"`
 pub fn reset_mod_key_binding(mods_dir: &Path, stem: &str, action: &str) -> Result<String, String> {
     let action = action.trim().to_ascii_lowercase();
-    if action == "menu" {
+    let menu_action = menu_action_for(stem);
+    if action == "menu" || action == menu_action {
         if is_default_trainer(stem) {
             return set_mod_key_binding(mods_dir, stem, "menu", DEFAULT_TRAINER_MENU_KEYS);
         }
         let toml_path = mods_dir.join(format!("{stem}.toml"));
         let mut cfg = read_config(&toml_path);
         cfg.remove("keys.menu");
+        cfg.remove(&format!("keys.{menu_action}"));
         let _ = std::fs::create_dir_all(mods_dir);
         std::fs::write(&toml_path, cfg.to_toml().as_bytes())
             .map_err(|e| with_write_hint(tr!("native.keybinds.resetFailed", path = toml_path.display(), error = e), &e))?;
@@ -747,5 +795,35 @@ mod tests {
         let after_del = delete_key_remap(&dir, &rules[0].id).unwrap();
         assert!(after_del.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multiplayer_uses_mp_menu_accepts_slash_and_migrates_legacy_menu() {
+        let mods = tmp_mods("multiplayer-slash");
+        std::fs::write(mods.join("viper_multiplayer.dll"), b"dll").unwrap();
+        // Legacy launcher wrote `[keys] menu = "NumpadDivide"`, which viper_multiplayer ignored.
+        std::fs::write(mods.join("viper_multiplayer.toml"), "[keys]\nmenu = \"NumpadDivide\"\n").unwrap();
+
+        assert_eq!(
+            ensure_auto_assigned_menu_keys(&mods),
+            vec![("viper_multiplayer".to_string(), "NumpadDivide".to_string())]
+        );
+        let migrated = read_config(&mods.join("viper_multiplayer.toml"));
+        assert_eq!(migrated.get("keys.mp_menu"), Some("NumpadDivide"));
+        assert_eq!(migrated.get("keys.menu"), None);
+
+        // Remapping via either "menu" or "mp_menu" to "/" (main Slash key) writes `keys.mp_menu = "Slash"`.
+        assert_eq!(set_mod_key_binding(&mods, "viper_multiplayer", "menu", "/").unwrap(), "Slash");
+        let saved = read_config(&mods.join("viper_multiplayer.toml"));
+        assert_eq!(saved.get("keys.mp_menu"), Some("Slash"));
+        assert_eq!(saved.get("keys.menu"), None);
+
+        // Resetting assigns the next free F5..F12 key to `keys.mp_menu`.
+        assert_eq!(reset_mod_key_binding(&mods, "viper_multiplayer", "mp_menu").unwrap(), "F5");
+        let reset = read_config(&mods.join("viper_multiplayer.toml"));
+        assert_eq!(reset.get("keys.mp_menu"), Some("F5"));
+        assert_eq!(reset.get("keys.menu"), None);
+
+        let _ = std::fs::remove_dir_all(mods.parent().unwrap());
     }
 }

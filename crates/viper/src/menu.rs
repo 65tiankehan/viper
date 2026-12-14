@@ -58,7 +58,8 @@ pub enum Input {
 
 impl Input {
     /// The menu input for a key press, if the key means one. Letters, digits, space, `-` (Minus or
-    /// NumpadSubtract), `.` (Period or NumpadDecimal) and `,` type into the search field.
+    /// NumpadSubtract), `.` (Period or NumpadDecimal), `,` and `/` (Slash or NumpadDivide) type
+    /// into the search field or text prompt.
     pub fn from_key(key: Key, shift: bool) -> Option<Input> {
         Some(match key {
             Key::Up | Key::Numpad8 => Input::Up,
@@ -75,6 +76,8 @@ impl Input {
             Key::Minus | Key::NumpadSubtract => Input::Char('-'),
             Key::Period | Key::NumpadDecimal => Input::Char('.'),
             Key::Comma => Input::Char(','),
+            Key::Slash if shift => Input::Char('?'),
+            Key::Slash | Key::NumpadDivide => Input::Char('/'),
             k => {
                 let vk = k.vk();
                 match vk {
@@ -411,6 +414,9 @@ mod tests {
         assert_eq!(Input::from_key(Key::B, false), Some(Input::Char('b')));
         assert_eq!(Input::from_key(Key::B, true), Some(Input::Char('B')));
         assert_eq!(Input::from_key(Key::D9, false), Some(Input::Char('9')));
+        assert_eq!(Input::from_key(Key::Slash, false), Some(Input::Char('/')));
+        assert_eq!(Input::from_key(Key::Slash, true), Some(Input::Char('?')));
+        assert_eq!(Input::from_key(Key::NumpadDivide, false), Some(Input::Char('/')));
         assert_eq!(Input::from_key(Key::F5, false), None);
     }
 

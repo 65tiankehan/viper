@@ -397,6 +397,7 @@ export interface LauncherState {
   runtimes: RuntimeItem[];
   betaEnabled: boolean;
   betaVisible: boolean;
+  uploadLogs?: boolean;
   showConsole?: boolean;
   offlineMode?: boolean;
   /** UI language picked in the settings: "auto" or a code (`i18n/languages.json`). */
@@ -618,6 +619,7 @@ export const DEMO_STATE: LauncherState = {
   runtimes: [],
   betaEnabled: false,
   betaVisible: true,
+  uploadLogs: false,
   showConsole: false,
   offlineMode: false,
   performanceMode: false,
@@ -2257,6 +2259,14 @@ export default function App() {
     }
   };
 
+  const handleToggleUploadLogs = () => {
+    const next = !Boolean(state.uploadLogs);
+    setState((s) => ({ ...s, uploadLogs: next }));
+    if (isNative) {
+      send({ type: "toggle_upload_logs", enabled: next });
+    }
+  };
+
   const handleToggleConsole = () => {
     const next = !Boolean(state.showConsole);
     setState((s) => ({ ...s, showConsole: next }));
@@ -3583,6 +3593,21 @@ export default function App() {
                 <span className="toggle-text" title={t("app.drawer.beta.title")}>{t("app.drawer.beta")}</span>
               </label>
             )}
+
+            <label
+              className="beta-toggle"
+              title={t("app.drawer.uploadLogs.title")}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(state.uploadLogs)}
+                onChange={handleToggleUploadLogs}
+              />
+              <span className="toggle-track">
+                <span className="toggle-thumb" />
+              </span>
+              <span className="toggle-text">{t("app.drawer.uploadLogs")}</span>
+            </label>
 
             <label
               className="beta-toggle"

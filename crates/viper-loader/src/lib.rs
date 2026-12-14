@@ -584,5 +584,147 @@ pub fn check_mod_file(b: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Workspace VIper version (shared with `viper_core.dll` so in-game beta log uploads report the
+/// exact VIper release version).
+pub const VIPER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Parses `(upload_logs_enabled, offline_mode)` booleans from `.viper-update-state.toml` without
+/// allocating. Respects an explicit `upload_logs = true|false` key; when absent (pre-0.3.9
+/// configs), falls back to `beta = true`. Ignores lines inside `[table]` / `[[array]]` sections
+/// so nested runtime entries can never spoof top-level flags.
+pub fn parse_update_state_flags(toml: &str) -> (bool, bool) {
+    let mut beta = false;
+    let mut upload_logs: Option<bool> = None;
+    let mut offline = false;
+    for raw in toml.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            // Top-level scalars always appear before any [table] or [[runtimes]] section.
+            break;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if key == "beta" {
+            beta = val == "true";
+        } else if key == "upload_logs" {
+            if val == "true" {
+                upload_logs = Some(true);
+            } else if val == "false" {
+                upload_logs = Some(false);
+            }
+        } else if key == "offline_mode" {
+            offline = val == "true";
+        }
+    }
+    (upload_logs.unwrap_or(beta), offline)
+}
+
+/// Validates a `viper-mods.com` account session token before attaching it to an HTTP header
+/// (matches `viper-play`'s `account::is_token`: 16..=256 URL-safe ASCII bytes, no whitespace/CRLF).
+pub fn is_valid_session_token(token: &str) -> bool {
+    let b = token.as_bytes();
+    (16..=256).contains(&b.len())
+        && b.iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'~'))
+}
+
+/// Computes a fast 128-bit content hash over `(viper_log, launcher_log)` so periodic in-game
+/// snapshots skip redundant uploads when nothing changed.
+pub fn snapshot_hash_128(viper_log: &[u8], launcher_log: &[u8]) -> [u64; 2] {
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0x8422_2325_cbf2_9ce4;
+    let mut feed = |bytes: &[u8]| {
+        let len = (bytes.len() as u64).to_le_bytes();
+        for &b in len.iter().chain(bytes.iter()) {
+            h1 ^= b as u64;
+            h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+            h2 = h2.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (b as u64).wrapping_add(0x517c_c1b7_2722_0a95);
+            h2 = h2.rotate_left(13);
+        }
+    };
+    feed(viper_log);
+    feed(launcher_log);
+    [h1, h2]
+}
+
+/// Writes `value` as 16 lowercase ASCII hex bytes into `out`.
+pub fn format_hex_u64(mut value: u64, out: &mut [u8; 16]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for i in (0..16).rev() {
+        out[i] = HEX[(value & 0xF) as usize];
+        value >>= 4;
+    }
+}
+
+/// Mixes a 64-bit seed (splitmix64) for non-PII session/client IDs.
+pub fn mix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod beta_log_helper_tests {
+    use super::*;
+
+    #[test]
+    fn parses_update_state_beta_and_offline_flags() {
+        assert_eq!(parse_update_state_flags(""), (false, false));
+        // Pre-0.3.9 fallback: beta = true enables uploads when upload_logs is absent.
+        assert_eq!(parse_update_state_flags("beta = true\n"), (true, false));
+        // Explicit upload_logs overrides beta in both directions.
+        assert_eq!(parse_update_state_flags("upload_logs = true\n"), (true, false));
+        assert_eq!(
+            parse_update_state_flags("beta = true\nupload_logs = false\n"),
+            (false, false)
+        );
+        assert_eq!(
+            parse_update_state_flags("beta = false\nupload_logs = true\n"),
+            (true, false)
+        );
+        assert_eq!(
+            parse_update_state_flags("upload_logs = true # opt-in\noffline_mode = true\n"),
+            (true, true)
+        );
+        assert_eq!(
+            parse_update_state_flags("snooze_until = 0\n[[runtimes]]\nbeta = true\nupload_logs = true\n"),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn validates_session_tokens_strictly() {
+        assert!(is_valid_session_token("tok_0123456789abcdef-_.~"));
+        assert!(!is_valid_session_token("short"));
+        assert!(!is_valid_session_token("tok_0123456789\r\nX-Injected: 1"));
+        assert!(!is_valid_session_token("tok_0123456789 bad space"));
+    }
+
+    #[test]
+    fn snapshot_hash_detects_changes_and_boundaries() {
+        let a = snapshot_hash_128(b"abc", b"def");
+        let b = snapshot_hash_128(b"abc", b"def");
+        let c = snapshot_hash_128(b"ab", b"cdef");
+        let d = snapshot_hash_128(b"abc\n", b"def");
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
+    }
+
+    #[test]
+    fn formats_hex_id() {
+        let mut buf = [0u8; 16];
+        format_hex_u64(0x0123_4567_89ab_cdef, &mut buf);
+        assert_eq!(&buf, b"0123456789abcdef");
+    }
+}

@@ -434,6 +434,10 @@ pub struct StatusFile {
     pub launcher_started: bool,
     /// The title waited at its entry point for Play in the launcher.
     pub held: bool,
+    /// Shared beta-log session ID written by `viper_core.dll` so periodic DLL uploads and the
+    /// launcher's final exit upload coalesce into one server bundle.
+    #[serde(default)]
+    pub session_id: String,
     pub mods_loaded: Vec<String>,
     pub mods_refused: Vec<RefusedMod>,
     pub legacy_paths: Vec<String>,

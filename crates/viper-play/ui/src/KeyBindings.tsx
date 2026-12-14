@@ -27,6 +27,10 @@ export function isDefaultTrainer(stem: string): boolean {
   return stem.toLowerCase() === "viper_trainer";
 }
 
+export function isMultiplayerMod(stem: string): boolean {
+  return stem.toLowerCase() === "viper_multiplayer";
+}
+
 export function isUtilityModWithoutMenu(stem: string): boolean {
   const lower = stem.toLowerCase();
   return lower === "viper_kbm" || lower === "viper_hotload";
@@ -151,9 +155,24 @@ function normalizeKeyName(raw: string): string {
     right: "Right",
     pause: "Pause",
     capslock: "CapsLock",
+    semicolon: "Semicolon",
+    equal: "Equal",
+    equals: "Equal",
     comma: "Comma",
     minus: "Minus",
     period: "Period",
+    slash: "Slash",
+    "/": "Slash",
+    backquote: "Backquote",
+    grave: "Backquote",
+    tilde: "Backquote",
+    bracketleft: "BracketLeft",
+    lbracket: "BracketLeft",
+    backslash: "Backslash",
+    bracketright: "BracketRight",
+    rbracket: "BracketRight",
+    quote: "Quote",
+    apostrophe: "Quote",
     numpadadd: "NumpadAdd",
     numpadplus: "NumpadAdd",
     numpadsubtract: "NumpadSubtract",
@@ -209,9 +228,17 @@ export function keyboardEventToChord(e: KeyboardEvent): string | null {
       ArrowRight: "Right",
       Pause: "Pause",
       CapsLock: "CapsLock",
+      Semicolon: "Semicolon",
+      Equal: "Equal",
       Comma: "Comma",
       Minus: "Minus",
       Period: "Period",
+      Slash: "Slash",
+      Backquote: "Backquote",
+      BracketLeft: "BracketLeft",
+      Backslash: "Backslash",
+      BracketRight: "BracketRight",
+      Quote: "Quote",
     };
     keyName = codeMap[code] ?? null;
   }
@@ -227,7 +254,7 @@ export function keyboardEventToChord(e: KeyboardEvent): string | null {
 function prettifyAction(action: string): string {
   const known = TRAINER_OPTIONAL_ACTIONS.find((a) => a.action === action);
   if (known) return known.label();
-  if (action === "menu") return "Primary Button";
+  if (action === "menu" || action === "mp_menu") return "Primary Button";
   return action
     .split("_")
     .filter(Boolean)
@@ -245,13 +272,15 @@ function buttonsForMod(mod: InstalledModItem): ModButtonSpec[] {
   }
   const out: ModButtonSpec[] = [];
   const trainer = isDefaultTrainer(mod.name);
+  const multiplayer = isMultiplayerMod(mod.name);
   const utility = isUtilityModWithoutMenu(mod.name);
+  const menuAction = multiplayer ? "mp_menu" : "menu";
   if (!utility) {
     out.push({
-      id: "menu",
+      id: menuAction,
       name: trainer ? "Open Trainer Menu" : "Primary Button",
       description: trainer ? "Open or close the VIper Trainer menu" : "Open this mod's main menu",
-      defaults: trainer ? ["F4", "M"] : [],
+      defaults: trainer ? ["F4", "M"] : multiplayer ? ["F5"] : [],
       primary: true,
     });
   }
@@ -378,6 +407,8 @@ export function KeyBindings({
       if ((mod.framework || "viper").toLowerCase() === "vise") continue;
       const keys = parseKeysSection(mod.configText || "");
       const trainer = isDefaultTrainer(mod.name);
+      const multiplayer = isMultiplayerMod(mod.name);
+      const menuAction = multiplayer ? "mp_menu" : "menu";
       const buttons = buttonsForMod(mod);
       const buttonById = new Map<string, ModButtonSpec>(buttons.map((b) => [b.id.toLowerCase(), b]));
 
@@ -388,12 +419,17 @@ export function KeyBindings({
         const raw =
           keys[id] !== undefined
             ? keys[id]
-            : trainer && id === "menu"
-              ? "F4, M"
-              : "none";
+            : multiplayer && id === "mp_menu" && keys.menu !== undefined
+              ? keys.menu
+              : trainer && id === "menu"
+                ? "F4, M"
+                : multiplayer && id === "mp_menu"
+                  ? "F5"
+                  : "none";
         const chords = parseBindingChords(raw);
         if (!btn.primary && chords.length === 0) continue;
         seenActions.add(id);
+        if (multiplayer && id === menuAction) seenActions.add("menu");
         const item: BindingCardItem = {
           kind: "button",
           keyId: `btn:${mod.name}:${id}`,
