@@ -41,6 +41,15 @@ pub const PHONE_NATIVE_W: u32 = 512;
 pub const PHONE_NATIVE_H: u32 = 1024;
 /// Default shared-memory filename next to the game executable.
 pub const DEFAULT_SHM_FILE: &str = "phone_surface.shm";
+/// Tolerance (ms) before the 3D phone is considered closed for lifecycle (`on_close`, CEF visibility).
+/// High enough that brief shader/streaming hitches never thrash `on_close`/`on_open` or flash stock UI.
+pub const PHONE_RENDER_TIMEOUT_MS: u64 = 900;
+/// Tighter timeout (ms) used for control blocking so closing the 3D phone releases controls snappily.
+pub const PHONE_CONTROL_TIMEOUT_MS: u64 = 300;
+/// Bounded spin count for acquiring `RENDER_LOCK` on the render thread so microsecond render-pass
+/// overlap never drops a blit and flashes the stock phone screen.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+const RENDER_LOCK_MAX_SPINS: u32 = 4096;
 
 /// Runtime telemetry snapshot for diagnostics and status bars.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -201,6 +210,19 @@ impl SpinLockGuard {
         } else {
             None
         }
+    }
+
+    fn lock_bounded(max_spins: u32) -> Option<Self> {
+        for _ in 0..max_spins {
+            if RENDER_LOCK
+                .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
+                return Some(Self);
+            }
+            core::hint::spin_loop();
+        }
+        None
     }
 }
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
@@ -783,7 +805,7 @@ unsafe fn maybe_blit_phone_rt(dst_img: *mut u8, backbuf: u8) {
         return;
     }
 
-    let Some(_lock) = SpinLockGuard::try_lock() else {
+    let Some(_lock) = SpinLockGuard::lock_bounded(RENDER_LOCK_MAX_SPINS) else {
         return;
     };
     let state = &mut *core::ptr::addr_of_mut!(RENDER_STATE);
@@ -1009,10 +1031,42 @@ pub fn is_override_active() -> bool {
     OVERRIDE_ACTIVE.load(Ordering::Acquire)
 }
 
-/// Returns `true` if GTA VI's 3D phone render target drew within the last 250 ms.
-pub fn is_phone_rendering(now_ms: u64) -> bool {
+/// Returns `true` if GTA VI's 3D phone render target drew within the last `timeout_ms`.
+pub fn is_phone_rendering_recent(now_ms: u64, timeout_ms: u64) -> bool {
     let last = LAST_PHONE_FRAME_MS.load(Ordering::Acquire);
-    last > 0 && now_ms.saturating_sub(last) < 250
+    last > 0 && now_ms.saturating_sub(last) < timeout_ms
+}
+
+/// Returns `true` if GTA VI's 3D phone render target drew within [`PHONE_RENDER_TIMEOUT_MS`] (`900 ms`).
+pub fn is_phone_rendering(now_ms: u64) -> bool {
+    is_phone_rendering_recent(now_ms, PHONE_RENDER_TIMEOUT_MS)
+}
+
+/// Test-only hook for attaching an in-memory `viper_surface::Region` on non-Windows host targets.
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+#[doc(hidden)]
+pub unsafe fn attach_shm_for_test(base: *mut u8, len: usize) {
+    SHM_BASE.store(base as usize, Ordering::Release);
+    SHM_LEN.store(len, Ordering::Release);
+    SHM_READY.store(!base.is_null() && len > 0, Ordering::Release);
+}
+
+/// Test-only hook for detaching the in-memory region on non-Windows host targets.
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+#[doc(hidden)]
+pub fn detach_shm_for_test() {
+    SHM_READY.store(false, Ordering::Release);
+    SHM_BASE.store(0, Ordering::Release);
+    SHM_LEN.store(0, Ordering::Release);
+    LAST_PHONE_FRAME_MS.store(0, Ordering::Release);
+    OVERRIDE_ACTIVE.store(false, Ordering::Release);
+}
+
+/// Test-only hook for simulating the render-thread `LAST_PHONE_FRAME_MS` timestamp on host targets.
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+#[doc(hidden)]
+pub fn set_last_phone_frame_ms_for_test(ms: u64) {
+    LAST_PHONE_FRAME_MS.store(ms, Ordering::Release);
 }
 
 /// Updates the consumer heartbeat and desired size in the shared-memory header.
@@ -1153,5 +1207,18 @@ mod tests {
         assert_eq!(&dst[0..4], &[180, 100, 50, 255]);
         assert_eq!(&dst[4..8], &[0xAA; 4]); // pitch padding untouched
         assert_eq!(&dst[8..12], &[180, 100, 50, 255]);
+    }
+
+    #[test]
+    fn phone_rendering_timeout_tolerates_600ms_hitch_but_control_timeout_is_tight() {
+        LAST_PHONE_FRAME_MS.store(1_000, Ordering::Release);
+        assert!(is_phone_rendering(1_200));
+        assert!(is_phone_rendering(1_600)); // 600 ms shader/streaming hitch stays open
+        assert!(is_phone_rendering(1_899));
+        assert!(!is_phone_rendering(1_900)); // 900 ms cleanly closes
+
+        assert!(is_phone_rendering_recent(1_250, PHONE_CONTROL_TIMEOUT_MS));
+        assert!(!is_phone_rendering_recent(1_300, PHONE_CONTROL_TIMEOUT_MS));
+        LAST_PHONE_FRAME_MS.store(0, Ordering::Release);
     }
 }

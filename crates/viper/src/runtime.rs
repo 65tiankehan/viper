@@ -750,6 +750,9 @@ impl Runtime {
         if menu_block_until <= now && !self.state.borrow().menu_allow_game_input {
             if let Some(phone) = self.phone.as_mut() {
                 let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
+                // Poll 3D phone navigation at full ~30 Hz (pre-`gate.admit`) into the lock-free
+                // SHM InputRing so rapid D-Pad / keyboard taps never stall behind the home thread.
+                phone.poll_nav_fast(&table, &pad_state, now);
                 if phone.wants_control_block(&table, &pad_state, now) {
                     // Disable stock phone nav & conflicting gameplay buttons individually
                     // (disable_related = false, NO disable_all_for deadline, NO bus menu block)
@@ -759,6 +762,9 @@ impl Runtime {
                     phone_blocked = true;
                 }
             }
+        } else if let Some(phone) = self.phone.as_mut() {
+            let pad_state = *held_pad.get_or_insert_with(|| crate::pad_menu::menu_pad(&table, now));
+            phone.sync_inputs(&table, &pad_state);
         }
         if menu_block_until > now && !self.state.borrow().menu_allow_game_input {
             bus::set_menu_blocking_until(menu_block_until);

@@ -592,17 +592,35 @@ unsafe fn import_by_ordinal(base: usize, dll: &[u8], ordinal: u16) -> Option<usi
 }
 
 /// Edge-triggered press detection + smooth hold-to-repeat for controller menu navigation.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct PadPresses {
     /// `(button, next_repeat_ms)` for currently held buttons (`u64::MAX` = no repeat).
     held: Vec<(PadButton, u64)>,
     /// `(button, released_at_ms)` for recently released buttons (debounce).
     released: Vec<(PadButton, u64)>,
+    /// Minimum release duration (ms) before a fresh press registers again.
+    release_debounce_ms: u64,
+}
+
+impl Default for PadPresses {
+    fn default() -> Self {
+        Self {
+            held: Vec::new(),
+            released: Vec::new(),
+            release_debounce_ms: RELEASE_DEBOUNCE_MS,
+        }
+    }
 }
 
 impl PadPresses {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Overrides the release debounce window (defaults to [`RELEASE_DEBOUNCE_MS`]).
+    pub fn with_release_debounce(mut self, ms: u64) -> Self {
+        self.release_debounce_ms = ms;
+        self
     }
 
     /// Marks every currently active button as already held (without auto-repeat), so opening a
@@ -620,7 +638,7 @@ impl PadPresses {
     /// Returns the buttons newly pressed (or auto-repeating) at `now_ms`.
     pub fn poll(&mut self, state: &PadState, now_ms: u64) -> Vec<PadButton> {
         self.released
-            .retain(|&(_, at)| now_ms.saturating_sub(at) < RELEASE_DEBOUNCE_MS);
+            .retain(|&(_, at)| now_ms.saturating_sub(at) < self.release_debounce_ms);
         let mut fired = Vec::new();
         let mut next_held = Vec::new();
         for &b in PadButton::ALL {
@@ -793,5 +811,32 @@ mod tests {
             let m = parse_chord(text).unwrap();
             assert_eq!(parse_chord(&format_chord(m)), Ok(m), "{text}");
         }
+    }
+
+    #[test]
+    fn custom_release_debounce_allows_rapid_30ms_double_taps() {
+        let down = PadState {
+            buttons: BTN_DPAD_DOWN,
+            connected: true,
+            ..Default::default()
+        };
+        let idle = PadState {
+            connected: true,
+            ..Default::default()
+        };
+
+        // Default 50 ms debounce absorbs a 30 ms re-press.
+        let mut default_pad = PadPresses::new();
+        assert_eq!(default_pad.poll(&down, 100), alloc::vec![PadButton::Down]);
+        assert!(default_pad.poll(&idle, 115).is_empty());
+        assert!(default_pad.poll(&down, 145).is_empty());
+
+        // Phone 15 ms debounce accepts rapid 30 ms double-taps cleanly.
+        let mut fast_pad = PadPresses::new().with_release_debounce(15);
+        assert_eq!(fast_pad.poll(&down, 100), alloc::vec![PadButton::Down]);
+        assert!(fast_pad.poll(&idle, 115).is_empty());
+        assert_eq!(fast_pad.poll(&down, 145), alloc::vec![PadButton::Down]);
+        assert!(fast_pad.poll(&idle, 160).is_empty());
+        assert_eq!(fast_pad.poll(&down, 190), alloc::vec![PadButton::Down]);
     }
 }

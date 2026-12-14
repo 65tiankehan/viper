@@ -290,6 +290,10 @@ pub fn json_get_i64(json: &str, key: &str) -> Option<i64> {
     val[..end].parse::<i64>().ok()
 }
 
+/// Short release debounce (ms) for 3D phone navigation so rapid 30–60 ms Up/Down double-taps
+/// never get eaten while still filtering single-frame contact bounce.
+pub(crate) const PHONE_RELEASE_DEBOUNCE_MS: u64 = 15;
+
 /// Internal runtime driver managed by `crate::runtime::Runtime` when a mod calls `m.phone_app(...)`.
 pub(crate) struct PhoneRuntime {
     app: Box<dyn PhoneApp>,
@@ -300,6 +304,8 @@ pub(crate) struct PhoneRuntime {
     /// between the Web Phone and the stock GTA VI phone anytime with `Tab` / `Y` while holding it.
     web_mode: bool,
     was_active: bool,
+    /// Deferred mode-switch toast queued on the 30 Hz fast path and shown on the home thread.
+    pending_mode_notify: Option<bool>,
     closing_until: u64,
     suppress_veh_exit_until: u64,
     last_heartbeat_ms: u64,
@@ -319,12 +325,13 @@ impl PhoneRuntime {
             started: false,
             web_mode: true,
             was_active: false,
+            pending_mode_notify: None,
             closing_until: 0,
             suppress_veh_exit_until: 0,
             last_heartbeat_ms: 0,
             last_tick_ms: 0,
-            keys: KeyPresses::new(),
-            pad: PadPresses::new(),
+            keys: KeyPresses::new().with_release_debounce(PHONE_RELEASE_DEBOUNCE_MS),
+            pad: PadPresses::new().with_release_debounce(PHONE_RELEASE_DEBOUNCE_MS),
         }
     }
 
@@ -334,6 +341,7 @@ impl PhoneRuntime {
 
     pub(crate) fn toggle_web_mode(&mut self, g: &Game<'_>) {
         self.web_mode = !self.web_mode;
+        surface::set_override_active(self.web_mode && surface::producer_alive());
         let label = if self.web_mode {
             format!("Phone: {}", self.info.title)
         } else {
@@ -342,121 +350,59 @@ impl PhoneRuntime {
         let _ = g.notify(&label);
     }
 
-    /// Returns `true` when the active web phone app should suppress game controls so directional
-    /// keys and Enter/A never leak to stock phone apps underneath. Immediately releases control
-    /// blocking when `Backspace`, `Escape`, or `B` is pressed so the player can close the phone.
-    pub(crate) fn wants_control_block(
+    /// Keeps key/pad state synced without firing navigation events (e.g. while a mod menu has focus).
+    pub(crate) fn sync_inputs(&mut self, table: &dyn KeyState, pad_state: &PadState) {
+        self.keys.sync(table);
+        self.pad.sync(pad_state);
+    }
+
+    /// High-frequency (~30 Hz, pre-`gate.admit`) phone navigation poller.
+    ///
+    /// Runs on every hook tick across worker threads (synchronized by `BUSY` in `runtime.rs`)
+    /// without needing `Game` or waiting for the slower home thread (`125–500 ms` gaps):
+    /// * Keeps `OVERRIDE_ACTIVE` decoupled from `phone_rendering` (`web_mode && producer_up`) so
+    ///   the very first rendered phone frame and frames right after a render hitch blit the web UI
+    ///   with zero stock-phone flash.
+    /// * Polls keyboard + gamepad navigation with a snappy 15 ms release debounce and pushes
+    ///   `nav::*` events straight into the lock-free atomic SHM `InputRing`.
+    pub(crate) fn poll_nav_fast(
         &mut self,
         table: &dyn KeyState,
         pad_state: &PadState,
         now: u64,
-    ) -> bool {
-        let phone_rendering = surface::is_phone_rendering(now);
-        if phone_rendering && (pad_state.buttons & pad::BTN_Y) != 0 {
-            self.suppress_veh_exit_until = now.saturating_add(650);
-        }
-        // Pressing Triangle/Y while the 3D phone is open toggles Web Phone <-> Stock UI.
-        // Suppress vehicle exit/enter on every tick while the phone is up (in BOTH web and
-        // stock modes) and briefly after releasing Y so toggling never jumps out of a car/heli.
-        if phone_rendering || now < self.suppress_veh_exit_until {
-            crate::controls::disable_raw(crate::controls::Control::named("INPUT_VEH_EXIT"));
-            crate::controls::disable_raw(crate::controls::Control::named("INPUT_ENTER"));
-        }
-        if !self.was_active || !self.web_mode || !phone_rendering {
-            return false;
-        }
-        let close_down = table.is_down(Key::Backspace)
-            || table.is_down(Key::Escape)
-            || (pad_state.buttons & pad::BTN_B) != 0;
-        // NOTE: Do NOT call `controls::disable_all_for(0)` here!
-        // `Controls_DisableAllFor` unconditionally calls `Controls_DisableEveryAction`
-        // for the current frame, which would black out Circle/B/Backspace/Escape and
-        // prevent GTA VI's native phone UI / TaskT354 from closing the 3D phone.
-        if close_down {
-            self.closing_until = now.saturating_add(500);
-            return false;
-        }
-        if now < self.closing_until {
-            return false;
-        }
-        true
-    }
-
-    /// Initializes SHM + hooks + manifest on first world tick, drives input/messages while the 3D
-    /// phone is open, and toggles cleanly between Web Phone and Stock Phone.
-    pub(crate) fn step(&mut self, g: &Game<'_>, table: &dyn KeyState, pad_state: &PadState, now: u64) {
+    ) {
         if !self.started {
-            self.started = true;
-            materialize_manifest(&self.info, &self.source);
-            let _ = surface::start(DEFAULT_SHM_FILE, self.info.width, self.info.height);
-            self.keys.sync(table);
-            self.pad.sync(pad_state);
+            return;
         }
 
         let phone_rendering = surface::is_phone_rendering(now);
         let producer_up = surface::producer_alive();
 
-        if now.saturating_sub(self.last_heartbeat_ms) >= 150 {
-            self.last_heartbeat_ms = now;
-            let visible = phone_rendering && self.web_mode && producer_up;
-            surface::heartbeat(visible, visible, now);
+        // Keep glass override armed whenever web mode + producer are ready: `maybe_blit_phone_rt`
+        // only runs inside the 3D phone RT hook, so frame 1 on open blits immediately with no flash.
+        surface::set_override_active(self.web_mode && producer_up);
+
+        if !phone_rendering {
+            self.keys.sync(table);
+            self.pad.sync(pad_state);
+            return;
         }
 
-        let key_presses = if phone_rendering {
-            self.keys.poll(table, now)
-        } else {
-            self.keys.sync(table);
-            alloc::vec::Vec::new()
-        };
-        let pad_presses = if phone_rendering {
-            self.pad.poll(pad_state, now)
-        } else {
-            self.pad.sync(pad_state);
-            alloc::vec::Vec::new()
-        };
+        let key_presses = self.keys.poll(table, now);
+        let pad_presses = self.pad.poll(pad_state, now);
 
         // Allow toggling Web Phone <-> Stock Phone whenever the 3D phone is open (Tab / Y).
-        if phone_rendering
-            && (key_presses.contains(&Key::Tab) || pad_presses.contains(&PadButton::Y))
-        {
+        if key_presses.contains(&Key::Tab) || pad_presses.contains(&PadButton::Y) {
             self.web_mode = !self.web_mode;
-            let msg = if self.web_mode {
-                format!("Phone: {} (Tab/Y for Stock)", self.info.title)
-            } else {
-                format!("Phone: Stock UI (Tab/Y for {})", self.info.title)
-            };
-            let _ = g.notify(&msg);
+            self.pending_mode_notify = Some(self.web_mode);
+            surface::set_override_active(self.web_mode && producer_up);
         }
 
-        let active = phone_rendering && self.web_mode && producer_up;
-        surface::set_override_active(active);
-
-        // Edge: opened.
-        if active && !self.was_active {
-            self.was_active = true;
-            let mut session = PhoneSession::new();
-            if let Err(e) = self.app.on_open(g, &mut session) {
-                crate::log!("phone app `{}` on_open failed: {e}", self.info.id);
-            }
-            if let Some(req) = session.toggle_requested {
-                self.web_mode = req;
-            }
-        }
-
-        // Edge: closed.
-        if !active && self.was_active {
-            self.was_active = false;
-            if let Err(e) = self.app.on_close(g) {
-                crate::log!("phone app `{}` on_close failed: {e}", self.info.id);
-            }
+        if !(self.web_mode && producer_up) {
             return;
         }
 
-        if !active {
-            return;
-        }
-
-        // Forward keyboard & gamepad navigation into the surface InputRing.
+        // Forward keyboard & gamepad navigation directly into the lock-free SHM InputRing.
         let push_nav = |code: i32| {
             let _ = surface::push_input(InputEvent {
                 kind: ev_kind::NAV,
@@ -493,6 +439,115 @@ impl PhoneRuntime {
                 _ => {}
             }
         }
+    }
+
+    /// Returns `true` when the active web phone app should suppress game controls so directional
+    /// keys and Enter/A never leak to stock phone apps underneath. Immediately releases control
+    /// blocking when `Backspace`, `Escape`, or `B` is pressed so the player can close the phone.
+    pub(crate) fn wants_control_block(
+        &mut self,
+        table: &dyn KeyState,
+        pad_state: &PadState,
+        now: u64,
+    ) -> bool {
+        // Use a tighter timeout (`300 ms`) for control blocking so closing the phone releases
+        // gameplay controls immediately, while lifecycle (`on_close`/CEF visible) uses `900 ms`.
+        let phone_rendering =
+            surface::is_phone_rendering_recent(now, surface::PHONE_CONTROL_TIMEOUT_MS);
+        if phone_rendering && (pad_state.buttons & pad::BTN_Y) != 0 {
+            self.suppress_veh_exit_until = now.saturating_add(650);
+        }
+        // Pressing Triangle/Y while the 3D phone is open toggles Web Phone <-> Stock UI.
+        // Suppress vehicle exit/enter on every tick while the phone is up (in BOTH web and
+        // stock modes) and briefly after releasing Y so toggling never jumps out of a car/heli.
+        if phone_rendering || now < self.suppress_veh_exit_until {
+            crate::controls::disable_raw(crate::controls::Control::named("INPUT_VEH_EXIT"));
+            crate::controls::disable_raw(crate::controls::Control::named("INPUT_ENTER"));
+        }
+        let web_active = self.was_active || (self.started && surface::producer_alive());
+        if !web_active || !self.web_mode || !phone_rendering {
+            return false;
+        }
+        let close_down = table.is_down(Key::Backspace)
+            || table.is_down(Key::Escape)
+            || (pad_state.buttons & pad::BTN_B) != 0;
+        // NOTE: Do NOT call `controls::disable_all_for(0)` here!
+        // `Controls_DisableAllFor` unconditionally calls `Controls_DisableEveryAction`
+        // for the current frame, which would black out Circle/B/Backspace/Escape and
+        // prevent GTA VI's native phone UI / TaskT354 from closing the 3D phone.
+        if close_down {
+            self.closing_until = now.saturating_add(500);
+            return false;
+        }
+        if now < self.closing_until {
+            return false;
+        }
+        true
+    }
+
+    /// Initializes SHM + hooks + manifest on first world tick and drives home-thread app
+    /// callbacks (`on_open`, `on_close`, `on_message`, `on_tick`, heartbeat).
+    ///
+    /// Navigation input is polled separately at ~30 Hz in [`PhoneRuntime::poll_nav_fast`] so rapid
+    /// D-Pad/keyboard taps are never delayed by the home-thread gate.
+    pub(crate) fn step(&mut self, g: &Game<'_>, table: &dyn KeyState, pad_state: &PadState, now: u64) {
+        if !self.started {
+            self.started = true;
+            materialize_manifest(&self.info, &self.source);
+            let _ = surface::start(DEFAULT_SHM_FILE, self.info.width, self.info.height);
+            self.keys.sync(table);
+            self.pad.sync(pad_state);
+        }
+
+        if let Some(web_now) = self.pending_mode_notify.take() {
+            let msg = if web_now {
+                format!("Phone: {} (Tab/Y for Stock)", self.info.title)
+            } else {
+                format!("Phone: Stock UI (Tab/Y for {})", self.info.title)
+            };
+            let _ = g.notify(&msg);
+        }
+
+        let phone_rendering = surface::is_phone_rendering(now);
+        let producer_up = surface::producer_alive();
+
+        if now.saturating_sub(self.last_heartbeat_ms) >= 150 {
+            self.last_heartbeat_ms = now;
+            let visible = phone_rendering && self.web_mode && producer_up;
+            surface::heartbeat(visible, visible, now);
+        }
+
+        // Decoupled from `phone_rendering`: stays armed while `web_mode && producer_up` so opening
+        // the phone or recovering from a shader hitch never flashes the stock phone screen.
+        surface::set_override_active(self.web_mode && producer_up);
+
+        let active = phone_rendering && self.web_mode && producer_up;
+
+        // Edge: opened.
+        if active && !self.was_active {
+            self.was_active = true;
+            let mut session = PhoneSession::new();
+            if let Err(e) = self.app.on_open(g, &mut session) {
+                crate::log!("phone app `{}` on_open failed: {e}", self.info.id);
+            }
+            if let Some(req) = session.toggle_requested {
+                self.web_mode = req;
+                surface::set_override_active(self.web_mode && producer_up);
+            }
+        }
+
+        // Edge: closed.
+        if !active && self.was_active {
+            self.was_active = false;
+            if let Err(e) = self.app.on_close(g) {
+                crate::log!("phone app `{}` on_close failed: {e}", self.info.id);
+            }
+            return;
+        }
+
+        if !active {
+            return;
+        }
 
         // Drain incoming messages sent by the webpage (`window.viper.send`).
         let mut buf = [0u8; MAX_MESSAGE];
@@ -507,6 +562,7 @@ impl PhoneRuntime {
                 }
                 if let Some(req) = session.toggle_requested {
                     self.web_mode = req;
+                    surface::set_override_active(self.web_mode && producer_up);
                 }
             }
         }
@@ -520,6 +576,7 @@ impl PhoneRuntime {
             }
             if let Some(req) = session.toggle_requested {
                 self.web_mode = req;
+                surface::set_override_active(self.web_mode && producer_up);
             }
         }
     }
@@ -540,6 +597,102 @@ impl PhoneRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::rc::Rc;
+    use alloc::vec::Vec;
+    use core::cell::RefCell;
+
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct FakeKeys {
+        down: Vec<Key>,
+    }
+
+    impl FakeKeys {
+        fn new(keys: &[Key]) -> Self {
+            Self { down: keys.to_vec() }
+        }
+    }
+
+    impl KeyState for FakeKeys {
+        fn is_down(&self, k: Key) -> bool {
+            self.down.contains(&k)
+        }
+    }
+
+    struct Counters {
+        opens: u32,
+        closes: u32,
+        ticks: u32,
+    }
+
+    struct DummyApp {
+        counters: Rc<RefCell<Counters>>,
+    }
+
+    impl PhoneApp for DummyApp {
+        fn info(&self) -> PhoneAppInfo {
+            PhoneAppInfo::new("test_phone", "Test Phone")
+        }
+        fn source(&self) -> PhoneSource {
+            PhoneSource::InlineHtml("<html></html>")
+        }
+        fn on_open(&mut self, _g: &Game<'_>, _phone: &mut PhoneSession) -> Result<()> {
+            self.counters.borrow_mut().opens += 1;
+            Ok(())
+        }
+        fn on_message(&mut self, _g: &Game<'_>, _phone: &mut PhoneSession, _msg: &str) -> Result<()> {
+            Ok(())
+        }
+        fn on_tick(&mut self, _g: &Game<'_>, _phone: &mut PhoneSession) -> Result<()> {
+            self.counters.borrow_mut().ticks += 1;
+            Ok(())
+        }
+        fn on_close(&mut self, _g: &Game<'_>) -> Result<()> {
+            self.counters.borrow_mut().closes += 1;
+            Ok(())
+        }
+    }
+
+    struct TestShm {
+        buf: Vec<u8>,
+    }
+
+    impl TestShm {
+        fn attach_with_live_producer() -> Self {
+            let layout = viper_rt::surface::proto::Layout::new(64, 64);
+            let mut buf = alloc::vec![0u8; layout.size];
+            // SAFETY: `buf` lives inside `TestShm` and is detached on `Drop`.
+            let region = unsafe {
+                viper_rt::surface::proto::Region::init(buf.as_mut_ptr(), buf.len(), 64, 64)
+                    .expect("init test shm")
+            };
+            region.producer_alive(1, 1, 100);
+            unsafe {
+                surface::attach_shm_for_test(buf.as_mut_ptr(), buf.len());
+            }
+            Self { buf }
+        }
+
+        fn drain_nav_codes(&mut self) -> Vec<i32> {
+            let region = unsafe {
+                viper_rt::surface::proto::Region::open(self.buf.as_mut_ptr(), self.buf.len())
+                    .expect("open test shm")
+            };
+            let mut out = Vec::new();
+            while let Some(ev) = region.pop_input() {
+                if ev.kind == ev_kind::NAV {
+                    out.push(ev.a);
+                }
+            }
+            out
+        }
+    }
+
+    impl Drop for TestShm {
+        fn drop(&mut self) {
+            surface::detach_shm_for_test();
+        }
+    }
 
     #[test]
     fn json_helpers_parse_and_escape() {
@@ -548,5 +701,119 @@ mod tests {
         assert_eq!(json_get_str(s, "note").as_deref(), Some("a\"b\\c"));
         assert_eq!(json_get_i64(s, "count"), Some(4));
         assert_eq!(json_escape("hi \"boss\"\n"), "hi \\\"boss\\\"\\n");
+    }
+
+    #[test]
+    fn poll_nav_fast_pushes_at_30hz_without_step_and_zero_duplicates() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters: counters.clone() }));
+        rt.started = true;
+
+        let no_keys = FakeKeys::new(&[]);
+        let idle_pad = PadState { connected: true, ..Default::default() };
+        surface::set_last_phone_frame_ms_for_test(1_000);
+
+        // Press Down, Up, Left, Right, A (Select), LB (TabPrev), RB (TabNext) at 30 Hz without step().
+        let seq = [
+            (pad::BTN_DPAD_DOWN, nav::DOWN),
+            (pad::BTN_DPAD_UP, nav::UP),
+            (pad::BTN_DPAD_LEFT, nav::LEFT),
+            (pad::BTN_DPAD_RIGHT, nav::RIGHT),
+            (pad::BTN_A, nav::SELECT),
+            (pad::BTN_LB, nav::TAB_PREV),
+            (pad::BTN_RB, nav::TAB_NEXT),
+        ];
+        let mut t = 1_000u64;
+        for (btn, _) in seq {
+            let p = PadState { buttons: btn, connected: true, ..Default::default() };
+            rt.poll_nav_fast(&no_keys, &p, t);
+            t += 16;
+            rt.poll_nav_fast(&no_keys, &idle_pad, t);
+            t += 17;
+            surface::set_last_phone_frame_ms_for_test(t);
+        }
+
+        let got = shm.drain_nav_codes();
+        let expected: Vec<i32> = seq.iter().map(|&(_, code)| code).collect();
+        assert_eq!(got, expected);
+
+        // Now run `step()` while Down is held (already polled in `poll_nav_fast`) -> zero duplicates!
+        let down_pad = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
+        t += 20;
+        rt.poll_nav_fast(&no_keys, &down_pad, t);
+        assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::DOWN]);
+
+        let state = RefCell::new(crate::game::State::default());
+        let game = Game::new(&state, t);
+        rt.step(&game, &no_keys, &down_pad, t);
+        assert!(shm.drain_nav_codes().is_empty(), "step() must not double-poll navigation");
+        assert_eq!(counters.borrow().opens, 1);
+    }
+
+    #[test]
+    fn rapid_30ms_up_down_double_taps_are_not_dropped() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters }));
+        rt.started = true;
+        surface::set_last_phone_frame_ms_for_test(2_000);
+
+        let no_keys = FakeKeys::new(&[]);
+        let down = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
+        let up = PadState { buttons: pad::BTN_DPAD_UP, connected: true, ..Default::default() };
+        let idle = PadState { connected: true, ..Default::default() };
+
+        // Three rapid 30 ms Down taps followed by two rapid 30 ms Up taps.
+        rt.poll_nav_fast(&no_keys, &down, 2_000);
+        rt.poll_nav_fast(&no_keys, &idle, 2_012);
+        rt.poll_nav_fast(&no_keys, &down, 2_030);
+        rt.poll_nav_fast(&no_keys, &idle, 2_042);
+        rt.poll_nav_fast(&no_keys, &down, 2_060);
+        rt.poll_nav_fast(&no_keys, &idle, 2_072);
+        rt.poll_nav_fast(&no_keys, &up, 2_090);
+        rt.poll_nav_fast(&no_keys, &idle, 2_102);
+        rt.poll_nav_fast(&no_keys, &up, 2_120);
+
+        assert_eq!(
+            shm.drain_nav_codes(),
+            alloc::vec![nav::DOWN, nav::DOWN, nav::DOWN, nav::UP, nav::UP]
+        );
+    }
+
+    #[test]
+    fn override_stays_armed_and_hitch_does_not_trigger_on_close() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let _shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters: counters.clone() }));
+        rt.started = true;
+
+        let no_keys = FakeKeys::new(&[]);
+        let idle = PadState { connected: true, ..Default::default() };
+        let state = RefCell::new(crate::game::State::default());
+
+        // Phone opens at t=1000.
+        surface::set_last_phone_frame_ms_for_test(1_000);
+        rt.poll_nav_fast(&no_keys, &idle, 1_000);
+        assert!(surface::is_override_active());
+        rt.step(&Game::new(&state, 1_000), &no_keys, &idle, 1_000);
+        assert_eq!(counters.borrow().opens, 1);
+        assert_eq!(counters.borrow().closes, 0);
+
+        // 500 ms and 600 ms render hitches: OVERRIDE_ACTIVE stays true and on_close does NOT fire!
+        rt.poll_nav_fast(&no_keys, &idle, 1_500);
+        assert!(surface::is_override_active());
+        rt.step(&Game::new(&state, 1_600), &no_keys, &idle, 1_600);
+        assert!(surface::is_override_active());
+        assert_eq!(counters.borrow().closes, 0);
+
+        // Real close past 900 ms (t=1950): on_close fires cleanly, while OVERRIDE_ACTIVE stays
+        // armed (`web_mode && producer_up`) so the very next open frame blits with zero flash!
+        rt.step(&Game::new(&state, 1_950), &no_keys, &idle, 1_950);
+        assert_eq!(counters.borrow().closes, 1);
+        assert!(surface::is_override_active());
     }
 }

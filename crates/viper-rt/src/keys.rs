@@ -591,16 +591,34 @@ fn read_game_keyboard_raw() -> KeyTable {
 /// Press detection for every key (what a menu needs while it is open): [`KeyPresses::poll`] returns
 /// the keys that went down since the previous poll, ignoring releases shorter than
 /// [`RELEASE_DEBOUNCE_MS`], like [`Hotkeys::poll_at`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct KeyPresses {
     held: Vec<Key>,
     /// `(key, released at)` for recently released keys.
     released: Vec<(Key, u64)>,
+    /// Minimum release duration (ms) before a fresh press registers again.
+    release_debounce_ms: u64,
+}
+
+impl Default for KeyPresses {
+    fn default() -> Self {
+        Self {
+            held: Vec::new(),
+            released: Vec::new(),
+            release_debounce_ms: RELEASE_DEBOUNCE_MS,
+        }
+    }
 }
 
 impl KeyPresses {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Overrides the release debounce window (defaults to [`RELEASE_DEBOUNCE_MS`]).
+    pub fn with_release_debounce(mut self, ms: u64) -> Self {
+        self.release_debounce_ms = ms;
+        self
     }
 
     /// Treats every key held right now as already pressed, so opening a menu with a key doesn't
@@ -611,7 +629,7 @@ impl KeyPresses {
     }
 
     pub fn poll(&mut self, ks: &dyn KeyState, now_ms: u64) -> Vec<Key> {
-        self.released.retain(|&(_, at)| now_ms.saturating_sub(at) < RELEASE_DEBOUNCE_MS);
+        self.released.retain(|&(_, at)| now_ms.saturating_sub(at) < self.release_debounce_ms);
         let mut pressed = Vec::new();
         let mut held = Vec::new();
         for &k in Key::ALL {
