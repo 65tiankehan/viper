@@ -556,7 +556,7 @@ pub(crate) fn title_of(name: &str) -> String {
 }
 
 /// Asks mod `module` to open its menu `action` (a bus call of kind [`bus::KIND_MENU`]).
-fn ask_open(b: &bus::Bus, module: &str, action: &str, now: u64) -> bool {
+pub(crate) fn ask_open(b: &bus::Bus, module: &str, action: &str, now: u64) -> bool {
     let Some(entry) = b.entry(module, now) else { return false };
     let mut out = [0u8; 16];
     let mut n = 0usize;

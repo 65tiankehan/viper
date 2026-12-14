@@ -31,6 +31,17 @@ pub use viper_rt::bus::{Args, ExportInfo, Value};
 use crate::entity::{Entity, EntityKind};
 use crate::{Error, Game, Model, Ped, Result, Seat, Vehicle, Weapon};
 
+/// A mod menu listed on the VIper bus (returned by [`Game::mod_menus`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModMenuInfo {
+    /// Package / bus module name of the mod owning the menu.
+    pub module: String,
+    /// Action name of the menu (pass to [`Game::open_mod_menu`]).
+    pub action: String,
+    /// Human-readable title shown in pickers and Phone OS.
+    pub title: String,
+}
+
 /// A message from a mod ([`Game::emit`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModEvent {
@@ -400,6 +411,34 @@ impl Game<'_> {
     /// Whether this mod shares the bus with other mods (otherwise events and calls stay inside it).
     pub fn has_bus(&self) -> bool {
         self.state.borrow().events.bus.is_some()
+    }
+
+    /// Every running mod menu registered on the VIper bus (`module`, `action`, `title`).
+    pub fn mod_menus(&self) -> Vec<ModMenuInfo> {
+        let exports = self.exports();
+        crate::pad_menu::menus_of(&exports)
+            .into_iter()
+            .map(|e| ModMenuInfo {
+                module: e.module,
+                action: e.action,
+                title: e.title,
+            })
+            .collect()
+    }
+
+    /// Asks another loaded mod (`module`) to open its registered menu (`action`) via the bus.
+    /// Returns `true` if the target mod accepted the request.
+    pub fn open_mod_menu(&self, module: &str, action: &str) -> bool {
+        let own = self.state.borrow().info.name.clone();
+        if module == own {
+            self.state.borrow_mut().menu_request = true;
+            return true;
+        }
+        let s = self.state.borrow();
+        s.events
+            .bus
+            .as_ref()
+            .is_some_and(|b| crate::pad_menu::ask_open(b, module, action, self.now))
     }
 
     /// Adds or replaces a zone for [`GameEvent::ZoneEntered`] / [`GameEvent::ZoneLeft`].

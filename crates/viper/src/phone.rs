@@ -155,9 +155,42 @@ pub trait PhoneApp {
     }
 }
 
-/// Writes `<game>/surfaces/apps/<id>/index.html` (for `InlineHtml`) and
-/// `<game>/surfaces/active_phone.toml` so the VIper Launcher automatically starts the matching
-/// surface producer (CEF, Servo, or a modder's custom `surface.toml` producer).
+/// Bus event emitted to switch active 3D phone focus between cooperating `PhoneApp` mods
+/// (arg 0: target `PhoneAppInfo::id`, e.g. `"viper_phone_os"` or `"crime_syndicate"`).
+pub const PHONE_FOCUS_EVENT: &str = "viper.phone.focus";
+
+/// Writes `<game>/surfaces/active_phone.toml` directly so a launcher/OS mod can switch the live
+/// 3D phone surface host to any installed web app folder under `<game>/surfaces/apps/<id>`.
+pub fn write_active_app_manifest(
+    id: &str,
+    title: &str,
+    app_dir: &str,
+    producer: &str,
+    width: u32,
+    height: u32,
+) {
+    let dir = sys::exe_dir();
+    let surfaces_dir = WidePath::join(&[&dir], "surfaces");
+    if !sys::is_dir(&surfaces_dir) {
+        let _ = sys::create_dir(&surfaces_dir);
+    }
+    let mut toml = String::new();
+    toml.push_str("# Managed by VIper phone surface runtime. Read by viper-play to launch the surface host.\n");
+    toml.push_str(&format!("id = \"{}\"\n", escape_toml(id)));
+    toml.push_str(&format!("title = \"{}\"\n", escape_toml(title)));
+    toml.push_str(&format!("producer = \"{}\"\n", escape_toml(producer)));
+    toml.push_str(&format!("region = \"{}\"\n", DEFAULT_SHM_FILE));
+    toml.push_str(&format!("width = {}\n", width.clamp(64, surface::SHM_MAX_W)));
+    toml.push_str(&format!("height = {}\n", height.clamp(64, surface::SHM_MAX_H)));
+    if !app_dir.is_empty() {
+        toml.push_str(&format!("app_dir = \"{}\"\n", escape_toml(app_dir)));
+    }
+    let manifest_path = WidePath::join(&[&dir], "surfaces\\active_phone.toml");
+    let _ = sys::write_file_atomic(&manifest_path, toml.as_bytes());
+}
+
+/// Writes `<game>/surfaces/apps/<id>/index.html` (for `InlineHtml`), `<game>/surfaces/apps/<id>/app.toml`
+/// (for multi-app discovery by `VIper Phone OS`), and `<game>/surfaces/active_phone.toml`.
 fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
     let dir = sys::exe_dir();
     let surfaces_dir = WidePath::join(&[&dir], "surfaces");
@@ -203,12 +236,20 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
     toml.push_str(&format!("region = \"{}\"\n", DEFAULT_SHM_FILE));
     toml.push_str(&format!("width = {}\n", info.width));
     toml.push_str(&format!("height = {}\n", info.height));
-    if let Some(d) = app_dir_rel {
-        toml.push_str(&format!("app_dir = \"{}\"\n", escape_toml(&d)));
+    if let Some(ref d) = app_dir_rel {
+        toml.push_str(&format!("app_dir = \"{}\"\n", escape_toml(d)));
     }
-    if let Some(u) = url {
-        toml.push_str(&format!("url = \"{}\"\n", escape_toml(&u)));
+    if let Some(ref u) = url {
+        toml.push_str(&format!("url = \"{}\"\n", escape_toml(u)));
     }
+
+    // Write per-app discovery metadata so VIper Phone OS can list installed web phone apps.
+    let app_meta_dir = WidePath::join(&[&dir], &format!("surfaces\\apps\\{}", info.id));
+    if !sys::is_dir(&app_meta_dir) {
+        let _ = sys::create_dir(&app_meta_dir);
+    }
+    let app_meta_path = WidePath::join(&[&dir], &format!("surfaces\\apps\\{}\\app.toml", info.id));
+    let _ = sys::write_file_atomic(&app_meta_path, toml.as_bytes());
 
     let manifest_path = WidePath::join(&[&dir], "surfaces\\active_phone.toml");
     let _ = sys::write_file_atomic(&manifest_path, toml.as_bytes());
@@ -303,6 +344,9 @@ pub(crate) struct PhoneRuntime {
     /// When `true`, opening the 3D phone displays this app (default `true`). Players can toggle
     /// between the Web Phone and the stock GTA VI phone anytime with `Tab` / `Y` while holding it.
     web_mode: bool,
+    /// Multi-app focus arbitration (`PHONE_FOCUS_EVENT`): `true` when this app owns the shared
+    /// SHM input/message rings; `false` when yielded to another `PhoneApp` (e.g. Phone OS <-> app).
+    focused: bool,
     was_active: bool,
     /// Deferred mode-switch toast queued on the 30 Hz fast path and shown on the home thread.
     pending_mode_notify: Option<bool>,
@@ -324,6 +368,7 @@ impl PhoneRuntime {
             source,
             started: false,
             web_mode: true,
+            focused: true,
             was_active: false,
             pending_mode_notify: None,
             closing_until: 0,
@@ -337,6 +382,18 @@ impl PhoneRuntime {
 
     pub(crate) fn info(&self) -> &PhoneAppInfo {
         &self.info
+    }
+
+    /// Updates multi-app focus when [`PHONE_FOCUS_EVENT`] arrives on the VIper bus.
+    pub(crate) fn on_focus_event(&mut self, target_id: &str) {
+        let now_focused = target_id.is_empty() || target_id == self.info.id;
+        if now_focused != self.focused {
+            self.focused = now_focused;
+            if now_focused && self.started {
+                // Re-write our manifest when regaining focus so SurfaceSupervisor restores our UI.
+                materialize_manifest(&self.info, &self.source);
+            }
+        }
     }
 
     pub(crate) fn toggle_web_mode(&mut self, g: &Game<'_>) {
@@ -371,7 +428,7 @@ impl PhoneRuntime {
         pad_state: &PadState,
         now: u64,
     ) {
-        if !self.started {
+        if !self.started || !self.focused {
             return;
         }
 
@@ -450,21 +507,30 @@ impl PhoneRuntime {
         pad_state: &PadState,
         now: u64,
     ) -> bool {
-        // Use a tighter timeout (`300 ms`) for control blocking so closing the phone releases
-        // gameplay controls immediately, while lifecycle (`on_close`/CEF visible) uses `900 ms`.
-        let phone_rendering =
-            surface::is_phone_rendering_recent(now, surface::PHONE_CONTROL_TIMEOUT_MS);
+        if !self.focused {
+            return false;
+        }
+        // Use the full `PHONE_RENDER_TIMEOUT_MS` (`900 ms`) while web phone is active so a
+        // 400–800 ms frame spike NEVER drops control blocking and leaks `INPUT_CELLPHONE_SELECT`
+        // (A/Cross) into GTA VI's hidden stock Camera app underneath. Pressing Backspace/Escape/B
+        // still immediately releases control blocking below (`closing_until`).
+        let producer_up = surface::producer_alive();
+        let phone_rendering = if self.web_mode && producer_up {
+            surface::is_phone_rendering(now)
+        } else {
+            surface::is_phone_rendering_recent(now, surface::PHONE_CONTROL_TIMEOUT_MS)
+        };
         if phone_rendering && (pad_state.buttons & pad::BTN_Y) != 0 {
             self.suppress_veh_exit_until = now.saturating_add(650);
         }
         // Pressing Triangle/Y while the 3D phone is open toggles Web Phone <-> Stock UI.
         // Suppress vehicle exit/enter on every tick while the phone is up (in BOTH web and
         // stock modes) and briefly after releasing Y so toggling never jumps out of a car/heli.
-        if phone_rendering || now < self.suppress_veh_exit_until {
+        if (phone_rendering || now < self.suppress_veh_exit_until) && viper_rt::link::is_linked() {
             crate::controls::disable_raw(crate::controls::Control::named("INPUT_VEH_EXIT"));
             crate::controls::disable_raw(crate::controls::Control::named("INPUT_ENTER"));
         }
-        let web_active = self.was_active || (self.started && surface::producer_alive());
+        let web_active = self.was_active || (self.started && producer_up);
         if !web_active || !self.web_mode || !phone_rendering {
             return false;
         }
@@ -493,10 +559,22 @@ impl PhoneRuntime {
     pub(crate) fn step(&mut self, g: &Game<'_>, table: &dyn KeyState, pad_state: &PadState, now: u64) {
         if !self.started {
             self.started = true;
-            materialize_manifest(&self.info, &self.source);
+            if self.focused {
+                materialize_manifest(&self.info, &self.source);
+            }
             let _ = surface::start(DEFAULT_SHM_FILE, self.info.width, self.info.height);
             self.keys.sync(table);
             self.pad.sync(pad_state);
+        }
+
+        if !self.focused {
+            if self.was_active {
+                self.was_active = false;
+                let _ = self.app.on_close(g);
+            }
+            self.keys.sync(table);
+            self.pad.sync(pad_state);
+            return;
         }
 
         if let Some(web_now) = self.pending_mode_notify.take() {
@@ -815,5 +893,36 @@ mod tests {
         rt.step(&Game::new(&state, 1_950), &no_keys, &idle, 1_950);
         assert_eq!(counters.borrow().closes, 1);
         assert!(surface::is_override_active());
+    }
+
+    #[test]
+    fn wants_control_block_survives_600ms_hitch_and_releases_on_cancel_or_focus_yield() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters }));
+        rt.started = true;
+
+        let no_keys = FakeKeys::new(&[]);
+        let idle = PadState { connected: true, ..Default::default() };
+        surface::set_last_phone_frame_ms_for_test(1_000);
+
+        // Even during a 600 ms frame spike, control block stays TRUE so A/Cross never leaks into
+        // GTA VI's hidden stock Camera app underneath!
+        assert!(rt.wants_control_block(&no_keys, &idle, 1_600));
+
+        // Pressing Circle/B immediately drops control block so the native phone closes.
+        let b_pad = PadState { buttons: pad::BTN_B, connected: true, ..Default::default() };
+        assert!(!rt.wants_control_block(&no_keys, &b_pad, 1_610));
+        assert!(!rt.wants_control_block(&no_keys, &idle, 1_700)); // still within 500 ms closing_until
+
+        // After closing window expires, yielding focus to another PhoneApp stops both control block
+        // and SHM input polling (zero contention with hosted web apps like Syndicate OS).
+        rt.on_focus_event("crime_syndicate");
+        assert!(!rt.wants_control_block(&no_keys, &idle, 2_200));
+        surface::set_last_phone_frame_ms_for_test(2_200);
+        let down = PadState { buttons: pad::BTN_DPAD_DOWN, connected: true, ..Default::default() };
+        rt.poll_nav_fast(&no_keys, &down, 2_200);
+        assert!(shm.drain_nav_codes().is_empty(), "yielded app must not steal SHM inputs");
     }
 }

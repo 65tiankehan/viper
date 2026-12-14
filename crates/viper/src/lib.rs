@@ -104,7 +104,7 @@ pub use entity::{Entity, EntityKind, Object, PoolStats, ScriptHandle};
 pub use vehicle_style::{VehicleCustomItem, VehiclePart, Wheel};
 pub use error::{Error, Result};
 pub use particles::{EffectOptions, LoopedEffect, ParticleEffect};
-pub use events::{Args, GameEvent, ModEvent, RemovedEntity, Value, Zone};
+pub use events::{Args, GameEvent, ModEvent, ModMenuInfo, RemovedEntity, Value, Zone};
 pub use files::{DataFile, DataFileKind};
 pub use fire::Fire;
 pub use game::{Game, Ped, Player, Vehicle};

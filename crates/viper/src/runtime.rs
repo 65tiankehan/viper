@@ -880,7 +880,7 @@ impl Runtime {
     fn deliver(&mut self, now: u64) {
         let profiling = self.profiling();
         let game = Game::new(&self.state, now);
-        let Runtime { handlers, watcher, speech, speech_cfg, .. } = self;
+        let Runtime { handlers, watcher, speech, speech_cfg, phone, .. } = self;
         {
             let (mut raw, lost) = {
                 let mut s = game.state.borrow_mut();
@@ -903,6 +903,11 @@ impl Runtime {
                 if r.name == bus::SPEECH_EVENT {
                     if let Some(w) = crate::speech::Wire::decode(&args, &r.sender) {
                         speech.take(w, &r.sender, now, speech_cfg);
+                    }
+                }
+                if r.name == crate::phone::PHONE_FOCUS_EVENT {
+                    if let (Some(p), Some(target_id)) = (phone.as_mut(), args.str(0)) {
+                        p.on_focus_event(target_id);
                     }
                 }
                 if handlers.on.is_empty() {
