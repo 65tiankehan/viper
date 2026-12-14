@@ -3826,8 +3826,14 @@ fn redraw_state() {
     let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
     if let Some(wv) = wv {
         let script = {
-            let s = state();
-            build_ui_script(&s)
+            let mut s = state();
+            let script = build_ui_script(&s);
+            // Once the page has signaled ready, deliver each toast once so a subsequent state
+            // refresh never resurrects a timed-out or dismissed toast.
+            if script.is_some() && UI_READY.load(Ordering::Relaxed) {
+                s.toast = None;
+            }
+            script
         };
         if let Some(script) = script {
             let _ = wv.evaluate_script(&script);

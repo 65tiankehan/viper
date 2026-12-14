@@ -1774,7 +1774,6 @@ export default function App() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<MarketplaceSort>("default");
   const [frameworkFilter, setFrameworkFilter] = useState<"all" | "viper" | "vise">("all");
-  const [viseExpanded, setViseExpanded] = useState(false);
   const [favoriteMods, setFavoriteMods] = useState<Set<string>>(() => loadFavoriteMods());
   const toggleFavoriteMod = (id: string) => {
     setFavoriteMods((prev) => {
@@ -1895,9 +1894,71 @@ export default function App() {
     setCustomArgsDraft(state.customLaunchArgs ?? "");
   }, [state.customLaunchArgs]);
 
+  const TOAST_DURATION_MS = 4500;
+  const [activeToast, setActiveToast] = useState<{ id: number; text: string } | null>(null);
+  const [toastPaused, setToastPaused] = useState(false);
+  const toastSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const toastRemainingRef = useRef(TOAST_DURATION_MS);
+  const toastStartedAtRef = useRef(0);
+
+  const dismissToast = () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastPaused(false);
+    setActiveToast(null);
+  };
+
+  const triggerToast = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    toastRemainingRef.current = TOAST_DURATION_MS;
+    setToastPaused(false);
+    setActiveToast({ id: ++toastSeqRef.current, text: trimmed });
+  };
+
+  useEffect(() => {
+    if (!activeToast) {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      return;
+    }
+    if (toastPaused) {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      return;
+    }
+    toastStartedAtRef.current = Date.now();
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setActiveToast(null);
+    }, Math.max(0, toastRemainingRef.current));
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, [activeToast, toastPaused]);
+
+  useEffect(() => {
+    if (!state.toast) return;
+    triggerToast(state.toast);
+    setState((prev) => (prev.toast ? { ...prev, toast: null } : prev));
+  }, [state.toast]);
+
   useEffect(() => {
     window.__viperUpdate = (next: LauncherState) => {
-      setState(next);
+      if (next.toast) {
+        triggerToast(next.toast);
+      }
+      setState({ ...next, toast: null });
     };
     window.__viperFilePicked = (target: string, path: string) => {
       if (target === "suggestion_dll" || target === "suggestion_vise") setSugDll(path);
@@ -3205,8 +3266,38 @@ export default function App() {
       <div ref={isOverlay ? overlayShellRef : undefined} className={isOverlay ? "overlay-shell" : "desktop-shell"}>
       <div className="bg-glow bg-glow-1" />
       <div className="bg-glow bg-glow-2" />
-      {/* At the root: inside <main> (z-index 1) the drawer (z-index 2) covered it. */}
-      {state.toast && <div className="toast">{state.toast}</div>}
+      {/* Timed toast anchored near top center so it never covers footer / Apply Changes actions. */}
+      {activeToast && (
+        <div
+          key={activeToast.id}
+          className={`toast ${toastPaused ? "is-paused" : ""}`}
+          role="status"
+          aria-live="polite"
+          onMouseEnter={() => {
+            const elapsed = Date.now() - toastStartedAtRef.current;
+            toastRemainingRef.current = Math.max(0, toastRemainingRef.current - elapsed);
+            setToastPaused(true);
+          }}
+          onMouseLeave={() => {
+            setToastPaused(false);
+          }}
+        >
+          <span
+            className="toast-progress"
+            style={{ animationDuration: `${TOAST_DURATION_MS}ms` }}
+            aria-hidden="true"
+          />
+          <span className="toast-message">{activeToast.text}</span>
+          <button
+            type="button"
+            className="toast-close"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* Left Navigation Drawer */}
       <aside className={`drawer ${drawerOpen ? "open" : "collapsed"}`}>
@@ -5471,11 +5562,16 @@ export default function App() {
                                 : t("app.installed.beta.none")}
                             </small>
                           </span>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(activeMod.betaOptIn)}
-                            onChange={(e) => handleSetBeta(activeMod.storeId!, e.target.checked)}
-                          />
+                          <span className="mini-toggle">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(activeMod.betaOptIn)}
+                              onChange={(e) => handleSetBeta(activeMod.storeId!, e.target.checked)}
+                            />
+                            <span className="toggle-track">
+                              <span className="toggle-thumb" />
+                            </span>
+                          </span>
                         </label>
                       )}
                     </div>
@@ -5597,7 +5693,7 @@ export default function App() {
                   <div className="view-actions">
                     {state.gameDir && (
                       <label
-                        className="mod-beta-default"
+                        className="mini-toggle mod-beta-default"
                         title={t("app.installed.betaDefault.title")}
                       >
                         <input
@@ -5605,7 +5701,10 @@ export default function App() {
                           checked={Boolean(state.betaModsDefault)}
                           onChange={(e) => handleSetBetaDefault(e.target.checked)}
                         />
-                        {t("app.installed.betaDefault")}
+                        <span className="toggle-track">
+                          <span className="toggle-thumb" />
+                        </span>
+                        <span className="toggle-text">{t("app.installed.betaDefault")}</span>
                       </label>
                     )}
                     {state.installedMods.some((m) => m.hasUpdate) && (
@@ -5636,95 +5735,6 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-
-                {state.vise && (
-                  <section className="vise-runtime-card" aria-label="VISE Runtime">
-                    <div className="vise-runtime-head">
-                      <div className="vise-runtime-title-row">
-                        <span className="vise-framework-badge">VISE</span>
-                        <strong>VI Script Extender</strong>
-                        <span className={`step-tag ${state.vise.installed ? "done" : "muted"}`}>
-                          {state.vise.version ? `v${state.vise.version}` : "Not installed yet"}
-                        </span>
-                        {state.vise.updateAvailable && state.vise.latestVersion && (
-                          <span className="step-tag warn">v{state.vise.latestVersion} available</span>
-                        )}
-                        <span className="vise-runtime-sub">
-                          {state.vise.externalDetected
-                            ? "External VISE active (built-in disabled)"
-                            : state.vise.willBoot
-                              ? "Active (auto-loads with game)"
-                              : "Standby (boots automatically when a VISE mod is enabled)"}
-                        </span>
-                      </div>
-                      <div className="vise-runtime-actions">
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          disabled={Boolean(state.viseBusy)}
-                          onClick={() => send({ type: "vise_update" })}
-                        >
-                          {state.viseBusy
-                            ? "Updating…"
-                            : state.vise.installed
-                              ? state.vise.updateAvailable
-                                ? `Update to v${state.vise.latestVersion}`
-                                : "Check VISE Update"
-                              : "Install VISE"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm"
-                          onClick={() => send({ type: "vise_open_folder" })}
-                        >
-                          Open VISE Folder
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm"
-                          onClick={() => setViseExpanded((v) => !v)}
-                        >
-                          {viseExpanded ? "Hide Options" : "Options"}
-                        </button>
-                      </div>
-                    </div>
-                    {viseExpanded && (
-                      <div className="vise-runtime-options">
-                        <label className="vise-opt-row">
-                          <input
-                            type="checkbox"
-                            checked={state.vise.alwaysLoad}
-                            onChange={(e) => send({ type: "vise_set_always_load", enabled: e.target.checked })}
-                          />
-                          <span>
-                            <strong>Always load VISE on game launch</strong>
-                            <small>Even when no user VISE mods are enabled.</small>
-                          </span>
-                        </label>
-                        {state.vise.bundledPlugins.length > 0 && (
-                          <div className="vise-bundled-list">
-                            <span className="vise-bundled-label">Bundled VISE plugins</span>
-                            <div className="vise-bundled-grid">
-                              {state.vise.bundledPlugins.map((bp) => (
-                                <label key={bp.file} className="vise-bundled-chip" title={bp.file === "vise-menu.asi" ? "VISE F4 trainer menu (may overlap VIper's F4 trainer)" : bp.file}>
-                                  <input
-                                    type="checkbox"
-                                    checked={bp.enabled}
-                                    disabled={!bp.present}
-                                    onChange={(e) => send({ type: "vise_toggle_bundled", file: bp.file, enabled: e.target.checked })}
-                                  />
-                                  <span>{bp.file}</span>
-                                  {bp.core && <small>core</small>}
-                                  {bp.file === "vise-menu.asi" && <small>F4</small>}
-                                </label>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                )}
 
                 {state.installedMods.length === 0 ? (
                   <div className="empty-state">

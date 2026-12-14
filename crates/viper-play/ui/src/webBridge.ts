@@ -74,7 +74,10 @@ const picked = new Map<string, File>();
 function push(patch: Partial<LauncherState>) {
   state = { ...state, ...patch };
   (window as unknown as { __VIPER_STATE__: LauncherState }).__VIPER_STATE__ = state;
-  window.__viperUpdate?.(state);
+  if (window.__viperUpdate) {
+    window.__viperUpdate(state);
+    if (state.toast) state = { ...state, toast: null };
+  }
 }
 
 const windowsOnly = (what: string) => push({ toast: `${what} runs on the Windows PC. This is the web preview.` });
