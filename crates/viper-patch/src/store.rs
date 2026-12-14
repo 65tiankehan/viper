@@ -118,9 +118,9 @@ pub fn fetch_published_index(state: &mut State, log: fn(&str)) -> Result<StoreIn
     crate::mirror::first_of(&urls[0], &urls[1..], crate::mirror::falls_back, |u| fetch_index(u, state, log))
 }
 
-/// Whether `m` was built for this VIper's link ABI.
+/// Whether `m` can run on this VIper (matching VIper link ABI, or a VISE mod).
 pub fn runs_here(m: &StoreMod) -> bool {
-    m.abi == ABI_VERSION
+    m.is_vise() || m.abi == ABI_VERSION
 }
 
 /// The published index, checked but without a mods folder's serial to compare (for showing the
@@ -473,7 +473,8 @@ pub fn list(dir: &Path) -> Result<Vec<Listing>, String> {
     let index = fetch_published_index(&mut state, log)?;
     disable_revoked(dir, &index, &mut state, log)?;
     state.save(dir)?;
-    Ok(index
+    let vise_state = crate::vise::StoreState::load(dir);
+    let mut out: Vec<Listing> = index
         .mods
         .into_iter()
         .map(|m| Listing {
@@ -481,7 +482,15 @@ pub fn list(dir: &Path) -> Result<Vec<Listing>, String> {
             compatible: m.abi == ABI_VERSION,
             m,
         })
-        .collect())
+        .collect();
+    for m in index.vise_mods {
+        out.push(Listing {
+            installed: vise_state.installed.get(&m.id).map(|i| i.version.clone()),
+            compatible: true,
+            m,
+        });
+    }
+    Ok(out)
 }
 
 /// Whether `m` matches `query` (case-insensitive, in its id, name, author or description).
@@ -511,6 +520,7 @@ pub fn install(dir: &Path, id: &str, log: fn(&str)) -> Result<String, String> {
     let m = index
         .mods
         .iter()
+        .chain(index.vise_mods.iter())
         .find(|m| m.id == id)
         .ok_or_else(|| match index.replaced.iter().find(|r| r.id == id) {
             Some(r) => format!("{} is now part of `{}`: install that instead", display(r), r.replaced_by),
@@ -545,6 +555,15 @@ fn install_with(
     log: fn(&str),
     fetch: impl FnOnce(&StoreMod) -> Result<Vec<u8>, String>,
 ) -> Result<(), String> {
+    if m.is_vise() {
+        signed::check_vise_mod_file(&m.file)?;
+        log(&format!("downloading VISE mod {} {} ({} KiB)", m.name, m.version, m.size.div_ceil(1024)));
+        let data = fetch(m)?;
+        let cands = crate::vise::candidate_runtime_dirs(dir, &[]);
+        let exts = crate::vise::detect_external_vise(dir, &cands);
+        crate::vise::install_store_mod(dir, &m.id, &m.version, &m.file, &data, &exts)?;
+        return Ok(());
+    }
     signed::check_mod_file(&m.file)?;
     if m.abi != ABI_VERSION {
         return Err(format!(
@@ -650,20 +669,27 @@ pub fn forget_installed(dir: &Path, id: &str, file: &str) -> Result<(), String> 
 /// Removes mod `id`, if the store installed it. Its settings file stays.
 pub fn remove(dir: &Path, id: &str) -> Result<PathBuf, String> {
     let mut state = State::load(dir)?;
-    let i = state
-        .installed
-        .remove(id)
-        .ok_or_else(|| format!("`{id}` was not installed from the store (delete its DLL from the mods folder by hand)"))?;
-    let p = mods::dir(dir).join(&i.file);
-    for f in [p.clone(), disabled_path(&mods::dir(dir), &i.file)] {
-        match std::fs::remove_file(&f) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("cannot delete {}: {e}", f.display())),
+    if let Some(i) = state.installed.remove(id) {
+        let p = mods::dir(dir).join(&i.file);
+        for f in [p.clone(), disabled_path(&mods::dir(dir), &i.file)] {
+            match std::fs::remove_file(&f) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot delete {}: {e}", f.display())),
+            }
         }
+        state.save(dir)?;
+        return Ok(p);
     }
-    state.save(dir)?;
-    Ok(p)
+    let vise_state = crate::vise::StoreState::load(dir);
+    if let Some(v) = vise_state.installed.get(id) {
+        let p = crate::vise::root_dir(dir).join(&v.file);
+        let cands = crate::vise::candidate_runtime_dirs(dir, &[]);
+        let exts = crate::vise::detect_external_vise(dir, &cands);
+        crate::vise::remove_mod(dir, id, &exts)?;
+        return Ok(p);
+    }
+    Err(format!("`{id}` was not installed from the store (delete its file from the mods folder by hand)"))
 }
 
 /// Updates every mod the store installed to the index's version, when that is newer and built for
@@ -773,6 +799,7 @@ mod tests {
             sha256: sha256_hex(data),
             size: data.len() as u64,
             abi: ABI_VERSION,
+            framework: "viper".into(),
             source: String::new(),
             license: String::new(),
             beta: None,
@@ -824,6 +851,7 @@ mod tests {
             expires: u64::MAX,
             serial: 1,
             mods: Vec::new(),
+            vise_mods: Vec::new(),
             replaced: Vec::new(),
             revoked: vec![signed::Revoked {
                 sha256: sha256_hex(b"malicious"),
@@ -867,6 +895,7 @@ mod tests {
             format: signed::FORMAT,
             expires: u64::MAX,
             serial: 1,
+            vise_mods: Vec::new(),
             mods: vec![StoreMod {
                 id: "partner-loot".into(),
                 name: "Partner Loot".into(),

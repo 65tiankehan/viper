@@ -787,6 +787,8 @@ struct Status {
     launcher_started: bool,
     /// The title was held at its entry point until Play ([`attach`]).
     held: bool,
+    /// VISE runtime state: `"disabled"`, `"builtin"`, `"external"`, or `"failed"`.
+    vise_state: &'static str,
     heartbeat: u64,
 }
 
@@ -824,6 +826,10 @@ impl Status {
         }
         o.push_str(",\"state\":");
         json_str(&mut o, self.state);
+        if !self.vise_state.is_empty() {
+            o.push_str(",\"vise_state\":");
+            json_str(&mut o, self.vise_state);
+        }
         o.push_str(&format!(
             ",\"game_build_ok\":{},\"early_registration\":{},\"hooked_after_imports\":{},\"from_viper\":{},\"launcher_started\":{},\"held\":{}",
             self.game_build_ok, self.early_registration, self.hooked_after_imports, self.from_viper, self.launcher_started, self.held
@@ -1148,6 +1154,10 @@ fn run() -> u32 {
     };
     log!("{} checked: every signature matches ({} ms)", b.name, now_ms() - t1);
 
+    // Boot built-in VISE (or detect & yield to an external VISE like VODKA) right as the
+    // verified game image is ready, before the title executes.
+    st.vise_state = vise::maybe_boot_on_start(&s.home);
+
     // 4. The code page.
     let site = (base + b.input_dispatch.site.rva as usize) as u64;
     let esite = (base + b.early_dispatch.site.rva as usize) as u64;
@@ -1311,6 +1321,7 @@ fn run() -> u32 {
         if now_ms() >= next_beat {
             next_beat = now_ms() + 5000;
             st.mods_loaded = hot::live_mods_snapshot().into_iter().map(|m| m.file).collect();
+            st.vise_state = vise::state_str();
             st.write(&status_dir);
         }
         if !bound_logged && vl::slot_is_bound(unsafe { core::ptr::read_volatile(imports[0] as *const u64) }, game::SIZE_OF_IMAGE) {
@@ -1344,6 +1355,7 @@ fn run() -> u32 {
     loop {
         unsafe { Sleep(5000) };
         st.mods_loaded = hot::live_mods_snapshot().into_iter().map(|m| m.file).collect();
+        st.vise_state = vise::state_str();
         st.write(&status_dir);
     }
 }
@@ -1351,6 +1363,7 @@ fn run() -> u32 {
 mod attach;
 mod hot;
 mod ipc;
+mod vise;
 
 /// The entry point: nothing happens before `viper_core_start`.
 #[no_mangle]

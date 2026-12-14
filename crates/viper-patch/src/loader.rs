@@ -437,6 +437,9 @@ pub struct StatusFile {
     pub mods_loaded: Vec<String>,
     pub mods_refused: Vec<RefusedMod>,
     pub legacy_paths: Vec<String>,
+    /// VISE state in this game process: `"builtin"`, `"external"`, `"disabled"`, or `"failed"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vise_state: Option<String>,
     /// Filled by the launcher: the core's heartbeat is fresh (the game is running).
     #[serde(skip_deserializing)]
     pub live: bool,
@@ -1010,7 +1013,7 @@ pub fn runtime_beside_launcher(exe: &Path) -> Option<PathBuf> {
 }
 
 /// Reads `paths.larpExe` from VODKA Launcher's `launcher-config.json`, if present.
-fn vodka_launcher_config_exe(config_path: &Path) -> Option<PathBuf> {
+pub fn vodka_launcher_config_exe(config_path: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(config_path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let p = v.get("paths")?.get("larpExe")?.as_str()?.trim();

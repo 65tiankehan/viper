@@ -836,9 +836,24 @@ pub fn apply_changes_from_disk(mods_dir: &str, cache_dir: &str, home: &str) -> A
 }
 
 /// Extension hook called at the end of every `apply_changes` request (on the IPC thread).
-/// Sibling loaders (e.g. `vise::apply_changes`) wire in here without touching `hot.rs` internals.
-#[inline]
-fn on_apply_changes_ext(_home: &str, _report: &mut ApplyReport) {}
+/// Wires native VISE live plugin reload and mid-session lazy bootstrap into "Apply Changes".
+fn on_apply_changes_ext(home: &str, report: &mut ApplyReport) {
+    match crate::vise::apply_changes(home) {
+        crate::vise::ApplyOutcome::NoOp => {}
+        crate::vise::ApplyOutcome::BootedBuiltin => {
+            report.loaded.push(String::from("VISE (built-in)"));
+        }
+        crate::vise::ApplyOutcome::ReloadedBuiltin => {
+            report.reloaded.push(String::from("VISE plugins"));
+        }
+        crate::vise::ApplyOutcome::ReloadedExternal => {
+            report.reloaded.push(String::from("VISE plugins (external)"));
+        }
+        crate::vise::ApplyOutcome::Failed(code) => {
+            report.failed.push((String::from("VISE"), format!("error {code}")));
+        }
+    }
+}
 
 fn execute_plan_on_hook_thread(plan: ApplyPlan) -> ApplyReport {
     let mut report = ApplyReport {

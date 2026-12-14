@@ -22,6 +22,7 @@ pub mod rollback;
 pub mod signed;
 pub mod store;
 pub mod update;
+pub mod vise;
 
 use pe::{dir, fail, hex, Error, Pe, Result};
 use viper_layout::{Build, Image, Mismatch, IMPORTS, SECTION_NAME};
