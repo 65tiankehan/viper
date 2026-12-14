@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Salasanat eivät täsmää.",
   "app.account.createTitle": "Luo VIper-tili",
   "app.account.signInTitle": "Kirjaudu VIperiin",
-  "app.account.why": "viper-mods.com-tilisi: osta maksullisia modeja ja asenna ne mille tahansa tietokoneelle. Vain käyttäjänimi ja salasana, ei sähköpostia.",
+  "app.account.why": "Kirjaudu sisään viper-mods.com-tililläsi. Vain käyttäjänimi ja salasana, ei sähköpostia.",
   "app.account.username": "Käyttäjänimi",
   "app.account.password": "Salasana",
   "app.account.repeatPassword": "Toista salasana",

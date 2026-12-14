@@ -452,7 +452,7 @@
   "app.account.passwordsDiffer": "Hesla se neshodují.",
   "app.account.createTitle": "Vytvořit účet VIper",
   "app.account.signInTitle": "Přihlásit se do VIper",
-  "app.account.why": "Tvůj účet viper-mods.com: kupuj placené mody a instaluj je na jakékoli PC. Jen uživatelské jméno a heslo, žádný e-mail.",
+  "app.account.why": "Přihlas se svým účtem viper-mods.com. Jen uživatelské jméno a heslo, žádný e-mail.",
   "app.account.username": "Uživatelské jméno",
   "app.account.password": "Heslo",
   "app.account.repeatPassword": "Zopakuj heslo",

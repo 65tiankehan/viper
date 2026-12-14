@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Las contraseñas no coinciden.",
   "app.account.createTitle": "Crear una cuenta de VIper",
   "app.account.signInTitle": "Iniciar sesión en VIper",
-  "app.account.why": "Tu cuenta de viper-mods.com: compra mods de pago e instálalos en cualquier PC. Solo usuario y contraseña, sin correo.",
+  "app.account.why": "Inicia sesión con tu cuenta de viper-mods.com. Solo usuario y contraseña, sin correo.",
   "app.account.username": "Nombre de usuario",
   "app.account.password": "Contraseña",
   "app.account.repeatPassword": "Repetir contraseña",

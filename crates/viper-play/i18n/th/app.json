@@ -436,7 +436,7 @@
   "app.account.passwordsDiffer": "รหัสผ่านไม่ตรงกัน",
   "app.account.createTitle": "สร้างบัญชี VIper",
   "app.account.signInTitle": "ลงชื่อเข้าใช้ VIper",
-  "app.account.why": "บัญชี viper-mods.com ของคุณ: ซื้อม็อดแบบเสียเงินและติดตั้งบนพีซีเครื่องไหนก็ได้ ใช้แค่ชื่อผู้ใช้และรหัสผ่าน ไม่ต้องใช้อีเมล",
+  "app.account.why": "ลงชื่อเข้าใช้ด้วยบัญชี viper-mods.com ของคุณ ใช้แค่ชื่อผู้ใช้และรหัสผ่าน ไม่ต้องใช้อีเมล",
   "app.account.username": "ชื่อผู้ใช้",
   "app.account.password": "รหัสผ่าน",
   "app.account.repeatPassword": "ใส่รหัสผ่านอีกครั้ง",

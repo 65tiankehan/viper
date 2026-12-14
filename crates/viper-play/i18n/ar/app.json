@@ -476,7 +476,7 @@
   "app.account.passwordsDiffer": "كلمتا المرور غير متطابقتين.",
   "app.account.createTitle": "إنشاء حساب VIper",
   "app.account.signInTitle": "تسجيل الدخول إلى VIper",
-  "app.account.why": "حسابك على viper-mods.com: اشترِ مودات مدفوعة وثبّتها على أي كمبيوتر. اسم مستخدم وكلمة مرور فقط، بلا بريد إلكتروني.",
+  "app.account.why": "سجّل الدخول بحسابك على viper-mods.com. اسم مستخدم وكلمة مرور فقط، بلا بريد إلكتروني.",
   "app.account.username": "اسم المستخدم",
   "app.account.password": "كلمة المرور",
   "app.account.repeatPassword": "أعد كتابة كلمة المرور",

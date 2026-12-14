@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Passordene er ikke like.",
   "app.account.createTitle": "Opprett en VIper-konto",
   "app.account.signInTitle": "Logg på VIper",
-  "app.account.why": "Din viper-mods.com-konto: kjøp betalte moder og installer dem på hvilken som helst PC. Bare brukernavn og passord, ingen e-post.",
+  "app.account.why": "Logg inn med din viper-mods.com-konto. Bare brukernavn og passord, ingen e-post.",
   "app.account.username": "Brukernavn",
   "app.account.password": "Passord",
   "app.account.repeatPassword": "Gjenta passordet",

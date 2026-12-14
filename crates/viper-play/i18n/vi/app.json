@@ -436,7 +436,7 @@
   "app.account.passwordsDiffer": "Mật khẩu không khớp.",
   "app.account.createTitle": "Tạo tài khoản VIper",
   "app.account.signInTitle": "Đăng nhập VIper",
-  "app.account.why": "Tài khoản viper-mods.com của bạn: mua mod trả phí và cài trên bất kỳ PC nào. Chỉ cần tên người dùng và mật khẩu, không cần email.",
+  "app.account.why": "Đăng nhập bằng tài khoản viper-mods.com của bạn. Chỉ cần tên người dùng và mật khẩu, không cần email.",
   "app.account.username": "Tên người dùng",
   "app.account.password": "Mật khẩu",
   "app.account.repeatPassword": "Nhập lại mật khẩu",

@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Şifreler eşleşmiyor.",
   "app.account.createTitle": "VIper hesabı oluştur",
   "app.account.signInTitle": "VIper'a giriş yap",
-  "app.account.why": "viper-mods.com hesabın: ücretli modlar satın al ve onları herhangi bir bilgisayara yükle. Sadece kullanıcı adı ve şifre, e-posta yok.",
+  "app.account.why": "viper-mods.com hesabınla giriş yap. Sadece kullanıcı adı ve şifre, e-posta gerekmez.",
   "app.account.username": "Kullanıcı adı",
   "app.account.password": "Şifre",
   "app.account.repeatPassword": "Şifreyi tekrarla",

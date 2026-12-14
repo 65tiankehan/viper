@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Οι κωδικοί δεν ταιριάζουν.",
   "app.account.createTitle": "Δημιουργία λογαριασμού VIper",
   "app.account.signInTitle": "Σύνδεση στο VIper",
-  "app.account.why": "Ο λογαριασμός σου στο viper-mods.com: αγόρασε επί πληρωμή mods και εγκατέστησέ τα σε οποιονδήποτε υπολογιστή. Μόνο όνομα χρήστη και κωδικός, χωρίς email.",
+  "app.account.why": "Συνδέσου με τον λογαριασμό σου στο viper-mods.com. Μόνο όνομα χρήστη και κωδικός, χωρίς email.",
   "app.account.username": "Όνομα χρήστη",
   "app.account.password": "Κωδικός",
   "app.account.repeatPassword": "Επανάληψη κωδικού",

@@ -436,7 +436,7 @@
   "app.account.passwordsDiffer": "两次输入的密码不一致。",
   "app.account.createTitle": "创建 VIper 账号",
   "app.account.signInTitle": "登录 VIper",
-  "app.account.why": "你的 viper-mods.com 账号：购买付费模组，并在任何电脑上安装。只需用户名和密码，无需邮箱。",
+  "app.account.why": "使用你的 viper-mods.com 账号登录。只需用户名和密码，无需邮箱。",
   "app.account.username": "用户名",
   "app.account.password": "密码",
   "app.account.repeatPassword": "重复密码",

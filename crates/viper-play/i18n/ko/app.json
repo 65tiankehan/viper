@@ -436,7 +436,7 @@
   "app.account.passwordsDiffer": "비밀번호가 일치하지 않습니다.",
   "app.account.createTitle": "VIper 계정 만들기",
   "app.account.signInTitle": "VIper 로그인",
-  "app.account.why": "viper-mods.com 계정: 유료 모드를 구매하고 어느 PC에서나 설치하세요. 사용자 이름과 비밀번호만 있으면 되고 이메일은 필요 없습니다.",
+  "app.account.why": "viper-mods.com 계정으로 로그인하세요. 사용자 이름과 비밀번호만 있으면 되고 이메일은 필요 없습니다.",
   "app.account.username": "사용자 이름",
   "app.account.password": "비밀번호",
   "app.account.repeatPassword": "비밀번호 확인",

@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "Lösenorden stämmer inte överens.",
   "app.account.createTitle": "Skapa ett VIper-konto",
   "app.account.signInTitle": "Logga in på VIper",
-  "app.account.why": "Ditt viper-mods.com-konto: köp betalmoddar och installera dem på vilken dator som helst. Bara användarnamn och lösenord, ingen e-post.",
+  "app.account.why": "Logga in med ditt viper-mods.com-konto. Bara användarnamn och lösenord, ingen e-post.",
   "app.account.username": "Användarnamn",
   "app.account.password": "Lösenord",
   "app.account.repeatPassword": "Upprepa lösenordet",

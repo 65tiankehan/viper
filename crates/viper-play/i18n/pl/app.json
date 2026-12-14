@@ -460,7 +460,7 @@
   "app.account.passwordsDiffer": "Hasła nie są takie same.",
   "app.account.createTitle": "Utwórz konto VIper",
   "app.account.signInTitle": "Zaloguj się do VIper",
-  "app.account.why": "Twoje konto viper-mods.com: kupuj płatne mody i instaluj je na dowolnym komputerze. Tylko nazwa użytkownika i hasło, bez e-maila.",
+  "app.account.why": "Zaloguj się na swoje konto viper-mods.com. Tylko nazwa użytkownika i hasło, bez e-maila.",
   "app.account.username": "Nazwa użytkownika",
   "app.account.password": "Hasło",
   "app.account.repeatPassword": "Powtórz hasło",

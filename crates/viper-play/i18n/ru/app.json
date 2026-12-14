@@ -460,7 +460,7 @@
   "app.account.passwordsDiffer": "Пароли не совпадают.",
   "app.account.createTitle": "Создать аккаунт VIper",
   "app.account.signInTitle": "Вход в VIper",
-  "app.account.why": "Ваш аккаунт viper-mods.com: покупайте платные моды и устанавливайте их на любом ПК. Только имя пользователя и пароль, без почты.",
+  "app.account.why": "Войдите в свой аккаунт viper-mods.com. Только имя пользователя и пароль, без почты.",
   "app.account.username": "Имя пользователя",
   "app.account.password": "Пароль",
   "app.account.repeatPassword": "Повторите пароль",

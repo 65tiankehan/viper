@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "पासवर्ड मेल नहीं खाते।",
   "app.account.createTitle": "VIper अकाउंट बनाएँ",
   "app.account.signInTitle": "VIper में साइन इन करें",
-  "app.account.why": "आपका viper-mods.com अकाउंट: पेड मॉड खरीदें और उन्हें किसी भी PC पर इंस्टॉल करें। सिर्फ़ यूज़रनेम और पासवर्ड, कोई ईमेल नहीं।",
+  "app.account.why": "अपने viper-mods.com अकाउंट से साइन इन करें। सिर्फ़ यूज़रनेम और पासवर्ड, कोई ईमेल नहीं।",
   "app.account.username": "यूज़रनेम",
   "app.account.password": "पासवर्ड",
   "app.account.repeatPassword": "पासवर्ड दोबारा डालें",

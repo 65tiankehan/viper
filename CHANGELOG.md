@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.10 - 2026-12-14
+> Cleaned up the VIper account sign-in dialog copy across all 29 languages and simplified the Marketplace header so the sign-in flow stays focused on your VIper account.
+
+- **Cleaner account sign-in copy (all 29 languages)**: updated the sign-in and account-creation dialog subtitle to simply explain signing in with your `viper-mods.com` username and password (no email needed), and removed the redundant header action from the Marketplace toolbar.
+
 ## v0.3.9 - 2026-12-13
 > Automatic crash report and session log uploads now have their own dedicated **Autosend Crash Reports & Logs** toggle right below **Become Beta Tester**, so anyone can opt in or out independently of the beta release channel. Also fixes multiplayer menu key remapping (`mp_menu` vs `menu`) and adds support for Slash/OEM keys.
 

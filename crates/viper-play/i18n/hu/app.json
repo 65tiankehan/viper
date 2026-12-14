@@ -444,7 +444,7 @@
   "app.account.passwordsDiffer": "A jelszavak nem egyeznek.",
   "app.account.createTitle": "VIper-fiók létrehozása",
   "app.account.signInTitle": "Bejelentkezés a VIperbe",
-  "app.account.why": "A viper-mods.com-fiókod: vásárolj fizetős modokat, és telepítsd őket bármelyik gépre. Csak felhasználónév és jelszó, e-mail nélkül.",
+  "app.account.why": "Jelentkezz be a viper-mods.com-fiókoddal. Csak felhasználónév és jelszó, e-mail nélkül.",
   "app.account.username": "Felhasználónév",
   "app.account.password": "Jelszó",
   "app.account.repeatPassword": "Jelszó újra",

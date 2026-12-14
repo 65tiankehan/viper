@@ -4462,7 +4462,6 @@ export default function App() {
               </div>
               <div className="view-actions">
                 <AccountChip account={state.account} onSignIn={openAccount} />
-                {(state.purchases?.paid.length ?? 0) > 0 && <RefreshPurchasesButton purchases={state.purchases} />}
                 {hasUpgrades && (
                   <button
                     type="button"
