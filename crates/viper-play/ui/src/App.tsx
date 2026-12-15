@@ -60,8 +60,10 @@ export interface StoreModItem {
   closedSource?: boolean;
   license: string;
   minViperVersion?: string | null;
-  /** Mod framework: "viper" (default) or "vise" (.asi / .luau / .zip). */
-  framework?: "viper" | "vise" | string;
+  /** Mod framework: "viper" (default), "vise" (.asi / .luau / .zip), or "external". */
+  framework?: "viper" | "vise" | "external" | string;
+  /** Developer download/repository URL for external (non-VIper) catalog entries. */
+  externalUrl?: string;
   downloads?: number;
   tags?: string[];
   installed: string | null;
@@ -1779,7 +1781,7 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<MarketplaceStatusFilter>("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<MarketplaceSort>("default");
-  const [frameworkFilter, setFrameworkFilter] = useState<"all" | "viper" | "vise">("all");
+  const [frameworkFilter, setFrameworkFilter] = useState<"all" | "viper" | "vise" | "external">("all");
   const [favoriteMods, setFavoriteMods] = useState<Set<string>>(() => loadFavoriteMods());
   const toggleFavoriteMod = (id: string) => {
     setFavoriteMods((prev) => {
@@ -1804,9 +1806,18 @@ export default function App() {
     setSelectedTag(null);
   };
   const [inspectStoreId, setInspectStoreId] = useState<string | null>(null);
+  const [externalPromptMod, setExternalPromptMod] = useState<StoreModItem | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const openAccount = useCallback(() => setAccountOpen(true), []);
   const closeAccount = useCallback(() => setAccountOpen(false), []);
+  useEffect(() => {
+    if (!externalPromptMod) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExternalPromptMod(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [externalPromptMod]);
   // The mod details scroll inside the dialog: focus its body on open so the wheel, arrows,
   // Page Up/Down and Space scroll it straight away, and Escape closes it.
   const inspectBodyRef = useRef<HTMLDivElement | null>(null);
@@ -1815,11 +1826,11 @@ export default function App() {
     inspectBodyRef.current?.scrollTo({ top: 0 });
     inspectBodyRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setInspectStoreId(null);
+      if (e.key === "Escape" && !externalPromptMod) setInspectStoreId(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [inspectStoreId]);
+  }, [inspectStoreId, externalPromptMod]);
   const [selectedMod, setSelectedMod] = useState<string | null>(null);
   const [rawMode, setRawMode] = useState(false);
   const [draftConfig, setDraftConfig] = useState("");
@@ -2655,7 +2666,37 @@ export default function App() {
     }
   };
 
+  const isExternalMod = (m: Pick<StoreModItem, "framework">) =>
+    (m.framework || "viper").trim().toLowerCase() === "external";
+
+  const externalModUrl = (m: Pick<StoreModItem, "externalUrl" | "source">): string => {
+    const raw = String(m.externalUrl || m.source || "").trim();
+    return /^https?:\/\/[^\s"'<>]+$/i.test(raw) ? raw : "";
+  };
+
+  const formatExternalLinkLabel = (url: string): string => {
+    try {
+      const u = new URL(url);
+      const host = u.hostname.replace(/^www\./i, "");
+      const parts = u.pathname.split("/").filter(Boolean);
+      if (host.toLowerCase() === "github.com" && parts.length >= 2) {
+        return `GitHub · ${parts[0]}/${parts[1]}`;
+      }
+      if (parts.length >= 1) {
+        return `${host}/${parts.slice(0, 2).join("/")}`;
+      }
+      return host;
+    } catch {
+      return "Developer Link";
+    }
+  };
+
   const handleStoreInstall = (id: string) => {
+    const mod = state.storeMods.find((x) => x.id === id);
+    if (mod && isExternalMod(mod)) {
+      setExternalPromptMod(mod);
+      return;
+    }
     if (!state.gameDir) {
       requireGameDir();
       return;
@@ -3194,19 +3235,24 @@ export default function App() {
           : searchMatchedStore.filter((m) => !isOfficialViperMod(m));
     if (frameworkFilter === "all") return byCreator;
     return byCreator.filter((m) => {
-      const isVise = (m.framework || "viper").toLowerCase() === "vise";
-      return frameworkFilter === "vise" ? isVise : !isVise;
+      const fw = (m.framework || "viper").trim().toLowerCase();
+      if (frameworkFilter === "vise") return fw === "vise";
+      if (frameworkFilter === "external") return fw === "external";
+      return fw !== "vise" && fw !== "external";
     });
   }, [searchMatchedStore, creatorFilter, frameworkFilter]);
 
   const frameworkCounts = useMemo(() => {
     let viper = 0;
     let vise = 0;
+    let external = 0;
     for (const m of searchMatchedStore) {
-      if ((m.framework || "viper").toLowerCase() === "vise") vise++;
+      const fw = (m.framework || "viper").trim().toLowerCase();
+      if (fw === "vise") vise++;
+      else if (fw === "external") external++;
       else viper++;
     }
-    return { all: searchMatchedStore.length, viper, vise };
+    return { all: searchMatchedStore.length, viper, vise, external };
   }, [searchMatchedStore]);
 
   const statusCounts = useMemo(() => {
@@ -5041,6 +5087,17 @@ export default function App() {
                     VISE
                   </button>
                 )}
+                {frameworkCounts.external > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={frameworkFilter === "external"}
+                    className={`marketplace-tag-pill ${frameworkFilter === "external" ? "active" : ""}`}
+                    onClick={() => setFrameworkFilter(frameworkFilter === "external" ? "all" : "external")}
+                  >
+                    External
+                  </button>
+                )}
               </div>
             </div>
 
@@ -5207,13 +5264,15 @@ export default function App() {
                             <PriceChip paid={paid} owned={ownsMod(state.purchases, m.id)} />
                           </div>
                         )}
-                        <span
-                          className="dl-badge"
-                          title={tn("app.marketplace.downloads", m.downloads || 0)}
-                        >
-                          <DownloadIcon />
-                          {formatCount(m.downloads)}
-                        </span>
+                        {!(isExternalMod(m) && !(m.downloads || 0)) && (
+                          <span
+                            className="dl-badge"
+                            title={tn("app.marketplace.downloads", m.downloads || 0)}
+                          >
+                            <DownloadIcon />
+                            {formatCount(m.downloads)}
+                          </span>
+                        )}
                         <div className="mod-poster-scrim" />
                       </div>
                       <div className="mod-poster-footer">
@@ -5229,6 +5288,11 @@ export default function App() {
                             {(m.framework || "viper").toLowerCase() === "vise" && (
                               <span className="vise-framework-badge" title="VISE mod (managed automatically by VIper)">
                                 VISE
+                              </span>
+                            )}
+                            {isExternalMod(m) && (
+                              <span className="external-framework-badge" title="External mod (install directly from developer)">
+                                External
                               </span>
                             )}
                           </div>
@@ -5247,6 +5311,7 @@ export default function App() {
               const busy = state.storeBusyId === m.id;
               const comingSoon = isComingSoon(m);
               const maintenance = isMaintenanceRequired(m);
+              const external = isExternalMod(m);
               const needsUpdate = Boolean(m.installed && wantsUpdate(m.installed, m.version));
               const author = normalizeAuthors(m);
               const isFav = favoriteMods.has(m.id);
@@ -5281,13 +5346,22 @@ export default function App() {
                               {t("app.marketplace.official")}
                             </span>
                           )}
+                          {external && (
+                            <span className="external-framework-badge" title="External mod (install directly from developer)">
+                              External
+                            </span>
+                          )}
                           {paid && <PriceChip paid={paid} owned={owned} />}
                           <span>·</span>
                           <span>v{m.version}</span>
-                          <span>·</span>
-                          <span>{tn("app.marketplace.downloads", m.downloads || 0)}</span>
-                          <span>·</span>
-                          <span>{formatSize(m.size)}</span>
+                          {!external && (
+                            <>
+                              <span>·</span>
+                              <span>{tn("app.marketplace.downloads", m.downloads || 0)}</span>
+                              <span>·</span>
+                              <span>{formatSize(m.size)}</span>
+                            </>
+                          )}
                           {m.license && (
                             <>
                               <span>·</span>
@@ -5347,7 +5421,7 @@ export default function App() {
                         ))}
                       </div>
                     )}
-                    {!comingSoon && !maintenance && !state.gameDir && (
+                    {!comingSoon && !maintenance && !external && !state.gameDir && (
                       <div className="needs-game-notice">
                         {t("app.gameDir.needed")}
                       </div>
@@ -5383,6 +5457,14 @@ export default function App() {
                           disabled
                         >
                           {t("app.marketplace.maintenanceRequired")}
+                        </button>
+                      ) : external ? (
+                        <button
+                          type="button"
+                          className="btn-play btn-sm"
+                          onClick={() => setExternalPromptMod(m)}
+                        >
+                          {t("app.marketplace.install")}
                         </button>
                       ) : !m.compatible ? (
                         <button
@@ -5437,6 +5519,55 @@ export default function App() {
                           onClick={() => handleStoreInstall(m.id)}
                         >
                           {busy ? t("app.marketplace.installing") : t("app.marketplace.install")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {externalPromptMod && (() => {
+              const devUrl = externalModUrl(externalPromptMod);
+              const devLabel = devUrl ? formatExternalLinkLabel(devUrl) : "Developer Link";
+              return (
+                <div className="modal-backdrop external-install-backdrop" onClick={() => setExternalPromptMod(null)}>
+                  <div
+                    className="modal-card external-install-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={externalPromptMod.name}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="external-install-head">
+                      <h3>{externalPromptMod.name}</h3>
+                      <span className="external-framework-badge">External</span>
+                    </div>
+                    <p className="external-install-msg">
+                      This mod doesn&apos;t support VIper yet. Install it directly from developer
+                    </p>
+                    {devUrl && <div className="external-install-url">{devUrl}</div>}
+                    <div className="modal-actions">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => setExternalPromptMod(null)}
+                      >
+                        {t("app.common.close")}
+                      </button>
+                      {devUrl && (
+                        <button
+                          type="button"
+                          className="btn-play btn-sm"
+                          onClick={() => {
+                            if (isNative) {
+                              send({ type: "open_url", url: devUrl });
+                            } else {
+                              window.open(devUrl, "_blank", "noopener,noreferrer");
+                            }
+                          }}
+                        >
+                          Open {devLabel}
                         </button>
                       )}
                     </div>

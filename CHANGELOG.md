@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.9 - 2026-12-15
+> Adds Marketplace support for `External` (non-VIper) mods: they now display an **External** badge and filter chip, and clicking **Install** opens a clear popup linking directly to the developer's download page.
+
+- **External mods in Marketplace**: supports `framework: "external"` catalog entries with an **External** badge and filter chip on store cards and the detail modal, plus a developer-install popup ("This mod doesn't support VIper yet. Install it directly from developer") that opens safe `https://`/`http://` developer links in your browser via `OpenUrl`.
+
 ## v0.3.11-beta.8 - 2026-12-15
 > You can now mark any key or chord as **Reserved** in Key Bindings so auto-assign and manual key capture never land on keys used by external tools or other mods — and `F1` (reserved by default for VIctory's overlay) is now toggleable too.
 

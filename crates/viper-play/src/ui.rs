@@ -433,6 +433,13 @@ const VICTORY_URL: &str = "https://github.com/Marvisak/VIctory";
 const REPO_URL: &str = "https://gitlab.com/viper-mods-group/viper";
 const DISCORD_URL: &str = "https://discord.gg/4hbkVNgXy";
 
+/// Checks whether a URL from the UI is safe to hand to `explorer.exe`.
+fn is_safe_open_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    (trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+        && !trimmed.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"' || c == '\'')
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UiDownload {
@@ -553,9 +560,12 @@ struct UiStoreMod {
     license: String,
     #[serde(default)]
     min_viper_version: Option<String>,
-    /// Mod framework: `"viper"` (default) or `"vise"` (`.asi` / `.luau` / `.zip`).
+    /// Mod framework: `"viper"` (default), `"vise"` (`.asi` / `.luau` / `.zip`), or `"external"`.
     #[serde(default = "default_viper_framework")]
     framework: String,
+    /// Developer download/repository link for `"external"` catalog entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external_url: Option<String>,
     /// Downloads so far (the marketplace counts them; the catalog comes most downloaded first).
     #[serde(default)]
     downloads: u64,
@@ -618,6 +628,10 @@ struct UiBuild {
 impl UiStoreMod {
     fn is_vise(&self) -> bool {
         self.framework.eq_ignore_ascii_case("vise")
+    }
+
+    fn is_external(&self) -> bool {
+        self.framework.eq_ignore_ascii_case("external")
     }
 
     /// The version of its stable release (the catalog's, also while the beta stands in).
@@ -2185,6 +2199,9 @@ fn install_from_cloudflare(game_dir: &Path, id: &str, cached: Option<UiStoreMod>
     // Always fetch the live catalog first so Update/Reinstall never installs a stale cached build.
     let m = fresh_catalog_mod(game_dir, id, cached)?;
     let validate_mod = |m: &UiStoreMod| -> Result<(), String> {
+        if m.is_external() {
+            return Err("This mod doesn't support VIper yet. Install it directly from developer.".into());
+        }
         if m.is_vise() {
             viper_patch::signed::check_vise_mod_file(&m.file)
                 .map_err(|_| tr!("native.mods.invalidFileName", file = m.file))?;
@@ -2558,6 +2575,9 @@ fn mark_installed(game_dir: &Path, mods: &mut [UiStoreMod]) {
             if viper_patch::signed::is_newer(min_v, env!("CARGO_PKG_VERSION")) {
                 m.compatible = false;
             }
+        }
+        if m.is_external() {
+            continue;
         }
         if m.is_vise() {
             if let Some(inst) = vise_state.installed.get(&m.id) {
@@ -5476,9 +5496,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             DestroyWindow(hwnd);
         },
         IpcAction::OpenUrl { url } => {
-            let allowed = url.starts_with("https://")
-                && !url.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
-            if allowed {
+            if is_safe_open_url(&url) {
                 overlay_hide_for_external(hwnd);
                 let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
             }
@@ -7647,6 +7665,7 @@ mod supersede_tests {
             sha256: sha.to_string().repeat(64),
             size: 3,
             abi,
+            framework: "viper".into(),
             source: String::new(),
             license: String::new(),
             beta: None,
@@ -7659,6 +7678,7 @@ mod supersede_tests {
             expires: 0,
             serial: 1,
             mods: vec![m("ok", abi_here, '1'), m("old", abi_here + 99, '2'), m("bad", abi_here, '3')],
+            vise_mods: Vec::new(),
             revoked: vec![viper_patch::signed::Revoked { sha256: "3".repeat(64), reason: "r".into() }],
             replaced: Vec::new(),
         };
@@ -8241,6 +8261,41 @@ mod supersede_tests {
         assert!(!viper_patch::store::State::load(&game).unwrap().installed.contains_key("dive-and-shoot"));
 
         let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn external_mod_deserializes_and_is_never_marked_installed_and_open_url_validates() {
+        let raw = r#"{
+            "id": "ext-demo",
+            "name": "External Demo",
+            "version": "1.0.0",
+            "author": { "name": "Dev" },
+            "description": "Hosted externally.",
+            "file": "",
+            "url": "",
+            "sha256": "",
+            "size": 0,
+            "abi": 0,
+            "framework": "external",
+            "externalUrl": "https://github.com/dev/ext-demo/releases",
+            "source": "https://github.com/dev/ext-demo/releases"
+        }"#;
+        let m: UiStoreMod = serde_json::from_str(raw).expect("external UiStoreMod must deserialize");
+        assert!(m.is_external());
+        assert_eq!(m.external_url.as_deref(), Some("https://github.com/dev/ext-demo/releases"));
+
+        let game = tmp_game("ext-mod-mark");
+        let mut mods = vec![m];
+        mark_installed(&game, &mut mods);
+        assert_eq!(mods[0].installed, None);
+        let _ = std::fs::remove_dir_all(&game);
+
+        assert!(is_safe_open_url("https://github.com/dev/ext-demo/releases"));
+        assert!(is_safe_open_url("http://dev.example.org/mod"));
+        assert!(!is_safe_open_url("javascript:alert(1)"));
+        assert!(!is_safe_open_url("file:///C:/Windows/cmd.exe"));
+        assert!(!is_safe_open_url("https://example.com/a b"));
+        assert!(!is_safe_open_url("https://example.com/\"bad\""));
     }
 }
 

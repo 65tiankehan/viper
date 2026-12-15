@@ -271,7 +271,9 @@ async function handle(msg: Record<string, any>) {
       return;
     }
     case "open_url":
-      window.open(msg.url, "_blank", "noopener");
+      if (/^https?:\/\//i.test(String(msg.url || "").trim())) {
+        window.open(msg.url, "_blank", "noopener,noreferrer");
+      }
       return;
     case "pick_file":
       return pickFile(msg.target);
