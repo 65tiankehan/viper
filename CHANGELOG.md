@@ -6,6 +6,15 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11 - 2026-12-15
+> VIper now lives inside the game: press `F10` (or your custom hotkey) in-game to open the full VIper overlay with live mod hot-reload, toggleable Reserved Keys, External Marketplace mods with runtime compatibility pills, and automatic attachment to any supported runtime.
+
+- **In-game VIper overlay & live hot-reload**: press `F10` (configurable in Key Bindings) while playing to open the full VIper launcher UI directly over the game, browse/install/toggle mods, and apply changes live without restarting.
+- **Direct-runtime attachment**: VIper automatically attaches to games started directly from Darner, VODKA, LARP, VIctory, ReVIctory, FoxHound, and Ocean Drive, and cleanly supervises single-instance 3D phone surfaces (`viper-cef-host.exe`).
+- **Marketplace improvements**: added External (non-VIper) mods with runtime compatibility pills and direct developer links, plus **Coming in vX.Y.Z** gating for mods targeting upcoming VIper releases.
+- **Toggleable Reserved Keys**: reserve any key or chord in Key Bindings (with `F1` toggleable) so auto-assign and key capture never conflict with external overlays or tools.
+- **Launcher UI & crash-screen polish**: fixed Choose Runtime modal stacking behind the sidebar, kept the sidebar footer visible at 700px height, added a one-click **Play Again** button on crash screens, and improved Beta Tester diagnostic log uploads.
+
 ## v0.3.11-beta.13 - 2026-12-15
 > Fixes Choose Runtime modal clipping behind the sidebar, keeps the Become Beta Tester button visible at 700px height, adds a Play Again button on the post-crash screen, and adds automatic UI layout, modal, and runtime-proxy diagnostics to Beta Tester logs.
 
