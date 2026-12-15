@@ -696,6 +696,320 @@ pub fn query(addr: usize) -> Option<Region> {
     })
 }
 
+// --- Safe VEH memory reader ------------------------------------------------------------------------
+
+/// Windows `EXCEPTION_ACCESS_VIOLATION` (`STATUS_ACCESS_VIOLATION`).
+pub const EXCEPTION_ACCESS_VIOLATION: u32 = 0xC000_0005;
+/// Byte offset of `Rip` in Windows x86_64 `CONTEXT` (`winnt.h`):
+/// `P1Home..P6Home` (48) + `ContextFlags` (4) + `MxCsr` (4) + `SegCs..SegSs` (12)
+/// + `EFlags` (4) + `Dr0..Dr7` (48) + `Rax..R15` (128) = 248 (`0xF8`).
+pub const CONTEXT_RIP_OFFSET: usize = 0xF8;
+
+const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+static READ_VEH_HANDLE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static TRY_READ_FAULTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn resolve_add_veh() -> Option<unsafe extern "system" fn(u32, usize) -> usize> {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    if let Some(f) = opt_imp!("AddVectoredExceptionHandler": fn(u32, usize) -> usize) {
+        return Some(f);
+    }
+    static CACHE: AtomicUsize = AtomicUsize::new(0);
+    let mut f = CACHE.load(Ordering::Relaxed);
+    if f == 0 {
+        // SAFETY: walks PEB.Ldr on Windows x64; zero IAT imports, zero TLS.
+        let ptr = unsafe {
+            crate::win32::resolve_proc("kernelbase.dll", "AddVectoredExceptionHandler")
+                .or_else(|| crate::win32::resolve_proc("kernel32.dll", "AddVectoredExceptionHandler"))
+                .or_else(|| crate::win32::resolve_proc("ntdll.dll", "RtlAddVectoredExceptionHandler"))
+        };
+        f = ptr.map_or(1, |p| p as usize);
+        CACHE.store(f, Ordering::Relaxed);
+    }
+    if f <= 1 {
+        None
+    } else {
+        // SAFETY: resolved `AddVectoredExceptionHandler` / `RtlAddVectoredExceptionHandler`.
+        Some(unsafe { core::mem::transmute::<usize, unsafe extern "system" fn(u32, usize) -> usize>(f) })
+    }
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn resolve_remove_veh() -> Option<unsafe extern "system" fn(usize) -> u32> {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    if let Some(f) = opt_imp!("RemoveVectoredExceptionHandler": fn(usize) -> u32) {
+        return Some(f);
+    }
+    static CACHE: AtomicUsize = AtomicUsize::new(0);
+    let mut f = CACHE.load(Ordering::Relaxed);
+    if f == 0 {
+        // SAFETY: walks PEB.Ldr on Windows x64; zero IAT imports, zero TLS.
+        let ptr = unsafe {
+            crate::win32::resolve_proc("kernelbase.dll", "RemoveVectoredExceptionHandler")
+                .or_else(|| crate::win32::resolve_proc("kernel32.dll", "RemoveVectoredExceptionHandler"))
+                .or_else(|| crate::win32::resolve_proc("ntdll.dll", "RtlRemoveVectoredExceptionHandler"))
+        };
+        f = ptr.map_or(1, |p| p as usize);
+        CACHE.store(f, Ordering::Relaxed);
+    }
+    if f <= 1 {
+        None
+    } else {
+        // SAFETY: resolved `RemoveVectoredExceptionHandler` / `RtlRemoveVectoredExceptionHandler`.
+        Some(unsafe { core::mem::transmute::<usize, unsafe extern "system" fn(usize) -> u32>(f) })
+    }
+}
+
+/// Pure predicate for the VEH read guard: matches only `EXCEPTION_ACCESS_VIOLATION` whose faulting
+/// `rip` lies strictly inside `[start, end)`.
+#[inline]
+fn veh_should_recover(exception_code: u32, rip: usize, start: usize, end: usize) -> bool {
+    exception_code == EXCEPTION_ACCESS_VIOLATION && rip >= start && rip < end
+}
+
+/// Core VEH dispatch logic (lock-free, allocation-free, zero-TLS).
+///
+/// # Safety
+/// `info` must be null or point to a valid Windows x64 `EXCEPTION_POINTERS` struct whose
+/// `ExceptionRecord` and `ContextRecord` pointers (if non-null) point to readable/writable
+/// `EXCEPTION_RECORD` and `CONTEXT` structs.
+#[cfg_attr(not(any(test, all(target_os = "windows", target_arch = "x86_64"))), allow(dead_code))]
+unsafe fn veh_dispatch(info: *mut c_void, start: usize, end: usize, fault: usize) -> i32 {
+    use core::sync::atomic::Ordering;
+    if info.is_null() {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    // EXCEPTION_POINTERS { PEXCEPTION_RECORD ExceptionRecord (+0x00); PCONTEXT ContextRecord (+0x08); }
+    let exc_record = *(info as *const *const u8);
+    let ctx_record = *((info as *const *mut u8).add(1));
+    if exc_record.is_null() || ctx_record.is_null() {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    // EXCEPTION_RECORD.ExceptionCode at +0x00 (u32).
+    let code = core::ptr::read_unaligned(exc_record as *const u32);
+    if code != EXCEPTION_ACCESS_VIOLATION {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    // CONTEXT.Rip at +0xF8 (u64).
+    let rip_ptr = ctx_record.add(CONTEXT_RIP_OFFSET) as *mut u64;
+    let rip = core::ptr::read_unaligned(rip_ptr) as usize;
+    if !veh_should_recover(code, rip, start, end) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    TRY_READ_FAULTS.fetch_add(1, Ordering::Relaxed);
+    core::ptr::write_unaligned(rip_ptr, fault as u64);
+    EXCEPTION_CONTINUE_EXECUTION
+}
+
+// Leaf x64 reader: copies `r8` bytes from `[rdx]` to `[rcx]` using only volatile registers
+// (`rcx`, `rdx`, `r8`, `r9`, `rax`) and no stack frame, so a VEH redirect to
+// `viper_try_read_fault` restores control cleanly with `eax = 0` and zero stack unwinding.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+core::arch::global_asm!(
+    ".globl viper_try_read_bytes",
+    ".globl viper_try_read_start",
+    ".globl viper_try_read_end",
+    ".globl viper_try_read_fault",
+    ".p2align 4",
+    "viper_try_read_bytes:",
+    "viper_try_read_start:",
+    "cmp r8, 8",
+    "jb 2f",
+    "1:",
+    "mov r9, qword ptr [rdx]",
+    "mov qword ptr [rcx], r9",
+    "add rdx, 8",
+    "add rcx, 8",
+    "sub r8, 8",
+    "cmp r8, 8",
+    "jae 1b",
+    "2:",
+    "cmp r8, 4",
+    "jb 3f",
+    "mov r9d, dword ptr [rdx]",
+    "mov dword ptr [rcx], r9d",
+    "add rdx, 4",
+    "add rcx, 4",
+    "sub r8, 4",
+    "3:",
+    "cmp r8, 2",
+    "jb 4f",
+    "mov r9w, word ptr [rdx]",
+    "mov word ptr [rcx], r9w",
+    "add rdx, 2",
+    "add rcx, 2",
+    "sub r8, 2",
+    "4:",
+    "test r8, r8",
+    "jz 5f",
+    "mov r9b, byte ptr [rdx]",
+    "mov byte ptr [rcx], r9b",
+    "5:",
+    "viper_try_read_end:",
+    "mov eax, 1",
+    "ret",
+    "viper_try_read_fault:",
+    "xor eax, eax",
+    "ret",
+);
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+extern "C" {
+    fn viper_try_read_bytes(dst: *mut u8, src: usize, len: usize) -> u8;
+    static viper_try_read_start: u8;
+    static viper_try_read_end: u8;
+    static viper_try_read_fault: u8;
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+unsafe extern "system" fn read_veh_handler(info: *mut c_void) -> i32 {
+    let start = core::ptr::addr_of!(viper_try_read_start) as usize;
+    let end = core::ptr::addr_of!(viper_try_read_end) as usize;
+    let fault = core::ptr::addr_of!(viper_try_read_fault) as usize;
+    veh_dispatch(info, start, end, fault)
+}
+
+/// Installs the zero-TLS, zero-lock x64 VEH read guard (first in the VEH chain).
+///
+/// Idempotent: returns `true` if already installed or newly installed, `false` if unavailable
+/// (non-Windows host or `AddVectoredExceptionHandler` could not be resolved).
+pub fn install_read_veh() -> bool {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        use core::sync::atomic::Ordering;
+        if READ_VEH_HANDLE.load(Ordering::Acquire) != 0 {
+            return true;
+        }
+        let Some(add_veh) = resolve_add_veh() else {
+            return false;
+        };
+        let handler = read_veh_handler as unsafe extern "system" fn(*mut c_void) -> i32 as usize;
+        // SAFETY: `read_veh_handler` has the documented `PVECTORED_EXCEPTION_HANDLER` ABI;
+        // `First = 1` puts it ahead of crash-reporting VEH handlers.
+        let handle = unsafe { add_veh(1, handler) };
+        if handle == 0 {
+            return false;
+        }
+        if READ_VEH_HANDLE
+            .compare_exchange(0, handle, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            if let Some(remove_veh) = resolve_remove_veh() {
+                // SAFETY: `handle` is our duplicate registration that lost the race.
+                unsafe { remove_veh(handle) };
+            }
+        }
+        true
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    {
+        false
+    }
+}
+
+/// Removes the x64 VEH read guard if installed.
+///
+/// Idempotent and mandatory on mod hot-reload / shutdown so no dangling VEH callback remains
+/// pointing into an unloaded DLL.
+pub fn uninstall_read_veh() {
+    use core::sync::atomic::Ordering;
+    let handle = READ_VEH_HANDLE.swap(0, Ordering::AcqRel);
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if handle != 0 {
+        if let Some(remove_veh) = resolve_remove_veh() {
+            // SAFETY: `handle` was returned by `AddVectoredExceptionHandler` and swapped out once.
+            unsafe { remove_veh(handle) };
+        }
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    let _ = handle;
+}
+
+/// Whether the x64 VEH read guard is currently active.
+#[inline]
+pub fn is_read_veh_installed() -> bool {
+    use core::sync::atomic::Ordering;
+    READ_VEH_HANDLE.load(Ordering::Acquire) != 0
+}
+
+/// Total number of unreadable memory reads caught by the x64 VEH read guard.
+#[inline]
+pub fn try_read_faults() -> u64 {
+    use core::sync::atomic::Ordering;
+    TRY_READ_FAULTS.load(Ordering::Relaxed)
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn query_readable_span(addr: usize, len: usize) -> bool {
+    const PAGE_SIZE: usize = 4096;
+    const PAGE_MASK: usize = PAGE_SIZE - 1;
+    let Some(end) = addr.checked_add(len) else {
+        return false;
+    };
+    let mut page = addr & !PAGE_MASK;
+    while page < end {
+        let Some(r) = query(page) else {
+            return false;
+        };
+        if !r.readable() {
+            return false;
+        }
+        let Some(r_end) = r.base.checked_add(r.size) else {
+            return false;
+        };
+        let Some(next_page) = page.checked_add(PAGE_SIZE) else {
+            return false;
+        };
+        if page < r.base || r_end < next_page {
+            return false;
+        }
+        page = (r_end & !PAGE_MASK).max(next_page);
+    }
+    true
+}
+
+/// Attempts to copy `dst.len()` bytes from `addr` into `dst`.
+///
+/// Returns `false` if `addr < 0x10000`, `addr + dst.len()` overflows, or the read fails:
+/// - On Windows x64 when [`install_read_veh`] is active: executes the leaf asm reader directly
+///   (zero `VirtualQueryEx` syscall overhead on the happy path) and catches `ACCESS_VIOLATION`.
+/// - On Windows x64 when VEH is inactive: validates every spanned 4 KiB page via [`query`] before
+///   copying.
+/// - On non-Windows host targets (unit tests): copies after checking `addr >= 0x10000` and no
+///   overflow.
+///
+/// # Safety
+/// `dst` must not overlap `[addr, addr + dst.len())`. When VEH is not active (non-Windows hosts
+/// or before [`install_read_veh`]), `addr` must remain readable across the copy.
+#[inline]
+pub unsafe fn try_read_bytes(addr: usize, dst: &mut [u8]) -> bool {
+    if addr < 0x10000 || addr.checked_add(dst.len()).is_none() {
+        return false;
+    }
+    if dst.is_empty() {
+        return true;
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        if is_read_veh_installed() {
+            return viper_try_read_bytes(dst.as_mut_ptr(), addr, dst.len()) != 0;
+        }
+        if !query_readable_span(addr, dst.len()) {
+            return false;
+        }
+        core::ptr::copy_nonoverlapping(addr as *const u8, dst.as_mut_ptr(), dst.len());
+        true
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    {
+        core::ptr::copy_nonoverlapping(addr as *const u8, dst.as_mut_ptr(), dst.len());
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -705,6 +1019,92 @@ mod tests {
         assert_eq!(LibraryLoader::GameW.as_str(), "game LoadLibraryExW");
         assert_eq!(LibraryLoader::GameA.as_str(), "game LoadLibraryExA");
         assert_eq!(LibraryLoader::HostW.as_str(), "host LoadLibraryExW");
+    }
+
+    #[test]
+    fn context_rip_offset_matches_win64_sdk() {
+        let computed = 6 * 8 + 4 + 4 + 6 * 2 + 4 + 6 * 8 + 16 * 8;
+        assert_eq!(computed, 0xF8);
+        assert_eq!(CONTEXT_RIP_OFFSET, 0xF8);
+    }
+
+    #[test]
+    fn veh_rip_range_matching_is_half_open_and_av_only() {
+        let (start, end) = (0x7ff7_1000_0000usize, 0x7ff7_1000_0040usize);
+        assert!(veh_should_recover(EXCEPTION_ACCESS_VIOLATION, start, start, end));
+        assert!(veh_should_recover(EXCEPTION_ACCESS_VIOLATION, start + 0x10, start, end));
+        assert!(veh_should_recover(EXCEPTION_ACCESS_VIOLATION, end - 1, start, end));
+        assert!(!veh_should_recover(EXCEPTION_ACCESS_VIOLATION, end, start, end));
+        assert!(!veh_should_recover(EXCEPTION_ACCESS_VIOLATION, start - 1, start, end));
+        assert!(!veh_should_recover(0x8000_0003, start + 4, start, end));
+        assert!(!veh_should_recover(0xC000_0094, start + 4, start, end));
+    }
+
+    #[test]
+    fn veh_dispatch_rewrites_context_rip_and_counts_faults() {
+        let (start, end, fault) = (0x1400_0100usize, 0x1400_0140usize, 0x1400_0148usize);
+        let mut exc_rec = [0u8; 64];
+        let mut ctx = [0u8; 0x200];
+
+        assert_eq!(unsafe { veh_dispatch(core::ptr::null_mut(), start, end, fault) }, EXCEPTION_CONTINUE_SEARCH);
+        let mut null_fields: [*mut u8; 2] = [core::ptr::null_mut(), ctx.as_mut_ptr()];
+        assert_eq!(
+            unsafe { veh_dispatch(null_fields.as_mut_ptr() as *mut c_void, start, end, fault) },
+            EXCEPTION_CONTINUE_SEARCH
+        );
+        let mut null_ctx: [*mut u8; 2] = [exc_rec.as_mut_ptr(), core::ptr::null_mut()];
+        assert_eq!(
+            unsafe { veh_dispatch(null_ctx.as_mut_ptr() as *mut c_void, start, end, fault) },
+            EXCEPTION_CONTINUE_SEARCH
+        );
+
+        let mut ptrs: [*mut u8; 2] = [exc_rec.as_mut_ptr(), ctx.as_mut_ptr()];
+        let before = try_read_faults();
+
+        exc_rec[0..4].copy_from_slice(&EXCEPTION_ACCESS_VIOLATION.to_le_bytes());
+        ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].copy_from_slice(&((start + 8) as u64).to_le_bytes());
+        let res = unsafe { veh_dispatch(ptrs.as_mut_ptr() as *mut c_void, start, end, fault) };
+        assert_eq!(res, EXCEPTION_CONTINUE_EXECUTION);
+        let new_rip = u64::from_le_bytes(ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].try_into().unwrap()) as usize;
+        assert_eq!(new_rip, fault);
+        assert_eq!(try_read_faults(), before + 1);
+
+        let outside_rip = (end + 0x20) as u64;
+        ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].copy_from_slice(&outside_rip.to_le_bytes());
+        let res_out = unsafe { veh_dispatch(ptrs.as_mut_ptr() as *mut c_void, start, end, fault) };
+        assert_eq!(res_out, EXCEPTION_CONTINUE_SEARCH);
+        assert_eq!(
+            u64::from_le_bytes(ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].try_into().unwrap()),
+            outside_rip
+        );
+        assert_eq!(try_read_faults(), before + 1);
+
+        exc_rec[0..4].copy_from_slice(&0x8000_0003u32.to_le_bytes());
+        let inside_rip = (start + 4) as u64;
+        ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].copy_from_slice(&inside_rip.to_le_bytes());
+        let res_bp = unsafe { veh_dispatch(ptrs.as_mut_ptr() as *mut c_void, start, end, fault) };
+        assert_eq!(res_bp, EXCEPTION_CONTINUE_SEARCH);
+        assert_eq!(
+            u64::from_le_bytes(ctx[CONTEXT_RIP_OFFSET..CONTEXT_RIP_OFFSET + 8].try_into().unwrap()),
+            inside_rip
+        );
+        assert_eq!(try_read_faults(), before + 1);
+    }
+
+    #[test]
+    fn try_read_bytes_copies_valid_stack_and_rejects_low_or_overflow() {
+        let src: [u8; 15] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        let mut dst = [0u8; 15];
+        assert!(unsafe { try_read_bytes(src.as_ptr() as usize, &mut dst) });
+        assert_eq!(dst, src);
+
+        let mut buf = [0u8; 8];
+        assert!(!unsafe { try_read_bytes(0, &mut buf) });
+        assert!(!unsafe { try_read_bytes(0x9C, &mut buf) });
+        assert!(!unsafe { try_read_bytes(0xFFFF, &mut buf) });
+        assert!(!unsafe { try_read_bytes(usize::MAX - 3, &mut buf) });
+        assert!(unsafe { try_read_bytes(src.as_ptr() as usize, &mut []) });
+        assert!(!unsafe { try_read_bytes(0, &mut []) });
     }
 
     #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]

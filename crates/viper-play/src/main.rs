@@ -789,6 +789,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
     let program_dir = viper_patch::cli::program_dir();
     let was_beta = viper_patch::update::is_beta_tester(&program_dir);
     let offline_mode = viper_patch::update::offline_mode(&program_dir) || cli_offline;
+    beta_logs::start_launcher_log_uploader(program_dir.clone(), offline_mode);
     r.set_beta(was_beta, &program_dir);
     r.set_upload_logs(viper_patch::update::upload_logs(&program_dir));
     i18n::init(&program_dir);

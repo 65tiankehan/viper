@@ -6,14 +6,15 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const UPLOAD_URL: &str = "https://viper-mods.com/api/beta-logs";
 const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
 const MAX_OVERLAY_LOG_BYTES: usize = 16 * 1024;
+const MAX_MP_LOG_BYTES: usize = 48 * 1024;
 const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
 const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
 const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
@@ -22,10 +23,29 @@ const MAX_COLLECTED_VIPER_BYTES: usize = 152 * 1024;
 const MAX_LAUNCHER_LOG_BYTES: usize = 40 * 1024;
 const MAX_JSON_BODY_BYTES: usize = 240 * 1024;
 
+const LAUNCHER_STARTUP_DELAY: Duration = Duration::from_secs(5);
+const LAUNCHER_UPLOAD_INTERVAL: Duration = Duration::from_secs(60);
+const LAUNCHER_MIN_UPLOAD_INTERVAL: Duration = Duration::from_secs(15);
+
+const PRIORITY_MOD_LOGS: &[&str] = &["viper-multiplayer.log", "viper_multiplayer.log"];
+
 /// How often live in-game snapshots are uploaded for Beta Testers.
 pub const PERIODIC_UPLOAD_INTERVAL: Duration = Duration::from_secs(60);
 
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
+static LAUNCHER_UPLOADER_STARTED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct LauncherUploadState {
+    last_hash: Option<[u8; 32]>,
+    last_upload_at: Option<Instant>,
+}
+
+static LAUNCHER_UPLOAD_STATE: OnceLock<Mutex<LauncherUploadState>> = OnceLock::new();
+
+fn launcher_upload_state() -> &'static Mutex<LauncherUploadState> {
+    LAUNCHER_UPLOAD_STATE.get_or_init(|| Mutex::new(LauncherUploadState::default()))
+}
 
 /// Generates a unique per-session ID (16 hex chars) so periodic in-game uploads and the final
 /// exit upload coalesce into one server entry instead of filling the ring buffer.
@@ -299,31 +319,41 @@ fn collect_viper_and_mod_logs_with_base(game_dir: &Path, base: &Path) -> String 
         out.push_str(&tail);
         out.push('\n');
     }
-    let main_log = read_tail(&base.join("viper.log"), MAX_VIPER_LOG_BYTES);
-    if !main_log.is_empty() {
-        out.push_str(&main_log);
-    }
-    let base_mp_log = read_tail(&base.join("multiplayer.log"), MAX_LEGACY_LOG_BYTES);
+    // Prioritize multiplayer logs (`multiplayer.log`, `game/multiplayer.log`, and
+    // `mods/viper-multiplayer.log` / `mods/viper_multiplayer.log`) before `viper.log` and other
+    // per-mod logs so multiplayer diagnostics are never truncated out.
+    let base_mp_log = read_tail(&base.join("multiplayer.log"), MAX_MP_LOG_BYTES);
     if !base_mp_log.is_empty() && out.len() < MAX_COLLECTED_VIPER_BYTES {
         append_section(&mut out, "\n=== multiplayer.log ===\n", &base_mp_log);
     }
-    // Pre-VIPER_HOME_DIR mods (including viper_multiplayer.dll) write viper.log / multiplayer.log
-    // directly inside game_dir; include capped tails when game_dir differs from mods_base.
-    if !same_dir(game_dir, base) {
-        if out.len() < MAX_COLLECTED_VIPER_BYTES {
-            let legacy_mp = read_tail(&game_dir.join("multiplayer.log"), MAX_LEGACY_LOG_BYTES);
-            append_section(&mut out, "\n=== game/multiplayer.log ===\n", &legacy_mp);
-        }
-        if out.len() < MAX_COLLECTED_VIPER_BYTES {
-            let legacy_viper = read_tail(&game_dir.join("viper.log"), MAX_LEGACY_LOG_BYTES);
-            append_section(&mut out, "\n=== game/viper.log ===\n", &legacy_viper);
-        }
+    if !same_dir(game_dir, base) && out.len() < MAX_COLLECTED_VIPER_BYTES {
+        let legacy_mp = read_tail(&game_dir.join("multiplayer.log"), MAX_MP_LOG_BYTES);
+        append_section(&mut out, "\n=== game/multiplayer.log ===\n", &legacy_mp);
     }
-    if let Ok(rd) = std::fs::read_dir(base.join("mods")) {
+    let mods_dir = base.join("mods");
+    for &prio_name in PRIORITY_MOD_LOGS {
+        if out.len() >= MAX_COLLECTED_VIPER_BYTES {
+            break;
+        }
+        let tail = read_tail(&mods_dir.join(prio_name), MAX_MOD_LOG_BYTES);
+        append_section(&mut out, &format!("\n=== mods/{prio_name} ===\n"), &tail);
+    }
+    let main_log = read_tail(&base.join("viper.log"), MAX_VIPER_LOG_BYTES);
+    if !main_log.is_empty() {
+        append_section(&mut out, "\n=== viper.log ===\n", &main_log);
+    }
+    // Pre-VIPER_HOME_DIR mods write viper.log directly inside game_dir; include capped tail when
+    // game_dir differs from mods_base.
+    if !same_dir(game_dir, base) && out.len() < MAX_COLLECTED_VIPER_BYTES {
+        let legacy_viper = read_tail(&game_dir.join("viper.log"), MAX_LEGACY_LOG_BYTES);
+        append_section(&mut out, "\n=== game/viper.log ===\n", &legacy_viper);
+    }
+    if let Ok(rd) = std::fs::read_dir(&mods_dir) {
         let mut logs: Vec<(std::time::SystemTime, String, std::path::PathBuf)> = Vec::new();
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.to_ascii_lowercase().ends_with(".log") {
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".log") && !PRIORITY_MOD_LOGS.contains(&lower.as_str()) {
                 let mtime = entry
                     .metadata()
                     .and_then(|m| m.modified())
@@ -427,6 +457,16 @@ fn build_upload_payload(
 
     // Ensure JSON-escaped body always fits comfortably under the server's 256 KB hard cap.
     if body.len() > MAX_JSON_BODY_BYTES {
+        let trim_head = |s: &str, max_bytes: usize| -> String {
+            if s.len() <= max_bytes {
+                return s.to_string();
+            }
+            let mut end = max_bytes;
+            while end > 0 && !s.is_char_boundary(end) {
+                end -= 1;
+            }
+            s[..end].to_string()
+        };
         let trim_tail = |s: &str, max_bytes: usize| -> String {
             if s.len() <= max_bytes {
                 return s.to_string();
@@ -437,7 +477,8 @@ fn build_upload_payload(
             }
             s[start..].to_string()
         };
-        viper_log = trim_tail(&viper_log, 64 * 1024);
+        // Keep the top of `viper_log` so prioritized core/overlay/multiplayer logs are never truncated out.
+        viper_log = trim_head(&viper_log, 96 * 1024);
         launcher_log = trim_tail(&launcher_log, 24 * 1024);
         body = make_json(&viper_log, &launcher_log)?;
     }
@@ -445,36 +486,10 @@ fn build_upload_payload(
     Some(body)
 }
 
-fn upload_collected_logs(
-    program_dir: &Path,
-    game_dir: &Path,
-    runtime_label: &str,
-    exit_code: Option<i32>,
-    session_id: Option<&str>,
-    live: bool,
-    viper_log: String,
-    launcher_log: String,
-) -> Option<String> {
-    if viper_log.is_empty() && launcher_log.is_empty() {
-        return None;
-    }
-
-    let cid = client_id(program_dir);
-    let mods = installed_mod_names(game_dir);
-    let body = build_upload_payload(
-        &cid,
-        session_id,
-        runtime_label,
-        exit_code,
-        live,
-        &mods,
-        viper_log,
-        launcher_log,
-    )?;
-
+fn post_beta_log_json(body: &[u8]) -> Option<String> {
     let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_path = std::env::temp_dir().join(format!("viper-betalog-{}-{seq}.json", std::process::id()));
-    std::fs::write(&tmp_path, &body).ok()?;
+    std::fs::write(&tmp_path, body).ok()?;
 
     // Read the player's viper-mods.com session token (Windows Credential Manager) and pass it
     // strictly via curl stdin (`-K -`), never on the command line, disk, or logs.
@@ -525,6 +540,145 @@ fn upload_collected_logs(
     }
     let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     parsed.get("id").and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+fn upload_collected_logs(
+    program_dir: &Path,
+    game_dir: &Path,
+    runtime_label: &str,
+    exit_code: Option<i32>,
+    session_id: Option<&str>,
+    live: bool,
+    viper_log: String,
+    launcher_log: String,
+) -> Option<String> {
+    if viper_log.is_empty() && launcher_log.is_empty() {
+        return None;
+    }
+
+    let cid = client_id(program_dir);
+    let mods = installed_mod_names(game_dir);
+    let body = build_upload_payload(
+        &cid,
+        session_id,
+        runtime_label,
+        exit_code,
+        live,
+        &mods,
+        viper_log,
+        launcher_log,
+    )?;
+    post_beta_log_json(&body)
+}
+
+/// Builds the redacted JSON payload for a launcher-only `launcher.log` upload.
+/// Returns `None` if the log file is missing or empty.
+fn build_launcher_log_payload(
+    program_dir: &Path,
+    log_path: &Path,
+    reason: &str,
+) -> Option<([u8; 32], Vec<u8>)> {
+    let launcher_log = redact_log(&read_tail(log_path, MAX_LAUNCHER_LOG_BYTES));
+    if launcher_log.is_empty() {
+        return None;
+    }
+    let hash = *blake3::hash(launcher_log.as_bytes()).as_bytes();
+    let cid = client_id(program_dir);
+    let body = serde_json::to_vec(&serde_json::json!({
+        "clientId": cid,
+        "viperVersion": env!("CARGO_PKG_VERSION"),
+        "runtime": reason,
+        "exitCode": 0,
+        "mods": Vec::<String>::new(),
+        "viperLog": "",
+        "launcherLog": launcher_log,
+    }))
+    .ok()?;
+    Some((hash, body))
+}
+
+/// Checks deduplication (unchanged content) and minimum interval rate-limiting.
+fn should_upload_launcher_log(
+    state: &LauncherUploadState,
+    hash: [u8; 32],
+    now: Instant,
+    force: bool,
+) -> bool {
+    if state.last_hash == Some(hash) {
+        return false;
+    }
+    if !force {
+        if let Some(prev) = state.last_upload_at {
+            if now.saturating_duration_since(prev) < LAUNCHER_MIN_UPLOAD_INTERVAL {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Best-effort upload of `%LOCALAPPDATA%\VIper\launcher.log` while the launcher is open.
+/// Skips upload if the log is empty, unchanged since the last upload, or rate-limited.
+pub fn upload_launcher_log(program_dir: &Path, reason: &str, force: bool) -> Option<String> {
+    let (hash, body) = build_launcher_log_payload(program_dir, &launcher_log_path(), reason)?;
+    let now = Instant::now();
+    {
+        let st = launcher_upload_state().lock().ok()?;
+        if !should_upload_launcher_log(&st, hash, now, force) {
+            return None;
+        }
+    }
+    let log_id = post_beta_log_json(&body)?;
+    if let Ok(mut st) = launcher_upload_state().lock() {
+        st.last_hash = Some(hash);
+        st.last_upload_at = Some(Instant::now());
+    }
+    Some(log_id)
+}
+
+/// Starts a background thread (at most once per process) that uploads `launcher.log` for Beta
+/// Testers shortly after startup and periodically every 60s while the launcher remains open.
+pub fn start_launcher_log_uploader(program_dir: PathBuf, offline_mode: bool) {
+    if offline_mode {
+        return;
+    }
+    if LAUNCHER_UPLOADER_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("beta-launcher-logs".into())
+        .spawn(move || {
+            std::thread::sleep(LAUNCHER_STARTUP_DELAY);
+            if viper_patch::update::is_beta_tester(&program_dir)
+                && !viper_patch::update::offline_mode(&program_dir)
+            {
+                let _ = upload_launcher_log(&program_dir, "launcher-startup", false);
+            }
+            loop {
+                std::thread::sleep(LAUNCHER_UPLOAD_INTERVAL);
+                if viper_patch::update::is_beta_tester(&program_dir)
+                    && !viper_patch::update::offline_mode(&program_dir)
+                {
+                    let _ = upload_launcher_log(&program_dir, "launcher-periodic", false);
+                }
+            }
+        });
+}
+
+/// Immediately triggers a non-blocking `launcher.log` upload on a background thread (e.g. when
+/// WebView2 falls back to the classic Win32 UI), gated on `beta_tester == true` and online mode.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn trigger_launcher_log_upload_async(program_dir: PathBuf, reason: &'static str) {
+    if viper_patch::update::offline_mode(&program_dir)
+        || !viper_patch::update::is_beta_tester(&program_dir)
+    {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("beta-launcher-log-now".into())
+        .spawn(move || {
+            let _ = upload_launcher_log(&program_dir, reason, true);
+        });
 }
 
 /// Best-effort upload of the session's redacted `viper.log` + per-mod `mods/*.log` +

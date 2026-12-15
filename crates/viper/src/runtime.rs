@@ -607,6 +607,9 @@ fn init(register: fn(&mut Mod), name: &str, version: &str, home: Option<u32>) ->
         }
         Err(e) => crate::log!("bus: not available ({e:?}); events and exports stay inside this mod"),
     }
+    if sys::install_read_veh() {
+        crate::log!("veh: x64 read guard installed");
+    }
     Phase::Running(Box::new(Runtime {
         m,
         handlers,
@@ -717,6 +720,7 @@ impl Runtime {
         self.images.render(String::new());
         self.speech.shutdown(&game);
         crate::button_prompt::unload(&self.state);
+        sys::uninstall_read_veh();
         if let Some(b) = &self.state.borrow().events.bus {
             b.set_exports(&[]);
             b.chord_clear();

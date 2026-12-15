@@ -3724,6 +3724,10 @@ fn window_thread(title: &str, steps: Vec<(String, State)>, log: PathBuf, ready: 
             }
             Err(e) => {
                 eprintln!("VIper: {e} (WebView2 runtime {}); showing the plain window", webview2_version());
+                crate::beta_logs::trigger_launcher_log_upload_async(
+                    viper_patch::cli::program_dir(),
+                    "launcher-webview-fallback",
+                );
                 Some(build_win32_fallback(hwnd, instance, steps.len() as i32, px))
             }
         };

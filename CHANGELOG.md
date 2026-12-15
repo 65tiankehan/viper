@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.5 - 2026-12-15
+> Restores the in-game overlay launcher on the beta channel, installs the x64 VEH read guard on mod init/unload, and prioritizes `multiplayer.log` + `launcher.log` in beta log uploads.
+
+- **In-game overlay launcher restored on beta**: built from the `in-game-launcher` branch with the isolated WebView2 overlay profile, rebindable `F10`/`Ctrl+R` overlay hotkey, and live hot-reload workflow.
+- **x64 VEH read guard**: installs `sys::install_read_veh()` on mod init and removes it cleanly on unload to protect safe memory reads without dangling handlers.
+- **Multiplayer & launcher beta log uploads**: prioritizes `multiplayer.log` and `mods/viper-multiplayer.log` at the top of beta log uploads and automatically uploads `launcher.log` on launcher startup, WebView2 fallback, and every 60 s while open.
+
 ## v0.3.11-beta.3 - 2026-12-14
 > Fixes WebView2 startup timeouts when opening the desktop VIper launcher alongside or right after the in-game overlay by giving the overlay its own isolated WebView2 profile. Also includes `logs/overlay.log` in beta session log uploads so in-game overlay opens and hot-reload results are captured automatically.
 
