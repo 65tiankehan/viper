@@ -13,6 +13,7 @@ use std::time::Duration;
 
 const UPLOAD_URL: &str = "https://viper-mods.com/api/beta-logs";
 const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
+const MAX_OVERLAY_LOG_BYTES: usize = 16 * 1024;
 const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
 const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
 const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
@@ -282,6 +283,13 @@ fn collect_viper_and_mod_logs_with_base(game_dir: &Path, base: &Path) -> String 
     if !core.is_empty() {
         out.push_str("--- viper-core.log ---\n");
         out.push_str(&core);
+        out.push('\n');
+    }
+    // The in-game overlay host log (WebView2 init, page ready ms, F10/Ctrl+R opens, hot reloads).
+    let overlay = read_tail(&base.join("logs").join("overlay.log"), MAX_OVERLAY_LOG_BYTES);
+    if !overlay.is_empty() {
+        out.push_str("--- overlay.log ---\n");
+        out.push_str(&overlay);
         out.push('\n');
     }
     // The runtime's own crash record (VODKA, LARP, VIctory, Darner write `crashes.log` in their

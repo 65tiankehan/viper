@@ -12,6 +12,7 @@ use super::*;
 
 const PERIODIC_INTERVAL_MS: u32 = 60_000;
 const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
+const MAX_OVERLAY_LOG_BYTES: usize = 16 * 1024;
 const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
 const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
 const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
@@ -322,6 +323,12 @@ fn collect_logs(home: &str, game_dir: &str) -> String {
     if !core.is_empty() {
         out.push_str("--- viper-core.log ---\n");
         out.push_str(&core);
+        out.push('\n');
+    }
+    let overlay = read_tail(&format!("{home}\\logs\\overlay.log"), MAX_OVERLAY_LOG_BYTES);
+    if !overlay.is_empty() {
+        out.push_str("--- overlay.log ---\n");
+        out.push_str(&overlay);
         out.push('\n');
     }
     let main_log = read_tail(&format!("{home}\\viper.log"), MAX_VIPER_LOG_BYTES);

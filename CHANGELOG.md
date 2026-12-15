@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.3 - 2026-12-14
+> Fixes WebView2 startup timeouts when opening the desktop VIper launcher alongside or right after the in-game overlay by giving the overlay its own isolated WebView2 profile. Also includes `logs/overlay.log` in beta session log uploads so in-game overlay opens and hot-reload results are captured automatically.
+
+- **Isolated WebView2 profile for `--overlay`**: the in-game overlay now uses `%LOCALAPPDATA%\VIper\webview-overlay` instead of sharing the default `viper.exe.WebView2` user data folder with the desktop launcher, preventing profile lock contention and `launcher page did not render` timeouts.
+- **In-game overlay diagnostics in beta logs**: both `viper_core.dll` live snapshots and `viper.exe` session uploads now include a capped tail of `logs/overlay.log` (including overlay WebView2 render timing, `F10`/`Ctrl+R` opens, and hot-reload summaries).
+
 ## v0.3.11-beta.2 - 2026-12-14
 > The in-game VIper overlay hotkey (default `F10`) is now rebindable or unbindable directly from Key Bindings (with live updates in-game and `Ctrl+R` always kept as a fallback). Also brings back the interactive visual Key Map in Key Bindings as an optional toggle.
 

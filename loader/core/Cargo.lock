@@ -19,18 +19,18 @@ dependencies = [
 
 [[package]]
 name = "viper-layout"
-version = "0.3.11-beta.2"
+version = "0.3.11-beta.3"
 
 [[package]]
 name = "viper-loader"
-version = "0.3.11-beta.2"
+version = "0.3.11-beta.3"
 dependencies = [
  "viper-layout",
 ]
 
 [[package]]
 name = "viper-rt"
-version = "0.3.11-beta.2"
+version = "0.3.11-beta.3"
 dependencies = [
  "libm",
  "viper-layout",

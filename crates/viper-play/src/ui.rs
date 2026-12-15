@@ -1353,6 +1353,7 @@ fn overlay_log(host: &mut OverlayHostState, msg: &str) {
 
 thread_local! {
     static WEBVIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
+    static WEB_CONTEXT: RefCell<Option<wry::WebContext>> = const { RefCell::new(None) };
     static OVERLAY_HOST: RefCell<Option<OverlayHostState>> = const { RefCell::new(None) };
 }
 
@@ -3349,14 +3350,24 @@ fn overlay_window_thread(
             ),
         );
 
+        // Give the in-game overlay its own WebView2 user data folder so running `--overlay`
+        // alongside (or right before) desktop `viper.exe` never contends on the default WebView2
+        // profile lock or mixes transparent/opaque environment options.
+        let overlay_wv_dir = viper_patch::loader::home()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("webview-overlay");
+        let _ = std::fs::create_dir_all(&overlay_wv_dir);
+        let mut overlay_ctx = wry::WebContext::new(Some(overlay_wv_dir));
+
         // Pre-warm the transparent WebView2 right at startup on the hidden HWND (exact mp-ui
         // pattern): zero black flash on first F10 / Ctrl+R, instant modal open even on loading screens.
-        match build_launcher_webview(hwnd, 1280, 720, true, None, move |body| {
+        match build_launcher_webview(hwnd, 1280, 720, true, Some(&mut overlay_ctx), move |body| {
             post_msg(hwnd_raw as HWND, Msg::Ipc(body));
         }) {
             Ok(wv) => {
                 overlay_log(&mut host_state, &format!("WebView2 created (runtime {})", webview2_version()));
                 WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+                WEB_CONTEXT.with(|slot| *slot.borrow_mut() = Some(overlay_ctx));
                 HAS_WEBVIEW.store(true, Ordering::Relaxed);
             }
             Err(e) => {
@@ -6916,6 +6927,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     } else {
                         format!("Hot reload complete: {}.", parts.join(", "))
                     };
+                    OVERLAY_HOST.with(|slot| {
+                        if let Some(host) = slot.borrow_mut().as_mut() {
+                            overlay_log(host, &summary);
+                        }
+                    });
                     s.toast = Some(summary);
                     if res.ok {
                         s.pending_changes.clear();
@@ -7155,6 +7171,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
         WM_DESTROY => {
             stop_live_surface();
             WEBVIEW.with(|slot| {
+                slot.borrow_mut().take();
+            });
+            WEB_CONTEXT.with(|slot| {
                 slot.borrow_mut().take();
             });
             viper_patch::owner::set(0);
