@@ -6,6 +6,13 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.13 - 2026-12-15
+> Fixes Choose Runtime modal clipping behind the sidebar, keeps the Become Beta Tester button visible at 700px height, adds a Play Again button on the post-crash screen, and adds automatic UI layout, modal, and runtime-proxy diagnostics to Beta Tester logs.
+
+- **Launcher UI layout & modal fixes**: raised modal backdrop z-index and `.main-column` stacking context so the Choose Runtime modal is never clipped behind the sidebar, tightened sidebar spacing and banner height so the Become Beta Tester toggle stays visible without scrolling, and aligned the "Your runtimes" rows and Find Folder button.
+- **Post-crash Play Again flow**: preserves full 700px launcher height on the problem screen, adds a one-click **Play Again** button (`FailAction::PlayAgain`), and stops stale runtime watcher threads when a window closes.
+- **Beta UI & runtime diagnostics**: logs deduplicated viewport/sidebar/modal-occlusion checks, JS errors, crash-screen actions, and discovered runtime routes / `other-xinput` proxy conflicts to `launcher.log`, automatically uploading beta logs when an anomaly or proxy conflict is detected.
+
 ## v0.3.11-beta.12 - 2026-12-15
 > External Marketplace mods now display launcher/runtime compatibility pills (such as `LARP`, `VODKA`, `VIctory`, `Darner`, and `Clancy`) on cards, the detail modal, and the developer-install popup so you can see which launchers a mod supports before installing it.
 

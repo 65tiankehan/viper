@@ -409,6 +409,14 @@ pub enum Choice {
     Switch,
 }
 
+/// What the player picked on the post-crash / failure screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FailAction {
+    Close,
+    PlayAgain,
+    Switch,
+}
+
 /// Posted to the window with a boxed [`Msg`] in `lParam`.
 const WM_VIPER: u32 = WM_APP + 1;
 const TIMER_GAME_WINDOW: usize = 1;
@@ -944,6 +952,14 @@ enum IpcAction {
     /// A path the player pasted or typed: the game exe, its folder, or a file in it.
     GamePath { path: String },
     Switch,
+    PlayAgain,
+    /// Structured UI layout / modal / JS-error diagnostic from the WebView2 page.
+    UiDiag {
+        event: String,
+        detail: String,
+        #[serde(default)]
+        anomaly: bool,
+    },
     OpenLog,
     Close,
     OpenUrl { url: String },
@@ -1121,6 +1137,8 @@ struct Shared {
     switch_offer: Option<Switch>,
     /// The player chose to switch from the problem screen.
     switch_chosen: bool,
+    /// The player chose "Play Again" from the problem screen.
+    play_again_chosen: bool,
     /// While the choices are up: who gets the answer (waits indefinitely until clicked).
     choosing: Option<Sender<Choice>>,
     /// While waiting at "Finding your game": who gets the chosen `.exe` path.
@@ -1232,6 +1250,7 @@ impl Shared {
             update_available: None,
             switch_offer: None,
             switch_chosen: false,
+            play_again_chosen: false,
             choosing: None,
             waiting_for_game: None,
             selected_game_exe: None,
@@ -3025,6 +3044,10 @@ impl Progress {
         std::thread::spawn(move || {
             let mut n = 0u32;
             loop {
+                // SAFETY: plain window-validity check so old watchers exit when a window closes.
+                if unsafe { IsWindow(hwnd as HWND) } == 0 {
+                    break;
+                }
                 post_runtimes(hwnd as HWND, n % 10 == 0);
                 n += 1;
                 std::thread::sleep(std::time::Duration::from_secs(3));
@@ -3034,8 +3057,8 @@ impl Progress {
 
     /// Shows the problem and waits until the window is closed. If this window is gone already
     /// (it closes when the game's window shows), a new one shows the problem, with the same offer
-    /// to switch versions. Returns whether the player chose to switch.
-    pub fn fail(self, text: impl Into<String>) -> bool {
+    /// to switch versions. Returns what the player chose (`Close`, `PlayAgain`, or `Switch`).
+    pub fn fail(self, text: impl Into<String>) -> FailAction {
         let text = text.into();
         // SAFETY: a plain query.
         if self.hwnd == 0 || unsafe { IsWindow(self.hwnd as HWND) } == 0 {
@@ -3047,11 +3070,25 @@ impl Progress {
             again.post(Msg::Switch(offer));
             again.post(Msg::Fail(text));
             let _ = again.closed.recv();
-            return state().switch_chosen;
+            let s = state();
+            return if s.switch_chosen {
+                FailAction::Switch
+            } else if s.play_again_chosen {
+                FailAction::PlayAgain
+            } else {
+                FailAction::Close
+            };
         }
         self.post(Msg::Fail(text));
         let _ = self.closed.recv();
-        state().switch_chosen
+        let s = state();
+        if s.switch_chosen {
+            FailAction::Switch
+        } else if s.play_again_chosen {
+            FailAction::PlayAgain
+        } else {
+            FailAction::Close
+        }
     }
 }
 
@@ -3202,6 +3239,44 @@ fn sync_live_surface(
                 old.finish_after_game_exit();
             }
         }
+    }
+}
+
+/// Logs a deduplicated, path-free summary of discovered runtimes and proxy conflicts to
+/// `launcher.log` so Beta Tester uploads immediately surface `other-xinput` or `find-folder` cases.
+fn log_runtime_diag(list: &[viper_patch::loader::RuntimeView]) {
+    static LAST_SUMMARY: OnceLock<Mutex<String>> = OnceLock::new();
+    let mut parts = Vec::with_capacity(list.len());
+    let mut has_proxy_conflict = false;
+    for r in list {
+        let route = match r.route {
+            viper_patch::loader::Route::Proxy => "proxy",
+            viper_patch::loader::Route::DarnerMods => "darner-mods",
+            viper_patch::loader::Route::ModsFolder => "mods-folder",
+        };
+        let note = r.note.as_deref().unwrap_or("-");
+        if note == "other-xinput" {
+            has_proxy_conflict = true;
+        }
+        parts.push(format!(
+            "{}(route={route},found={},inst={},en={},note={note})",
+            r.name, r.found, r.installed, r.enabled
+        ));
+    }
+    let summary = parts.join(" ");
+    let slot = LAST_SUMMARY.get_or_init(|| Mutex::new(String::new()));
+    let mut prev = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if *prev == summary {
+        return;
+    }
+    *prev = summary.clone();
+    drop(prev);
+    eprintln!("[runtime-diag] count={} {summary}", list.len());
+    if has_proxy_conflict {
+        crate::beta_logs::trigger_launcher_log_upload_async(
+            viper_patch::cli::program_dir(),
+            "launcher-proxy-conflict",
+        );
     }
 }
 
@@ -3749,7 +3824,9 @@ fn window_thread(title: &str, steps: Vec<(String, State)>, log: PathBuf, ready: 
         RegisterClassExW(&wc);
 
         let w = px(1060);
-        let h_client = if steps.is_empty() { px(420) } else { px(700) };
+        // Always use the full launcher height (even when reopening after a crash with no steps)
+        // so the sidebar and hero card stay full-sized instead of shrinking to the 560px min height.
+        let h_client = px(700);
         let style = WS_OVERLAPPEDWINDOW;
         let mut r = RECT { left: 0, top: 0, right: w, bottom: h_client };
         AdjustWindowRectEx(&mut r, style, 0, 0);
@@ -5491,6 +5568,38 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             }
         }
         IpcAction::Switch => switch_clicked(hwnd),
+        IpcAction::PlayAgain => {
+            eprintln!("[crash-screen] action=play_again");
+            crate::beta_logs::trigger_launcher_log_upload_async(
+                viper_patch::cli::program_dir(),
+                "launcher-play-again",
+            );
+            state().play_again_chosen = true;
+            unsafe {
+                DestroyWindow(hwnd);
+            }
+        }
+        IpcAction::UiDiag { event, detail, anomaly } => {
+            let clean_event: String = event
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(40)
+                .collect();
+            let clean_detail: String = detail
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(400)
+                .collect();
+            eprintln!(
+                "[ui-diag] {clean_event} anomaly={anomaly} {clean_detail}"
+            );
+            if anomaly {
+                crate::beta_logs::trigger_launcher_log_upload_async(
+                    viper_patch::cli::program_dir(),
+                    "launcher-ui-anomaly",
+                );
+            }
+        }
         IpcAction::OpenLog => {
             let log = state().log.clone();
             let _ = std::process::Command::new("notepad.exe").arg(log).spawn();
@@ -6734,6 +6843,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 }
                 Msg::YourRuntimes { list, running, saves_import } => {
                     if let Some(l) = list {
+                        log_runtime_diag(&l);
                         s.your_runtimes = l;
                     }
                     // Only supervise an externally launched game when this desktop launcher is
@@ -6963,6 +7073,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     unsafe { SetTimer(hwnd, TIMER_GAME_WINDOW, 250, None) };
                 }
                 Msg::Fail(t) => {
+                    eprintln!(
+                        "[crash-screen] shown overlay={} steps={}",
+                        s.overlay_mode,
+                        s.steps.len()
+                    );
+                    crate::beta_logs::trigger_launcher_log_upload_async(
+                        viper_patch::cli::program_dir(),
+                        "launcher-crash-screen",
+                    );
                     s.failed = true;
                     s.status_text = t;
                     PAINT_FAILED.store(true, Ordering::Relaxed);

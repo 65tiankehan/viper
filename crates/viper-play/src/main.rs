@@ -706,7 +706,7 @@ fn launcher(args: &[OsString]) -> i32 {
 #[cfg(windows)]
 fn launcher_window(args: &[OsString], log: &std::path::Path, since: std::time::SystemTime) -> i32 {
     let log = log.to_path_buf();
-    let notice = if let Some(from) = std::env::var_os(FROM_BAD_ENV) {
+    let mut notice = if let Some(from) = std::env::var_os(FROM_BAD_ENV) {
         std::env::remove_var(FROM_BAD_ENV);
         Some(tr!("native.update.fromBad", from = from.to_string_lossy(), to = env!("CARGO_PKG_VERSION")))
     } else {
@@ -715,40 +715,50 @@ fn launcher_window(args: &[OsString], log: &std::path::Path, since: std::time::S
             BadStart::Continue(n) => n,
         }
     };
-    let step_names: Vec<String> = STEP_KEYS.iter().map(|k| tr!(k)).collect();
-    let step_names: Vec<&str> = step_names.iter().map(String::as_str).collect();
-    let window = ui::Progress::open("VIper", &step_names, &log);
-    viper_patch::fetch::set_progress_sink(Some(window.download_sink()));
-    if let Some(n) = notice {
-        window.notice(&n);
-    }
-    let (code, text) = match run(args, &window) {
-        // The window closed itself when the game's window came up; the game has ended now.
-        Ok(0) => return 0,
-        // LARP's family (LARP, LARP AMD, VODKA, Leila) ends with exit 1 when the player closes the
-        // game's window: not a crash.
-        Ok(code) if closed_by_player(code, &log_tail(&log)) => {
-            println!("the game was closed (exit {code}: its window went away)");
-            return 0;
+    let mut since = since;
+    loop {
+        let step_names: Vec<String> = STEP_KEYS.iter().map(|k| tr!(k)).collect();
+        let step_names: Vec<&str> = step_names.iter().map(String::as_str).collect();
+        let window = ui::Progress::open("VIper", &step_names, &log);
+        viper_patch::fetch::set_progress_sink(Some(window.download_sink()));
+        if let Some(n) = notice.take() {
+            window.notice(&n);
         }
-        Ok(code) => {
-            install_funnel::send("game_crash", "", &format!("exit {:#x}", code as u32));
-            (code, system::explain_stop(code, since, &log))
-        }
-        Err(e) => {
-            install_funnel::send("launcher_fatal", "", e.lines().next().unwrap_or(""));
-            (1, tr!("native.launch.errorDetails", error = e, log = log.display()))
-        }
-    };
-    if !window.fail(text) {
-        return code;
-    }
-    // The player chose the other version on the problem screen.
-    match switch_version(args) {
-        Ok(code) => code,
-        Err(e) => {
-            ui::Progress::open("VIper", &[], &log).fail(tr!("native.launch.switchFailed", error = e));
-            1
+        let (code, text) = match run(args, &window) {
+            // The window closed itself when the game's window came up; the game has ended now.
+            Ok(0) => return 0,
+            // LARP's family (LARP, LARP AMD, VODKA, Leila) ends with exit 1 when the player closes the
+            // game's window: not a crash.
+            Ok(code) if closed_by_player(code, &log_tail(&log)) => {
+                println!("the game was closed (exit {code}: its window went away)");
+                return 0;
+            }
+            Ok(code) => {
+                install_funnel::send("game_crash", "", &format!("exit {:#x}", code as u32));
+                (code, system::explain_stop(code, since, &log))
+            }
+            Err(e) => {
+                install_funnel::send("launcher_fatal", "", e.lines().next().unwrap_or(""));
+                (1, tr!("native.launch.errorDetails", error = e, log = log.display()))
+            }
+        };
+        match window.fail(text) {
+            ui::FailAction::Close => return code,
+            ui::FailAction::PlayAgain => {
+                since = std::time::SystemTime::now();
+                continue;
+            }
+            ui::FailAction::Switch => {
+                // The player chose the other version on the problem screen.
+                return match switch_version(args) {
+                    Ok(code) => code,
+                    Err(e) => {
+                        let _ = ui::Progress::open("VIper", &[], &log)
+                            .fail(tr!("native.launch.switchFailed", error = e));
+                        1
+                    }
+                };
+            }
         }
     }
 }

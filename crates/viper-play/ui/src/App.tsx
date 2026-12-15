@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import viperLogo from "./assets/viper-logo.jpg";
 import viperBanner from "./assets/viper-banner.webp";
 import { DownloadIcon, MyMods, type DevAccount } from "./MyMods";
@@ -2059,6 +2060,116 @@ export default function App() {
     };
   }, []);
 
+  // Structured UI layout / modal / JS-error diagnostics reported to launcher.log (and uploaded on
+  // anomalies for Beta Testers so we can verify every UI fix across real player DPIs/resolutions).
+  const sentUiDiagRef = useRef<Set<string>>(new Set());
+  const sendUiDiag = useCallback((event: string, detail: string, anomaly = false) => {
+    const key = `${event}|${anomaly ? "1" : "0"}|${detail}`;
+    if (sentUiDiagRef.current.has(key)) return;
+    if (sentUiDiagRef.current.size >= 64) sentUiDiagRef.current.clear();
+    sentUiDiagRef.current.add(key);
+    send({ type: "ui_diag", event, detail, anomaly });
+  }, []);
+
+  useEffect(() => {
+    const onError = (e: ErrorEvent) => {
+      const msg = `${e.message || "error"}@${e.lineno || 0}:${e.colno || 0}`.slice(0, 300);
+      sendUiDiag("js_error", msg, true);
+    };
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const reason = String(e.reason ?? "unknown").slice(0, 300);
+      sendUiDiag("js_rejection", reason, true);
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, [sendUiDiag]);
+
+  useEffect(() => {
+    let rafId = 0;
+    let timerId: number | null = null;
+    const measureLayout = () => {
+      const vw = Math.round(window.innerWidth);
+      const vh = Math.round(window.innerHeight);
+      const dpr = Number((window.devicePixelRatio || 1).toFixed(2));
+      const drawer = document.querySelector(".drawer") as HTMLElement | null;
+      const drawerSH = drawer ? Math.round(drawer.scrollHeight) : 0;
+      const drawerCH = drawer ? Math.round(drawer.clientHeight) : 0;
+      const drawerOverflow = Boolean(drawer && drawerSH > drawerCH + 2);
+      const footer = document.querySelector(".drawer-footer") as HTMLElement | null;
+      const betaToggle = document.querySelector(".drawer-footer .beta-toggle") as HTMLElement | null;
+      const footerRect = (betaToggle || footer)?.getBoundingClientRect();
+      const betaBottom = footerRect ? Math.round(footerRect.bottom) : 0;
+      const betaClipped = Boolean(footerRect && footerRect.height > 0 && betaBottom > vh + 2);
+      const playAgainBtn = state.failed
+        ? document.querySelector(".problem-actions .btn-primary, .cta-row .btn-primary")
+        : null;
+      const playAgainPresent = !state.failed || Boolean(playAgainBtn);
+      const anomaly = drawerOverflow || betaClipped || !playAgainPresent;
+      sendUiDiag(
+        "layout",
+        `vp=${vw}x${vh}@${dpr} mode=${state.overlayMode ? "overlay" : "desktop"} failed=${state.failed ? 1 : 0} tab=${tab} drawer=${drawerSH}/${drawerCH} overflow=${drawerOverflow ? 1 : 0} betaBottom=${betaBottom}/${vh} betaClipped=${betaClipped ? 1 : 0} playAgain=${playAgainPresent ? 1 : 0}`,
+        anomaly,
+      );
+    };
+    const schedule = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        rafId = window.requestAnimationFrame(measureLayout);
+      }, 180);
+    };
+    schedule();
+    window.addEventListener("resize", schedule);
+    return () => {
+      window.removeEventListener("resize", schedule);
+      if (timerId !== null) window.clearTimeout(timerId);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [sendUiDiag, state.failed, state.overlayMode, tab]);
+
+  useEffect(() => {
+    const activeModal = runtimeModalOpen
+      ? "choose_runtime"
+      : addModal
+        ? `add_runtime_${addModal}`
+        : externalPromptMod
+          ? "external_mod"
+          : inspectStoreId
+            ? "store_detail"
+            : accountOpen
+              ? "account"
+              : null;
+    if (!activeModal) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const backdrop = document.querySelector(".modal-backdrop") as HTMLElement | null;
+      const card = (backdrop?.firstElementChild as HTMLElement | null) ?? backdrop;
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      const vw = Math.round(window.innerWidth);
+      const vh = Math.round(window.innerHeight);
+      const offscreen = r.left < -2 || r.top < -2 || r.right > vw + 2 || r.bottom > vh + 2;
+      const drawer = document.querySelector(".drawer") as HTMLElement | null;
+      const cx = Math.min(Math.max(Math.round(r.left + r.width / 2), 1), Math.max(vw - 1, 1));
+      const cy = Math.min(Math.max(Math.round(r.top + r.height / 2), 1), Math.max(vh - 1, 1));
+      const hitCenter = document.elementFromPoint(cx, cy);
+      const lx = Math.min(Math.max(Math.round(r.left + Math.min(24, r.width / 4)), 1), Math.max(vw - 1, 1));
+      const hitLeft = document.elementFromPoint(lx, cy);
+      const occludedBySidebar = Boolean(
+        drawer && ((hitCenter && drawer.contains(hitCenter)) || (hitLeft && drawer.contains(hitLeft))),
+      );
+      const anomaly = offscreen || occludedBySidebar;
+      sendUiDiag(
+        "modal_open",
+        `name=${activeModal} rect=${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)} vp=${vw}x${vh} offscreen=${offscreen ? 1 : 0} occludedBySidebar=${occludedBySidebar ? 1 : 0}`,
+        anomaly,
+      );
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [sendUiDiag, runtimeModalOpen, addModal, inspectStoreId, externalPromptMod, accountOpen]);
+
   // Transparent viewport background + Escape close + prevent Chromium Ctrl+R reload in overlay mode.
   const [overlayKeyCapturing, setOverlayKeyCapturing] = useState(false);
   const overlayInitializedTabRef = useRef(false);
@@ -3949,7 +4060,7 @@ export default function App() {
             </div>
           </section>
         )}
-        {runtimeModalOpen && (
+        {runtimeModalOpen && createPortal(
           <div className="modal-backdrop" onClick={() => setRuntimeModalOpen(false)}>
             <div className="runtime-modal" onClick={(e) => e.stopPropagation()}>
               <div className="runtime-modal-head">
@@ -4229,10 +4340,11 @@ export default function App() {
                 )}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
 
-        {addModal && (
+        {addModal && createPortal(
           <div className="modal-backdrop" onClick={() => setAddModal(null)}>
             <div className="modal-card" onClick={(e) => e.stopPropagation()}>
               <h3>{addModal === "victory" ? t("app.runtime.add.victoryTitle") : t("app.runtime.add.commandTitle")}</h3>
@@ -4299,9 +4411,10 @@ export default function App() {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
-        {accountOpen && <AccountDialog account={state.account} onClose={closeAccount} />}
+        {accountOpen && createPortal(<AccountDialog account={state.account} onClose={closeAccount} />, document.body)}
 
         {/* PLAY / LAUNCHER TAB */}
         {launcherMode === "desktop" && effectiveTab === "play" && (
@@ -4358,6 +4471,16 @@ export default function App() {
                   <div className="cta-row">
                     <button
                       type="button"
+                      className="btn-play btn-play-lg"
+                      onClick={() => send({ type: "play_again" })}
+                    >
+                      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+                        <path d="M4 2.5L13.5 8L4 13.5V2.5Z" />
+                      </svg>
+                      <span>Play Again</span>
+                    </button>
+                    <button
+                      type="button"
                       className="btn-secondary"
                       onClick={() => send({ type: "open_log" })}
                     >
@@ -4365,7 +4488,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      className="btn-play"
+                      className="btn-ghost"
                       onClick={() => send({ type: "close" })}
                     >
                       {t("app.common.close")}
@@ -4515,7 +4638,9 @@ export default function App() {
               </div>
             </section>
 
-            {!state.gameDir && !state.attachedPid && (
+            {!state.gameDir &&
+              !state.attachedPid &&
+              !(!state.failed && !updating && (state.waitingForGame || (state.choosing && !state.updateAvailable))) && (
               <button
                 ref={gameDirBtnRef}
                 type="button"
@@ -4776,32 +4901,41 @@ export default function App() {
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
                 {yourRuntimes.length === 0 && <div style={{ fontSize: 12, opacity: 0.7 }}>{t("app.runtimes.none")}</div>}
                 {yourRuntimes.map((r) => (
-                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <label className="beta-toggle" style={{ margin: 0, padding: "4px 10px" }}>
-                      <input type="checkbox" checked={r.enabled} onChange={() => handleToggleRuntime(r.id, !r.enabled)} />
-                      <span className="toggle-track">
-                        <span className="toggle-thumb" />
-                      </span>
-                      <span className="toggle-text">{r.name}</span>
-                    </label>
-                    <span className={`step-tag ${r.installed ? "done" : "muted"}`}>
-                      {r.route === "proxy" ? t("app.runtimes.viaProxy") : r.route === "darner-mods" ? t("app.runtimes.viaDarnerMods") : t("app.runtimes.viaModsFolder")}
-                    </span>
-                    <span style={{ fontSize: 11.5, opacity: 0.7, wordBreak: "break-all" }} title={r.place}>
-                      {!r.found
-                        ? t("app.runtimes.notFound")
-                        : r.note === "other-xinput"
-                          ? t("app.runtimes.otherXinput")
-                          : r.note === "find-folder"
-                            ? t("app.runtimes.findFolderFor", { runtime: r.name })
-                            : lastStartText(r.last)}
-                    </span>
-                    {(!r.found || r.note === "find-folder") && (
-                      <button type="button" className="btn-secondary" onClick={handleFindRuntime}>
-                        {t("app.runtimes.findFolderFor", { runtime: r.name })}
-                      </button>
-                    )}
-                    <div className="runtime-saves" style={{ flexBasis: "100%", fontSize: 11.5, opacity: 0.75, wordBreak: "break-all" }}>
+                  <div key={r.id} className="your-runtime-row">
+                    <div className="your-runtime-head">
+                      <div className="your-runtime-meta">
+                        <label className="beta-toggle" style={{ margin: 0, padding: "2px 4px 2px 0" }}>
+                          <input type="checkbox" checked={r.enabled} onChange={() => handleToggleRuntime(r.id, !r.enabled)} />
+                          <span className="toggle-track">
+                            <span className="toggle-thumb" />
+                          </span>
+                          <span className="toggle-text">{r.name}</span>
+                        </label>
+                        <span className={`step-tag ${r.installed ? "done" : "muted"}`}>
+                          {r.route === "proxy" ? t("app.runtimes.viaProxy") : r.route === "darner-mods" ? t("app.runtimes.viaDarnerMods") : t("app.runtimes.viaModsFolder")}
+                        </span>
+                        <span className="your-runtime-status" title={r.place}>
+                          {!r.found
+                            ? t("app.runtimes.notFound")
+                            : r.note === "other-xinput"
+                              ? t("app.runtimes.otherXinput")
+                              : r.note === "find-folder"
+                                ? t("app.runtimes.findFolderFor", { runtime: r.name })
+                                : lastStartText(r.last)}
+                        </span>
+                      </div>
+                      {(!r.found || r.note === "find-folder") && (
+                        <button
+                          type="button"
+                          className="btn-secondary your-runtime-find-btn"
+                          title={t("app.runtimes.findFolderFor", { runtime: r.name })}
+                          onClick={handleFindRuntime}
+                        >
+                          {t("app.runtimes.findFolderFor", { runtime: r.name })}
+                        </button>
+                      )}
+                    </div>
+                    <div className="runtime-saves" style={{ fontSize: 11.5, opacity: 0.75, wordBreak: "break-all" }}>
                       {r.savesRoute === "variable" && r.saves
                         ? t("app.runtimes.saves", { path: r.saves })
                         : r.savesRoute === "your-variable" && r.saves
