@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.7 - 2026-12-15
+> Fixes `@username` attribution on live 60-second in-game diagnostic log uploads so signed-in players' in-game snapshots attach to their account and coalesce cleanly with their final exit log.
+
+- **`viper_core.dll` session token validation**: updated `viper_loader::is_valid_session_token` and `load_cred_token` (1024-byte cap, matching `account::is_token`) to accept base64-signed Better Auth bearer tokens (`+`, `/`, `=`), fixing anonymous live snapshots and duplicate exit entries for signed-in accounts.
+
 ## v0.3.11-beta.6 - 2026-12-15
 > Fixes a 3D phone surface (`viper-cef-host.exe`) boot-loop during GTA VI startup when stale `active_phone.toml` and `phone_surface.shm` files remain on disk from a previous session.
 
