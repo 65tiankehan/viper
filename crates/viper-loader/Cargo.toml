@@ -8,6 +8,3 @@ repository.workspace = true
 
 [dependencies]
 viper-layout = { path = "../viper-layout" }
-
-[dev-dependencies]
-viper-patch = { path = "../viper-patch" }

@@ -1,9 +1,0 @@
-{
-  "name": "viper-hosting",
-  "private": true,
-  "type": "module",
-  "main": "server.mjs",
-  "engines": { "node": ">=22.13" },
-  "scripts": { "start": "node server.mjs" },
-  "dependencies": { "sigstore": "5.0.1", "ws": "8.18.3" }
-}

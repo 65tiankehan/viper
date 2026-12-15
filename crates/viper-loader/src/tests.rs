@@ -442,6 +442,35 @@ fn supported_build_fits() {
     assert!(viper_layout::game::IMPORT_SLOTS.iter().all(|&s| s < b.size_of_image));
 }
 
+/// Maps an on-disk PE32+ image into its virtual layout (headers + sections at their RVAs).
+fn map_pe_image(exe: &[u8]) -> Vec<u8> {
+    let u16_at = |o: usize| u16::from_le_bytes(exe[o..o + 2].try_into().unwrap());
+    let u32_at = |o: usize| u32::from_le_bytes(exe[o..o + 4].try_into().unwrap());
+    assert_eq!(&exe[..2], b"MZ");
+    let nt = u32_at(0x3C) as usize;
+    assert_eq!(&exe[nt..nt + 4], b"PE\0\0");
+    let nsec = u16_at(nt + 6) as usize;
+    let opt_size = u16_at(nt + 20) as usize;
+    let opt = nt + 24;
+    let size_of_image = u32_at(opt + 56) as usize;
+    let size_of_headers = u32_at(opt + 60) as usize;
+    let mut img = vec![0u8; size_of_image];
+    let hdr_len = size_of_headers.min(exe.len()).min(img.len());
+    img[..hdr_len].copy_from_slice(&exe[..hdr_len]);
+    let secs = opt + opt_size;
+    for i in 0..nsec {
+        let s = secs + i * 40;
+        let va = u32_at(s + 12) as usize;
+        let raw_size = u32_at(s + 16) as usize;
+        let raw_ptr = u32_at(s + 20) as usize;
+        let n = raw_size.min(exe.len().saturating_sub(raw_ptr)).min(img.len().saturating_sub(va));
+        if n > 0 {
+            img[va..va + n].copy_from_slice(&exe[raw_ptr..raw_ptr + n]);
+        }
+    }
+    img
+}
+
 /// With `VIPER_GAME_EXE` set: the real game, mapped as a runtime maps it, with the rewrites Darner,
 /// VIctory, LARP and FoxHound were seen to make (their TLS reads, 2026-12-12), checks out; and
 /// the code page for it is built.
@@ -453,8 +482,7 @@ fn real_game_as_the_runtimes_map_it() {
     };
     use viper_layout::game;
     let exe = std::fs::read(&path).expect("VIPER_GAME_EXE readable");
-    let pe = viper_patch::pe::Pe::parse(&exe).unwrap();
-    let mut img = Mapped(pe.map(&exe).unwrap());
+    let mut img = Mapped(map_pe_image(&exe));
     let b = &game::SUPPORTED;
     let base = 0x7FF8_51DB_0000u64;
     // Relocate the vtables the way the runtime's mapping does.

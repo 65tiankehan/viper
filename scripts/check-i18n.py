@@ -19,7 +19,13 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LANG_RS = os.path.join(ROOT, "crates", "viper-rt", "src", "lang.rs")
+LANG_RS_CANDIDATES = [
+    os.path.join(ROOT, "crates", "viper-rt", "src", "lang.rs"),
+    os.path.join(os.path.dirname(ROOT), "viper-framework", "crates", "viper-rt", "src", "lang.rs"),
+    os.path.join(os.path.dirname(ROOT), "viper", "crates", "viper-rt", "src", "lang.rs"),
+]
+LANG_RS = next((p for p in LANG_RS_CANDIDATES if os.path.isfile(p)), "")
+LANGUAGES_JSON = os.path.join(ROOT, "crates", "viper-play", "i18n", "languages.json")
 
 CATS = {
     "None": ["other"],
@@ -36,17 +42,21 @@ PLURAL_SUFFIXES = {"zero", "one", "two", "few", "many", "other"}
 
 
 def load_languages():
-    src = open(LANG_RS, encoding="utf-8").read()
-    langs = {}
-    for m in re.finditer(r'(lang|rtl)\("([^"]+)", "[^"]+", "[^"]+", PluralRule::(\w+)(?:, (true|false))?\)', src):
-        kind, code, rule, in_game = m.groups()
-        langs[code] = {"plural": CATS[rule], "in_game": in_game == "true"}
-    glyphs = []
-    block = src[src.index("pub const MENU_GLYPHS"):]
-    block = block[: block.index("];")]
-    for a, b in re.findall(r"\('\\u\{([0-9a-fA-F]+)\}', '\\u\{([0-9a-fA-F]+)\}'\)", block):
-        glyphs.append((int(a, 16), int(b, 16)))
-    return langs, glyphs
+    if LANG_RS and os.path.isfile(LANG_RS):
+        src = open(LANG_RS, encoding="utf-8").read()
+        langs = {}
+        for m in re.finditer(r'(lang|rtl)\("([^"]+)", "[^"]+", "[^"]+", PluralRule::(\w+)(?:, (true|false))?\)', src):
+            kind, code, rule, in_game = m.groups()
+            langs[code] = {"plural": CATS[rule], "in_game": in_game == "true"}
+        glyphs = []
+        block = src[src.index("pub const MENU_GLYPHS"):]
+        block = block[: block.index("];")]
+        for a, b in re.findall(r"\('\\u\{([0-9a-fA-F]+)\}', '\\u\{([0-9a-fA-F]+)\}'\)", block):
+            glyphs.append((int(a, 16), int(b, 16)))
+        return langs, glyphs
+    data = json.load(open(LANGUAGES_JSON, encoding="utf-8"))
+    langs = {e["code"]: {"plural": CATS.get(e.get("plural", "English"), ["one", "other"]), "in_game": False} for e in data}
+    return langs, []
 
 
 LANGS, GLYPHS = load_languages()
@@ -218,12 +228,17 @@ def check_json_dir(d, problems):
 def main(argv):
     dirs = argv[1:]
     if not dirs:
-        dirs = [os.path.join(ROOT, "crates", "viper"), os.path.join(ROOT, "crates", "viper-play")]
+        dirs = []
+        for rel in (os.path.join("crates", "viper"), os.path.join("crates", "viper-play")):
+            p = os.path.join(ROOT, rel)
+            if os.path.isdir(os.path.join(p, "i18n")):
+                dirs.append(p)
         for base in ("mods", os.path.join("mods", "examples")):
             b = os.path.join(ROOT, base)
-            for m in sorted(os.listdir(b)):
-                if os.path.isdir(os.path.join(b, m, "i18n")):
-                    dirs.append(os.path.join(b, m))
+            if os.path.isdir(b):
+                for m in sorted(os.listdir(b)):
+                    if os.path.isdir(os.path.join(b, m, "i18n")):
+                        dirs.append(os.path.join(b, m))
     problems = []
     for d in dirs:
         d = os.path.abspath(d)

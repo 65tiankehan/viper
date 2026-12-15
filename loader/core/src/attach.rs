@@ -103,12 +103,29 @@ pub fn overlay_hotkey_label(home: &str) -> String {
     }
 }
 
+/// Path to the optional VIper Mod Manager executable (`mod-manager.txt`, falling back to legacy
+/// `launcher.txt`). `None` when running the standalone VIper framework without the mod manager.
+fn manager_exe(home: &str) -> Option<String> {
+    for file in ["mod-manager.txt", "launcher.txt"] {
+        if let Some(exe) = read_file(&format!("{home}\\{file}"), 4096)
+            .map(|b| String::from(String::from_utf8_lossy(&b).trim()))
+            .filter(|p| !p.is_empty())
+        {
+            return Some(exe);
+        }
+    }
+    None
+}
+
 /// The startup notice for the mods loaded (the host mod left out of the count).
 pub fn notice(home: &str, mods: &[String]) -> String {
     let count = mods.iter().filter(|m| !m.eq_ignore_ascii_case(HOST_MOD)).count();
     read_file(&format!("{home}\\notice.txt"), 64 * 1024)
         .and_then(|b| notice_for(&String::from_utf8_lossy(&b), count))
         .unwrap_or_else(|| {
+            if manager_exe(home).is_none() {
+                return format!("VIper loaded \u{b7} {count} mods \u{b7} F4 for Trainer");
+            }
             let hk = overlay_hotkey_label(home);
             if hk.eq_ignore_ascii_case("none") || hk.eq_ignore_ascii_case("Ctrl+R") {
                 format!("VIper loaded \u{b7} {count} mods \u{b7} Ctrl+R for VIper")
@@ -272,16 +289,13 @@ pub fn release() {
     }
 }
 
-/// Starts `viper.exe --overlay --pid <pid> --mods <count>` silently in the background (no desktop
-/// launcher window pops up; the top-right badge shows over the game and F10 / Ctrl+R opens the
-/// in-game overlay). Falls back out of the runtime's job when allowed.
+/// Starts `viper-mod-manager.exe --overlay --pid <pid> --mods <count>` silently in the background
+/// (the path in `<home>\mod-manager.txt` or legacy `launcher.txt`). Returns `false` silently when
+/// running standalone without the mod manager.
 pub fn start_overlay(home: &str, mods_count: usize) -> bool {
     let pid = unsafe { GetCurrentProcessId() };
-    let Some(exe) = read_file(&format!("{home}\\launcher.txt"), 4096)
-        .map(|b| String::from(String::from_utf8_lossy(&b).trim()))
-        .filter(|p| !p.is_empty())
-    else {
-        log!("no launcher.txt in the VIper folder: the in-game overlay is not started");
+    let Some(exe) = manager_exe(home) else {
+        log!("no mod-manager.txt in the VIper folder: running standalone without in-game overlay");
         return false;
     };
     let dir = exe.rsplit_once('\\').map(|(d, _)| String::from(d)).unwrap_or_default();
@@ -326,16 +340,13 @@ pub fn start_overlay(home: &str, mods_count: usize) -> bool {
     false
 }
 
-/// Starts `viper.exe --attach <pid>` (the path in `<home>\launcher.txt`), out of the runtime's
-/// job when the job allows it.
+/// Starts `viper-mod-manager.exe --attach <pid>` (the path in `<home>\mod-manager.txt` or legacy
+/// `launcher.txt`), out of the runtime's job when the job allows it.
 #[allow(dead_code)]
 pub fn start_launcher(home: &str) -> bool {
     let pid = unsafe { GetCurrentProcessId() };
-    let Some(exe) = read_file(&format!("{home}\\launcher.txt"), 4096)
-        .map(|b| String::from(String::from_utf8_lossy(&b).trim()))
-        .filter(|p| !p.is_empty())
-    else {
-        log!("no launcher.txt in the VIper folder: the launcher is not started");
+    let Some(exe) = manager_exe(home) else {
+        log!("no mod-manager.txt in the VIper folder: mod manager is not started");
         return false;
     };
     let dir = exe.rsplit_once('\\').map(|(d, _)| String::from(d)).unwrap_or_default();
