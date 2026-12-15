@@ -931,8 +931,8 @@ impl VehicleMeshSwap {
             }
             // SAFETY: `resident` checked every range is the same writable buffer.
             unsafe {
-                core::ptr::copy_nonoverlapping(h.vb_orig.as_ptr(), h.vb_cpu as *mut u8, h.vb_orig.len());
-                core::ptr::copy_nonoverlapping(h.md_orig.as_ptr(), h.md_cpu as *mut u8, h.md_orig.len());
+                crate::native_mesh::write_sga_buffer_in_place(h.vb, h.vb_cpu, &h.vb_orig, "veh_vb_restore");
+                crate::native_mesh::write_sga_buffer_in_place(h.md_buf, h.md_cpu, &h.md_orig, "veh_md_restore");
                 for ch in 0..52 {
                     wru::<u32>(h.vcl + nm::VCL_OFFSETS + ch * 4, h.vcl_offsets[ch]);
                 }
@@ -1332,8 +1332,9 @@ pub fn install_vehicle_mesh(drw: usize, asset: &GlbAsset, opts: &VehicleMeshOpti
                     h
                 },
             });
-            core::ptr::copy_nonoverlapping(b.vb.as_ptr(), d.vb_cpu as *mut u8, b.vb.len());
-            core::ptr::copy_nonoverlapping(b.md.as_ptr() as *const u8, d.md_cpu as *mut u8, b.md.len() * 4);
+            let md_bytes = core::slice::from_raw_parts(b.md.as_ptr() as *const u8, b.md.len() * 4);
+            crate::native_mesh::write_sga_buffer_in_place(d.vb, d.vb_cpu, &b.vb, "veh_vb");
+            crate::native_mesh::write_sga_buffer_in_place(d.md_buf, d.md_cpu, md_bytes, "veh_md");
             for ch in 0..52 {
                 if b.channel_offsets[ch] != 0 {
                     wru::<u32>(d.vcl + nm::VCL_OFFSETS + ch * 4, b.channel_offsets[ch]);

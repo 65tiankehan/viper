@@ -2046,9 +2046,126 @@ struct SgaBufferInitData {
     pad: [u64; 2],
 }
 
+/// Write lock mode passed in [`SgaMapContext::map_flags`] (`1` = Read, `2` = Write,
+/// `3` = ReadWrite), matching GTA VI 1.0.2.1 callers of `SGA_IMAGE_MAP` (`0x05121690`).
+pub const SGA_MAP_WRITE: u8 = 2;
+
+/// 64-byte `sga::MapContext` passed to `SGA_IMAGE_MAP` (`0x05121690`, RAGE9's unified resource
+/// lock for `sga::Image`, `grcVertexBuffer`, and `sga::Buffer`) and `SGA_IMAGE_UNMAP`
+/// (`0x04E8ABE0`).
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug)]
+pub struct SgaMapContext {
+    pub mapped_ptr: *mut u8,
+    pub row_pitch: u32,
+    pub slice_pitch: u32,
+    pub d3d12_resource: *mut u8,
+    pub mapped_size: u32,
+    pub pad_1c: u32,
+    pub written_begin: u64,
+    pub written_end: u64,
+    pub resource: usize,
+    pub subresource: u32,
+    pub map_flags: u8,
+    pub pad_3d: [u8; 3],
+}
+
+impl SgaMapContext {
+    /// Initializes a write-lock (`map_flags = 2`, `subresource = 0`, full written range) context
+    /// for `resource` (`sga::Buffer*` / `grcVertexBuffer*` / `sga::Image*`).
+    pub const fn for_write(resource: usize) -> Self {
+        Self {
+            mapped_ptr: core::ptr::null_mut(),
+            row_pitch: 0,
+            slice_pitch: 0,
+            d3d12_resource: core::ptr::null_mut(),
+            mapped_size: 0,
+            pad_1c: 0,
+            written_begin: 0,
+            written_end: 0,
+            resource,
+            subresource: 0,
+            map_flags: SGA_MAP_WRITE,
+            pad_3d: [0; 3],
+        }
+    }
+}
+
+/// Writes `data` into a live RAGE9 `sga::Buffer` / `grcVertexBuffer` in place by taking and
+/// releasing a write lock (`map_flags = 2`) via `SGA_IMAGE_MAP` (`0x05121690`) and
+/// `SGA_IMAGE_UNMAP` (`0x04E8ABE0`).
+///
+/// On emulators with a GPU shadow copy (such as Vodka / `larp-gpu`), raw CPU writes into static
+/// vertex/meshlet buffers never trigger a VRAM re-upload, leaving the GPU reading stale bytes
+/// while the patched offsets/headers describe the new layout. Closing a write lock through the
+/// game's own lock/unlock functions notifies the runtime to re-upload the modified buffer to VRAM
+/// while remaining a clean direct write / D3D12 `Map`+`Unmap` on native/VIctory runtimes.
+///
+/// Falls back to writing directly to `fallback_cpu` if `sga_buf` is unavailable or `SGA_IMAGE_MAP`
+/// refuses the lock.
+///
+/// # Safety
+/// Caller must ensure `sga_buf` (when non-zero) is a live `sga::Buffer*`/`grcVertexBuffer*` and
+/// `fallback_cpu` has at least `data.len()` bytes of backing storage.
+pub unsafe fn write_sga_buffer_in_place(
+    sga_buf: usize,
+    fallback_cpu: usize,
+    data: &[u8],
+    label: &str,
+) -> bool {
+    if data.is_empty() {
+        return true;
+    }
+    if plausible(sga_buf) && crate::native_vehicle::is_readable(sga_buf, 0x40) {
+        let sga_map: unsafe extern "C" fn(*mut SgaMapContext) -> bool =
+            core::mem::transmute(game_addr(g::SGA_IMAGE_MAP.rva));
+        let sga_unmap: unsafe extern "C" fn(*mut SgaMapContext) =
+            core::mem::transmute(game_addr(g::SGA_IMAGE_UNMAP.rva));
+        let mut ctx = SgaMapContext::for_write(sga_buf);
+        if sga_map(&mut ctx) {
+            let mp = ctx.mapped_ptr as usize;
+            let msz = ctx.mapped_size as usize;
+            crate::dlog!(
+                "native_mesh: sga_write[{label}] buf={sga_buf:#x} mapped={mp:#x} cpu={fallback_cpu:#x} map_sz={msz} d3d={:#x} len={}",
+                ctx.d3d12_resource as usize,
+                data.len()
+            );
+            if plausible(mp) {
+                let copy_len = if mp != fallback_cpu && msz > 0 { data.len().min(msz) } else { data.len() };
+                core::ptr::copy_nonoverlapping(data.as_ptr(), ctx.mapped_ptr, copy_len);
+                // Keep CPU mirror synchronized when the lock returned a separate staging pointer,
+                // so CPU-side liveness checks (`HostPatch::live`) and template reads stay valid.
+                if mp != fallback_cpu
+                    && plausible(fallback_cpu)
+                    && crate::native_vehicle::is_readable(fallback_cpu, data.len())
+                {
+                    core::ptr::copy_nonoverlapping(data.as_ptr(), fallback_cpu as *mut u8, data.len());
+                }
+                sga_unmap(&mut ctx);
+                return true;
+            }
+            sga_unmap(&mut ctx);
+            crate::log!(
+                "native_mesh: sga_write[{label}] map returned null/invalid ptr ({mp:#x}) for buf={sga_buf:#x}, falling back to cpu={fallback_cpu:#x}"
+            );
+        } else {
+            crate::log!(
+                "native_mesh: sga_write[{label}] map refused on buf={sga_buf:#x}, falling back to cpu={fallback_cpu:#x} len={}",
+                data.len()
+            );
+        }
+    }
+    if plausible(fallback_cpu) {
+        core::ptr::copy_nonoverlapping(data.as_ptr(), fallback_cpu as *mut u8, data.len());
+        return true;
+    }
+    false
+}
+
 /// Allocates a native RAGE9 GPU `sgaBuffer` with a valid `ID3D12Resource` and bindless SRV
 /// descriptor by calling `sgaBuffer::Create` (`0x6EBAA0`) with flags & format cloned from
-/// `template_buf`.
+/// `template_buf` (`0x006EBAA0` unconditionally ORs bit `0x80` and checks bit `0x08` to create
+/// the SRV view).
 ///
 /// # Safety
 /// `template_buf` must be a valid live `sgaBuffer*` (or `grcVertexBuffer*`).
@@ -2122,8 +2239,10 @@ struct SavedCompLods {
 
 /// One host component's in-place patch (multi-part installs), with everything needed to undo it.
 struct HostPatch {
+    vb_buf: usize,
     vb_cpu: usize,
     vb_backup: Vec<u8>,
+    md_buf: usize,
     md_cpu: usize,
     md_backup: Vec<u8>,
     vcl: usize,
@@ -2154,8 +2273,8 @@ impl HostPatch {
             return;
         }
         unsafe {
-            core::ptr::copy_nonoverlapping(self.vb_backup.as_ptr(), self.vb_cpu as *mut u8, self.vb_backup.len());
-            core::ptr::copy_nonoverlapping(self.md_backup.as_ptr(), self.md_cpu as *mut u8, self.md_backup.len());
+            write_sga_buffer_in_place(self.vb_buf, self.vb_cpu, &self.vb_backup, "multi_vb_restore");
+            write_sga_buffer_in_place(self.md_buf, self.md_cpu, &self.md_backup, "multi_md_restore");
             for ch in 0..52 {
                 wr::<u32>(self.vcl + nm::VCL_OFFSETS + ch * 4, self.vcl_offsets[ch]);
             }
@@ -2961,9 +3080,9 @@ impl NativePedMeshSwap {
 
         if let Some((vbp, _, mdp, _)) = in_place_backup.as_ref() {
             unsafe {
-                core::ptr::copy_nonoverlapping(built_vb.bytes.as_ptr(), *vbp as *mut u8, built_vb.bytes.len());
+                write_sga_buffer_in_place(gd.vb, *vbp, &built_vb.bytes, "single_vb");
                 if !NATIVE_SKIP_MD.load(core::sync::atomic::Ordering::Relaxed) {
-                    core::ptr::copy_nonoverlapping(md_bytes.as_ptr(), *mdp as *mut u8, md_bytes.len());
+                    write_sga_buffer_in_place(gd.meshlet_buf, *mdp, md_bytes, "single_md");
                 }
             }
         }
@@ -3674,8 +3793,10 @@ impl NativePedMeshSwap {
                 0
             };
             let patch = HostPatch {
+                vb_buf: cand.gd.vb,
                 vb_cpu: cand.gd.vb_gpu_addr,
                 vb_backup: unsafe { core::slice::from_raw_parts(cand.gd.vb_gpu_addr as *const u8, vb_len) }.to_vec(),
+                md_buf: cand.gd.meshlet_buf,
                 md_cpu,
                 md_backup: unsafe { core::slice::from_raw_parts(md_cpu as *const u8, md_len) }.to_vec(),
                 vcl: cand.vcl,
@@ -3694,8 +3815,8 @@ impl NativePedMeshSwap {
                 },
             };
             unsafe {
-                core::ptr::copy_nonoverlapping(built.bytes.as_ptr(), cand.gd.vb_gpu_addr as *mut u8, built.bytes.len());
-                core::ptr::copy_nonoverlapping(md_bytes.as_ptr(), md_cpu as *mut u8, md_bytes.len());
+                write_sga_buffer_in_place(cand.gd.vb, cand.gd.vb_gpu_addr, &built.bytes, "multi_vb");
+                write_sga_buffer_in_place(cand.gd.meshlet_buf, md_cpu, md_bytes, "multi_md");
                 for ch in 0..52 {
                     if built.channel_offsets[ch] != 0 {
                         wr::<u32>(cand.vcl + nm::VCL_OFFSETS + ch * 4, built.channel_offsets[ch]);
@@ -4028,8 +4149,8 @@ impl NativePedMeshSwap {
         }
         if let Some((vbp, vb, mdp, md)) = self.in_place_backup.take() {
             unsafe {
-                core::ptr::copy_nonoverlapping(vb.as_ptr(), vbp as *mut u8, vb.len());
-                core::ptr::copy_nonoverlapping(md.as_ptr(), mdp as *mut u8, md.len());
+                write_sga_buffer_in_place(self.saved_vb.vb, vbp, &vb, "single_vb_restore");
+                write_sga_buffer_in_place(self.orig_md_buf, mdp, &md, "single_md_restore");
             }
         }
         if let Some(rt) = self.pending_tex.take() {
@@ -4317,11 +4438,14 @@ static VB_TEST_BACKUP: core::sync::atomic::AtomicPtr<Vec<u8>> = core::sync::atom
 /// `stage >= 2` also rewrites weights (ch16 = dominant 255, ch17 = 0); `stage >= 3` also points all
 /// four slot-8 indices at the vertex's first index. `stage = 0` restores.
 pub fn vb_reencode_test(ped: &Ped<'_>, stage: u32) {
-    if let Some((vbp, len, _)) = VB_TEST.take() {
+    if let Some((vbp, len, vb_buf)) = VB_TEST.take() {
         let b = VB_TEST_BACKUP.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
         if !b.is_null() {
             let backup = unsafe { alloc::boxed::Box::from_raw(b) };
-            unsafe { core::ptr::copy_nonoverlapping(backup.as_ptr(), vbp as *mut u8, len.min(backup.len())) };
+            let n = len.min(backup.len());
+            unsafe {
+                write_sga_buffer_in_place(vb_buf as usize, vbp, &backup[..n], "vb_test_restore");
+            }
         }
         let v = VB_TEST_VCL.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
         if !v.is_null() {
@@ -4475,7 +4599,7 @@ pub fn vb_reencode_test(ped: &Ped<'_>, stage: u32) {
         }
         let mut vcl_backup = [0u32; 52];
         unsafe {
-            core::ptr::copy_nonoverlapping(built.bytes.as_ptr(), vb as *mut u8, built.bytes.len());
+            write_sga_buffer_in_place(gd.vb, vb, &built.bytes, "vb_test4");
             for ch in 0..52 {
                 vcl_backup[ch] = rd::<u32>(vcl + nm::VCL_OFFSETS + ch * 4);
                 if built.channel_offsets[ch] != 0 {
@@ -4490,52 +4614,71 @@ pub fn vb_reencode_test(ped: &Ped<'_>, stage: u32) {
         crate::dlog!("native_mesh: vb test stage=4 comp[{ci}] verts={n} bytes={} of {len} hdr old/new: {hdr}", built.bytes.len());
         VB_TEST_VCL.store(alloc::boxed::Box::into_raw(alloc::boxed::Box::new((vcl, vcl_backup))), core::sync::atomic::Ordering::Relaxed);
         VB_TEST_BACKUP.store(alloc::boxed::Box::into_raw(alloc::boxed::Box::new(backup)), core::sync::atomic::Ordering::Relaxed);
-        VB_TEST.set(vb, len, 0);
+        VB_TEST.set(vb, len, gd.vb as u64);
         return;
     }
     let max_q = [16_777_215.0f32, 16_777_215.0, 65_535.0];
     let scale = [0, 1, 2].map(|a| ((hi[a] - lo[a]) / max_q[a]).max(1e-12));
-    unsafe {
-        for (i, p) in vs.iter().enumerate() {
-            let q = |a: usize| (((p[a] - lo[a]) / scale[a] + 0.5) as u32).min(max_q[a] as u32);
-            let (a, b, c) = (q(0), q(1), q(2));
-            wr::<u32>(vb + off(0) + i * 8, (a << 8) | (b & 0xFF));
-            wr::<u32>(vb + off(0) + i * 8 + 4, ((b >> 8) & 0xFFFF) | (c << 16));
+    let old_sel = unsafe { rd::<u32>(vb + 27 * 4) };
+    let mut patched = backup.clone();
+    let put_u32_at = |buf: &mut [u8], pos: usize, v: u32| {
+        if pos + 4 <= buf.len() {
+            buf[pos..pos + 4].copy_from_slice(&v.to_le_bytes());
         }
-        for a in 0..3 {
-            wr::<f32>(vb + (24 + a) * 4, lo[a]);
-            wr::<f32>(vb + (28 + a) * 4, scale[a]);
-        }
-        let old_sel = rd::<u32>(vb + 27 * 4);
-        wr::<u32>(vb + 27 * 4, 0);
-        if stage >= 2 && (gd.attr_mask & (1 << 16)) != 0 {
-            for i in 0..n {
-                wr::<u32>(vb + off(16) + i * 4, 255);
-                if (gd.attr_mask & (1 << 17)) != 0 {
-                    wr::<u32>(vb + off(17) + i * 4, 0);
-                }
+    };
+    let off0 = off(0);
+    for (i, p) in vs.iter().enumerate() {
+        let q = |a: usize| (((p[a] - lo[a]) / scale[a] + 0.5) as u32).min(max_q[a] as u32);
+        let (a, b, c) = (q(0), q(1), q(2));
+        put_u32_at(&mut patched, off0 + i * 8, (a << 8) | (b & 0xFF));
+        put_u32_at(&mut patched, off0 + i * 8 + 4, ((b >> 8) & 0xFFFF) | (c << 16));
+    }
+    for a in 0..3 {
+        put_u32_at(&mut patched, (24 + a) * 4, lo[a].to_bits());
+        put_u32_at(&mut patched, (28 + a) * 4, scale[a].to_bits());
+    }
+    put_u32_at(&mut patched, 27 * 4, 0);
+    if stage >= 2 && (gd.attr_mask & (1 << 16)) != 0 {
+        let off16 = off(16);
+        let has17 = (gd.attr_mask & (1 << 17)) != 0;
+        let off17 = off(17);
+        for i in 0..n {
+            put_u32_at(&mut patched, off16 + i * 4, 255);
+            if has17 {
+                put_u32_at(&mut patched, off17 + i * 4, 0);
             }
         }
-        if stage >= 3 && (gd.attr_mask & (1 << 20)) != 0 {
-            for i in 0..n {
-                if st(20) == 4 {
-                    let b0 = rd::<u8>(vb + off(20) + i * 4) as u32;
-                    wr::<u32>(vb + off(20) + i * 4, b0 * 0x0101_0101);
-                } else {
-                    let w0 = rd::<u32>(vb + off(20) + i * 16) & 0xFFFF;
+    }
+    if stage >= 3 && (gd.attr_mask & (1 << 20)) != 0 {
+        let off20 = off(20);
+        let st20 = st(20);
+        for i in 0..n {
+            if st20 == 4 {
+                let p = off20 + i * 4;
+                if p < patched.len() {
+                    let b0 = patched[p] as u32;
+                    put_u32_at(&mut patched, p, b0 * 0x0101_0101);
+                }
+            } else {
+                let p = off20 + i * 16;
+                if p + 4 <= patched.len() {
+                    let w0 = u32::from_le_bytes(patched[p..p + 4].try_into().unwrap()) & 0xFFFF;
                     for k in 0..4 {
-                        wr::<u32>(vb + off(20) + i * 16 + k * 4, w0);
+                        put_u32_at(&mut patched, p + k * 4, w0);
                     }
                 }
             }
         }
-        crate::dlog!(
-            "native_mesh: vb test stage={stage} comp[{ci}] verts={n} old_sel={old_sel} lo=({:.3},{:.3},{:.3}) st20={} mask={:#x}",
-            lo[0], lo[1], lo[2], st(20), gd.attr_mask
-        );
     }
+    unsafe {
+        write_sga_buffer_in_place(gd.vb, vb, &patched, "vb_test");
+    }
+    crate::dlog!(
+        "native_mesh: vb test stage={stage} comp[{ci}] verts={n} old_sel={old_sel} lo=({:.3},{:.3},{:.3}) st20={} mask={:#x}",
+        lo[0], lo[1], lo[2], st(20), gd.attr_mask
+    );
     VB_TEST_BACKUP.store(alloc::boxed::Box::into_raw(alloc::boxed::Box::new(backup)), core::sync::atomic::Ordering::Relaxed);
-    VB_TEST.set(vb, len, 0);
+    VB_TEST.set(vb, len, gd.vb as u64);
 }
 
 /// Test: rebuilds the meshlet buffer of `ped`'s largest component from its own triangles with
@@ -5191,6 +5334,28 @@ fn probe_drawable(tag: &str, drw: usize, dump_bytes: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sga_map_context_matches_game_abi() {
+        assert_eq!(core::mem::size_of::<SgaMapContext>(), 0x40);
+        assert_eq!(core::mem::align_of::<SgaMapContext>(), 16);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, mapped_ptr), 0x00);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, row_pitch), 0x08);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, slice_pitch), 0x0C);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, d3d12_resource), 0x10);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, mapped_size), 0x18);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, written_begin), 0x20);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, written_end), 0x28);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, resource), 0x30);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, subresource), 0x38);
+        assert_eq!(core::mem::offset_of!(SgaMapContext, map_flags), 0x3C);
+        let ctx = SgaMapContext::for_write(0x1234_5678);
+        assert_eq!(ctx.resource, 0x1234_5678);
+        assert_eq!(ctx.subresource, 0);
+        assert_eq!(ctx.map_flags, SGA_MAP_WRITE);
+        assert_eq!(ctx.written_begin, 0);
+        assert_eq!(ctx.written_end, 0);
+    }
 
     #[test]
     fn glb_to_bind_fits_cm_and_tall_scales_accurately() {
