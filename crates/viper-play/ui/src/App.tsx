@@ -1009,7 +1009,7 @@ function storeModSearchFields(m: StoreModItem, retired: Map<string, string[]>): 
   ];
 }
 
-export type ModStatusKind = "installed" | "update" | "disabled" | "pinned" | "beta" | "replaced" | "skipped" | "maintenance";
+export type ModStatusKind = "installed" | "update" | "disabled" | "pinned" | "beta" | "replaced" | "skipped" | "maintenance" | "upcoming";
 
 export interface ModStatus {
   kind: ModStatusKind;
@@ -1026,6 +1026,7 @@ const MOD_STATUS_ICON: Record<ModStatusKind, string> = {
   replaced: "⇄",
   skipped: "!",
   maintenance: "⚠",
+  upcoming: "◷",
 };
 
 /**
@@ -1204,6 +1205,20 @@ function formatSize(bytes: number): string {
 
 function isComingSoon(m: StoreModItem): boolean {
   return /-soon$/i.test(m.version || "") || (m.license || "").trim().toLowerCase() === "coming soon";
+}
+
+/**
+ * True when a mod requires a newer VIper release (`minViperVersion`) that has not been published
+ * yet (newer than both the running launcher and any offered update), so we show a clear disabled
+ * "Coming in VIper vX.Y.Z" badge instead of sending the player to a non-existent update.
+ */
+function isUpcomingViperRequirement(
+  m: Pick<StoreModItem, "compatible" | "minViperVersion">,
+  latestKnownVersion: string,
+): boolean {
+  if (m.compatible || !m.minViperVersion) return false;
+  const cmp = semverCompare(m.minViperVersion, latestKnownVersion);
+  return cmp !== null && cmp > 0;
 }
 
 function isMaintenanceRequired(m: StoreModItem): boolean {
@@ -3309,12 +3324,27 @@ export default function App() {
       }));
   }, [visibleStoreMods, statusMatchedStore]);
 
+  const latestKnownLauncherVersion = useMemo(() => {
+    const avail = state.updateAvailable?.version;
+    if (avail && (semverCompare(avail, state.version) ?? 0) > 0) return avail;
+    return state.version;
+  }, [state.version, state.updateAvailable?.version]);
+
   const filteredStore = useMemo(() => {
     const tagMatched = selectedTag
       ? statusMatchedStore.filter((m) => normalizeModTags(m.tags).includes(selectedTag))
       : statusMatchedStore;
 
-    if (sortBy === "default") return tagMatched;
+    if (sortBy === "default") {
+      // Keep installable mods ahead of upcoming (unreleased minViperVersion) entries when browsing all mods.
+      if (frameworkFilter === "all") {
+        return tagMatched
+          .map((m, i) => ({ m, i, upcoming: isUpcomingViperRequirement(m, latestKnownLauncherVersion) ? 1 : 0 }))
+          .sort((a, b) => a.upcoming - b.upcoming || a.i - b.i)
+          .map(({ m }) => m);
+      }
+      return tagMatched;
+    }
 
     return tagMatched
       .map((m, i) => ({ m, i }))
@@ -3336,7 +3366,7 @@ export default function App() {
         return (b.m.downloads || 0) - (a.m.downloads || 0) || a.i - b.i;
       })
       .map(({ m }) => m);
-  }, [statusMatchedStore, selectedTag, sortBy, favoriteMods]);
+  }, [statusMatchedStore, selectedTag, sortBy, favoriteMods, frameworkFilter, latestKnownLauncherVersion]);
 
   const hasActiveMarketplaceFilters = Boolean(
     search.trim() || creatorFilter !== "all" || statusFilter !== "all" || selectedTag !== null
@@ -5214,6 +5244,14 @@ export default function App() {
                     ? state.installedMods.find((x) => x.storeId === m.id || x.file === m.file)
                     : undefined;
                   const statuses: ModStatus[] = [];
+                  const upcomingReq = isUpcomingViperRequirement(m, latestKnownLauncherVersion);
+                  if (upcomingReq) {
+                    statuses.push({
+                      kind: "upcoming",
+                      label: `Coming in v${m.minViperVersion}`,
+                      title: `Requires VIper v${m.minViperVersion} (upcoming release — not yet available to download)`,
+                    });
+                  }
                   if (isMaintenanceRequired(m)) {
                     statuses.push({ kind: "maintenance", label: t("app.status.maintenance"), title: t("app.status.maintenance.title") });
                   }
@@ -5229,7 +5267,7 @@ export default function App() {
                   return (
                     <article
                       key={m.id}
-                      className="mod-poster-card"
+                      className={`mod-poster-card${upcomingReq ? " upcoming" : ""}`}
                       onClick={() => setInspectStoreId(m.id)}
                     >
                       <div className="mod-poster-media">
@@ -5310,6 +5348,7 @@ export default function App() {
               if (!m) return null;
               const busy = state.storeBusyId === m.id;
               const comingSoon = isComingSoon(m);
+              const upcomingReq = isUpcomingViperRequirement(m, latestKnownLauncherVersion);
               const maintenance = isMaintenanceRequired(m);
               const external = isExternalMod(m);
               const needsUpdate = Boolean(m.installed && wantsUpdate(m.installed, m.version));
@@ -5344,6 +5383,11 @@ export default function App() {
                           {isOfficialViperMod(m) && (
                             <span className="official-badge" title={t("app.marketplace.official.title")}>
                               {t("app.marketplace.official")}
+                            </span>
+                          )}
+                          {(m.framework || "viper").toLowerCase() === "vise" && (
+                            <span className="vise-framework-badge" title="VISE mod (managed automatically by VIper)">
+                              VISE
                             </span>
                           )}
                           {external && (
@@ -5421,7 +5465,12 @@ export default function App() {
                         ))}
                       </div>
                     )}
-                    {!comingSoon && !maintenance && !external && !state.gameDir && (
+                    {upcomingReq && (
+                      <div className="upcoming-version-notice">
+                        Coming soon in VIper v{m.minViperVersion} — this mod requires an upcoming VIper release that isn&apos;t available to download yet.
+                      </div>
+                    )}
+                    {!comingSoon && !upcomingReq && !maintenance && !external && !state.gameDir && (
                       <div className="needs-game-notice">
                         {t("app.gameDir.needed")}
                       </div>
@@ -5465,6 +5514,15 @@ export default function App() {
                           onClick={() => setExternalPromptMod(m)}
                         >
                           {t("app.marketplace.install")}
+                        </button>
+                      ) : upcomingReq ? (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled
+                          title={`Requires VIper v${m.minViperVersion} (upcoming release — not yet available to download)`}
+                        >
+                          Coming in VIper v{m.minViperVersion}
                         </button>
                       ) : !m.compatible ? (
                         <button

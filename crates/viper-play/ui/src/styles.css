@@ -2303,6 +2303,22 @@ body {
 .mod-status-pill.status-replaced { --pill-bg: #fda4af; --pill-fg: #3b0710; }
 .mod-status-pill.status-skipped { --pill-bg: #4b5470; --pill-fg: #f4f6fb; }
 .mod-status-pill.status-maintenance { --pill-bg: #b45309; --pill-fg: #fff; }
+.mod-status-pill.status-upcoming {
+  --pill-bg: #6d28d9;
+  --pill-fg: #f5f3ff;
+  box-shadow: inset 0 0 0 1px rgba(221, 214, 254, 0.35), 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+.mod-poster-card.upcoming .mod-poster-media img,
+.mod-poster-card.upcoming .mod-thumb-fallback {
+  opacity: 0.72;
+  transition: opacity 0.16s ease;
+}
+
+.mod-poster-card.upcoming:hover .mod-poster-media img,
+.mod-poster-card.upcoming:hover .mod-thumb-fallback {
+  opacity: 0.94;
+}
 
 .installed-search-row {
   margin-bottom: 16px;
@@ -3268,6 +3284,16 @@ button {
   border-radius: 8px;
   border: 1px solid rgba(251, 146, 60, 0.5);
   background: rgba(251, 146, 60, 0.08);
+}
+
+.upcoming-version-notice {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #ddd6fe;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(109, 40, 217, 0.16);
 }
 
 .btn-needs-game {

@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.10 - 2026-12-15
+> Marketplace mods requiring an unreleased future VIper version (such as upcoming `v0.4.0` VISE mods) now display a clear **Coming in v0.4.0** badge and disabled action button instead of prompting to download an unavailable update. Also includes full beta log uploads and Darner first-run proxy fixes.
+
+- **Coming-soon gating for unreleased `minViperVersion` requirements**: detects when a mod's `minViperVersion` is newer than both the installed launcher and any published update, shows a **Coming in vX.Y.Z** pill on Marketplace cards and a disabled **Coming in VIper vX.Y.Z** button + banner in the detail modal, and sorts installable mods ahead of upcoming entries on the default Marketplace view (automatically switching back to "Update VIper" once that release ships).
+- **Full beta log uploads & Darner first-run fix**: lifts beta log upload caps to 6–7 MB so full diagnostic logs are preserved, fixes first-run Darner proxy installation, and skips Darner preload worker processes.
+
 ## v0.3.11-beta.9 - 2026-12-15
 > Adds Marketplace support for `External` (non-VIper) mods: they now display an **External** badge and filter chip, and clicking **Install** opens a clear popup linking directly to the developer's download page.
 
