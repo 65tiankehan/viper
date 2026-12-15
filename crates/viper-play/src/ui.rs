@@ -3548,14 +3548,46 @@ fn overlay_set_open(hwnd: HWND, want_open: bool) {
     if want_open {
         unsafe {
             ShowWindow(hwnd, SW_SHOW);
-            SetForegroundWindow(hwnd);
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != hwnd {
+                let fg_tid = GetWindowThreadProcessId(fg, null_mut());
+                let cur_tid = windows_sys::Win32::System::Threading::GetCurrentThreadId();
+                if fg_tid != 0 && fg_tid != cur_tid {
+                    windows_sys::Win32::System::Threading::AttachThreadInput(cur_tid, fg_tid, 1);
+                    SetForegroundWindow(hwnd);
+                    windows_sys::Win32::System::Threading::AttachThreadInput(cur_tid, fg_tid, 0);
+                } else {
+                    SetForegroundWindow(hwnd);
+                }
+            } else {
+                SetForegroundWindow(hwnd);
+            }
             windows_sys::Win32::UI::WindowsAndMessaging::ClipCursor(null());
         }
-        let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
-        if let Some(wv) = wv {
-            let _ = wv.focus();
-            WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+        let r = OVERLAY_HOST.with(|slot| slot.borrow().as_ref().map(|h| h.last_rect));
+        if let Some(r) = r {
+            let w = (r.right - r.left).max(320) as u32;
+            let h = (r.bottom - r.top).max(240) as u32;
+            let wv = WEBVIEW.with(|slot| slot.borrow_mut().take());
+            if let Some(wv) = wv {
+                let _ = wv.set_bounds(WryRect {
+                    position: PhysicalPosition::new(0, 0).into(),
+                    size: PhysicalSize::new(w, h).into(),
+                });
+                let _ = wv.focus();
+                WEBVIEW.with(|slot| *slot.borrow_mut() = Some(wv));
+            }
         }
+        return;
     } else if !restore_game.is_null() {
         unsafe { SetForegroundWindow(restore_game) };
     }

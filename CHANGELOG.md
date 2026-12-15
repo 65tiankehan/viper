@@ -18,6 +18,11 @@ it are the full details, shown under "Full changelog".
 - **x64 VEH read guard**: installs `sys::install_read_veh()` on mod init and removes it cleanly on unload to protect safe memory reads without dangling handlers.
 - **Multiplayer & launcher beta log uploads**: prioritizes `multiplayer.log` and `mods/viper-multiplayer.log` at the top of beta log uploads and automatically uploads `launcher.log` on launcher startup, WebView2 fallback, and every 60 s while open.
 
+## v0.3.11-beta.6 - 2026-12-15
+> Fixes the in-game overlay not appearing or failing to take focus on multi-monitor setups with negative screen coordinates or mixed DPI scaling.
+
+- **Multi-monitor & mixed-DPI overlay focus/bounds fix**: re-asserts `HWND_TOPMOST`, attaches thread input for reliable `SetForegroundWindow` from the background overlay host, and reapplies WebView2 bounds and focus after `ShowWindow(SW_SHOW)` when moving across monitors.
+
 ## v0.3.11-beta.3 - 2026-12-14
 > Fixes WebView2 startup timeouts when opening the desktop VIper launcher alongside or right after the in-game overlay by giving the overlay its own isolated WebView2 profile. Also includes `logs/overlay.log` in beta session log uploads so in-game overlay opens and hot-reload results are captured automatically.
 
