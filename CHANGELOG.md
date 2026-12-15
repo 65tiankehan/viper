@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.11 - 2026-12-15
+> Fixes an issue where multiple `viper-cef-host.exe` 3D phone processes could launch at once and fight over the same `phone_surface.shm`, leaving the in-game 3D phone UI unresponsive to D-Pad navigation.
+
+- **Single-instance 3D phone surface supervision**: prevents `sync_live_surface` from spawning duplicate supervisors during `--overlay`, `Play`, and `--attach` sessions, guards each canonical `phone_surface.shm` path with a cross-process Windows named kernel mutex (`Local\VIperSurfaceHost_<hash>`), and checks `VSRF` `producer_state`/`producer_pid`/`producer_heartbeat_ms` before spawning so at most one live producer ever attaches to a phone surface.
+
 ## v0.3.11-beta.10 - 2026-12-15
 > Marketplace mods requiring an unreleased future VIper version (such as upcoming `v0.4.0` VISE mods) now display a clear **Coming in v0.4.0** badge and disabled action button instead of prompting to download an unavailable update. Also includes full beta log uploads and Darner first-run proxy fixes.
 

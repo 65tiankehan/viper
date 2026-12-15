@@ -6733,7 +6733,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                     if let Some(l) = list {
                         s.your_runtimes = l;
                     }
-                    sync_live_surface(running.as_ref(), s.game_dir.as_deref(), s.offline_mode);
+                    // Only supervise an externally launched game when this desktop launcher is
+                    // idle; `--overlay`, `Play`, and `--attach` already own their own
+                    // `SurfaceSupervisor` + `mp-link` guards.
+                    if !s.overlay_mode && s.game_pid == 0 {
+                        sync_live_surface(running.as_ref(), s.game_dir.as_deref(), s.offline_mode);
+                    }
                     s.running = running;
                     s.saves_import = saves_import;
                     refresh_vise_in_state(&mut s);

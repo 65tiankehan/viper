@@ -31,18 +31,38 @@ const DOWNLOAD_BACKOFF: Duration = Duration::from_secs(60);
 const RESPAWN_BACKOFF: Duration = Duration::from_secs(2);
 
 /// `viper-surface` shared-memory header layout (`surface/PROTOCOL.md`):
-/// `"VSRF"` magic at byte 0 and `consumer_heartbeat_ms` (`u64` LE) at byte offset 160.
+/// - byte 0..4:    `"VSRF"` magic
+/// - byte 140..144: `producer_state` (`u32` LE; `1 = RUNNING`)
+/// - byte 144..148: `producer_pid` (`u32` LE)
+/// - byte 152..160: `producer_heartbeat_ms` (`u64` LE)
+/// - byte 160..168: `consumer_heartbeat_ms` (`u64` LE)
 const SHM_MAGIC: [u8; 4] = *b"VSRF";
+const SHM_PRODUCER_STATE_OFFSET: usize = 140;
+const SHM_PRODUCER_PID_OFFSET: usize = 144;
+const SHM_PRODUCER_HB_OFFSET: usize = 152;
 const SHM_CONSUMER_HB_OFFSET: usize = 160;
 const SHM_HEADER_READ_LEN: usize = SHM_CONSUMER_HB_OFFSET + 8;
+const PRODUCER_STATE_RUNNING: u32 = 1;
 
-/// Maximum time a consumer heartbeat may remain unchanged before we treat the consumer as gone
-/// (matches `cef-host` / `servo-host`'s 3 s stale-heartbeat exit timeout).
+/// Maximum time a consumer or external producer heartbeat may remain unchanged before we treat
+/// that peer as gone (matches `cef-host` / `servo-host`'s 3 s stale-heartbeat exit timeout).
 const CONSUMER_STALE_TIMEOUT: Duration = Duration::from_secs(3);
+const PRODUCER_STALE_TIMEOUT: Duration = Duration::from_secs(3);
+/// Brief grace window when first seeing a `RUNNING` external `producer_pid` so we can verify
+/// whether its `producer_heartbeat_ms` is actively ticking before deciding it is stale.
+const PRODUCER_PROBE_GRACE: Duration = Duration::from_millis(1500);
 
-/// Reads `consumer_heartbeat_ms` from a `VSRF` shared-memory surface file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct VsrfHeaderSnapshot {
+    producer_state: u32,
+    producer_pid: u32,
+    producer_hb: u64,
+    consumer_hb: u64,
+}
+
+/// Reads producer/consumer liveness fields from a `VSRF` shared-memory surface file.
 /// Returns `None` if the file cannot be read or does not carry the `VSRF` header magic.
-fn read_vsrf_consumer_hb(region_path: &Path) -> Option<u64> {
+fn read_vsrf_header(region_path: &Path) -> Option<VsrfHeaderSnapshot> {
     use std::io::Read;
     let mut f = std::fs::File::open(region_path).ok()?;
     let mut buf = [0u8; SHM_HEADER_READ_LEN];
@@ -50,28 +70,240 @@ fn read_vsrf_consumer_hb(region_path: &Path) -> Option<u64> {
     if buf[0..4] != SHM_MAGIC {
         return None;
     }
-    let bytes: [u8; 8] = buf[SHM_CONSUMER_HB_OFFSET..SHM_HEADER_READ_LEN]
-        .try_into()
-        .ok()?;
-    Some(u64::from_le_bytes(bytes))
+    let u32_at = |off: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(buf[off..off + 4].try_into().ok()?))
+    };
+    let u64_at = |off: usize| -> Option<u64> {
+        Some(u64::from_le_bytes(buf[off..off + 8].try_into().ok()?))
+    };
+    Some(VsrfHeaderSnapshot {
+        producer_state: u32_at(SHM_PRODUCER_STATE_OFFSET)?,
+        producer_pid: u32_at(SHM_PRODUCER_PID_OFFSET)?,
+        producer_hb: u64_at(SHM_PRODUCER_HB_OFFSET)?,
+        consumer_hb: u64_at(SHM_CONSUMER_HB_OFFSET)?,
+    })
+}
+
+/// Normalizes a region path and builds a deterministic per-region Windows kernel mutex name
+/// (`Local\VIperSurfaceHost_<16hex>`) so two `viper.exe` instances (desktop launcher, `--overlay`,
+/// `--attach`) can never spawn competing `viper-cef-host.exe` processes against the same SHM file.
+pub(crate) fn region_lock_name(region_path: &Path) -> String {
+    let resolved = std::fs::canonicalize(region_path).unwrap_or_else(|_| region_path.to_path_buf());
+    let raw = resolved.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let normalized = stripped
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    let hash = blake3::hash(normalized.as_bytes());
+    let bytes = hash.as_bytes();
+    format!(
+        "Local\\VIperSurfaceHost_{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]
+    )
+}
+
+/// Cross-process single-owner lock for a given `phone_surface.shm` path.
+/// On Windows, backed by a named kernel mutex (`CreateMutexW` + non-blocking `WaitForSingleObject`)
+/// so crashing/exiting owners automatically release it (`WAIT_ABANDONED`) with zero lock files.
+#[cfg(windows)]
+pub(crate) struct RegionOwnerLock {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    lock_name: String,
+}
+
+#[cfg(windows)]
+impl RegionOwnerLock {
+    pub(crate) fn try_acquire(region_path: &Path) -> Option<Self> {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+
+        let lock_name = region_lock_name(region_path);
+        let wide: Vec<u16> = lock_name.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
+        if handle.is_null() {
+            return None;
+        }
+        let wait = unsafe { WaitForSingleObject(handle, 0) };
+        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+            Some(Self { handle, lock_name })
+        } else {
+            unsafe {
+                CloseHandle(handle);
+            }
+            None
+        }
+    }
+
+    pub(crate) fn matches_region(&self, region_path: &Path) -> bool {
+        self.lock_name == region_lock_name(region_path)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for RegionOwnerLock {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::ReleaseMutex;
+        unsafe {
+            ReleaseMutex(self.handle);
+            CloseHandle(self.handle);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) struct RegionOwnerLock {
+    lock_name: String,
+}
+
+#[cfg(not(windows))]
+static HELD_REGION_LOCKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(not(windows))]
+impl RegionOwnerLock {
+    pub(crate) fn try_acquire(region_path: &Path) -> Option<Self> {
+        let lock_name = region_lock_name(region_path);
+        let set = HELD_REGION_LOCKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut guard = set.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.insert(lock_name.clone()) {
+            Some(Self { lock_name })
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn matches_region(&self, region_path: &Path) -> bool {
+        self.lock_name == region_lock_name(region_path)
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for RegionOwnerLock {
+    fn drop(&mut self) {
+        if let Some(set) = HELD_REGION_LOCKS.get() {
+            set.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.lock_name);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 struct ObservedRegion {
+    first_seen: Instant,
     last_hb: u64,
     changed_at: Instant,
     ever_advanced: bool,
+    last_prod_state: u32,
+    last_prod_pid: u32,
+    last_prod_hb: u64,
+    prod_changed_at: Instant,
+    prod_ever_advanced: bool,
 }
 
-/// Tracks per-region consumer heartbeat liveness so [`SurfaceSupervisor`] never boot-loops
-/// `viper-cef-host.exe` on stale `active_phone.toml` + `phone_surface.shm` left over from a
-/// previous game session (while GTA VI is still loading or after a phone mod is unloaded/disabled).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RegionLivenessStatus {
+    /// True when the in-game consumer (phone mod) is live in the current session.
+    pub consumer_live: bool,
+    /// True when another live producer (not our own child PID) is already heartbeating this SHM.
+    pub external_producer_live: bool,
+}
+
+/// Tracks per-region consumer and producer heartbeat liveness so [`SurfaceSupervisor`]:
+/// 1. Never boot-loops `viper-cef-host.exe` on stale `active_phone.toml` + `phone_surface.shm`
+///    left over from a previous game session (while GTA VI is loading or after mod unload).
+/// 2. Never spawns a duplicate `viper-cef-host.exe` when another healthy producer is already
+///    actively heartbeating the same `phone_surface.shm`.
 #[derive(Default)]
 pub(crate) struct ConsumerLiveness {
     seen: HashMap<PathBuf, ObservedRegion>,
 }
 
 impl ConsumerLiveness {
+    pub(crate) fn observe(
+        &mut self,
+        region_path: &Path,
+        manifest_mtime: SystemTime,
+        supervisor_started: SystemTime,
+        my_child_pid: Option<u32>,
+        now: Instant,
+    ) -> RegionLivenessStatus {
+        let Some(hdr) = read_vsrf_header(region_path) else {
+            return RegionLivenessStatus {
+                consumer_live: manifest_mtime >= supervisor_started,
+                external_producer_live: false,
+            };
+        };
+
+        let entry = self
+            .seen
+            .entry(region_path.to_path_buf())
+            .or_insert(ObservedRegion {
+                first_seen: now,
+                last_hb: hdr.consumer_hb,
+                changed_at: now,
+                ever_advanced: false,
+                last_prod_state: hdr.producer_state,
+                last_prod_pid: hdr.producer_pid,
+                last_prod_hb: hdr.producer_hb,
+                prod_changed_at: now,
+                prod_ever_advanced: false,
+            });
+
+        if hdr.consumer_hb != entry.last_hb {
+            entry.last_hb = hdr.consumer_hb;
+            entry.changed_at = now;
+            if hdr.consumer_hb != 0 {
+                entry.ever_advanced = true;
+            }
+        }
+
+        if hdr.producer_pid != entry.last_prod_pid {
+            entry.last_prod_pid = hdr.producer_pid;
+            entry.last_prod_state = hdr.producer_state;
+            entry.last_prod_hb = hdr.producer_hb;
+            entry.prod_changed_at = now;
+            // A brand-new non-zero RUNNING producer PID appearing after we began watching is
+            // freshly active.
+            entry.prod_ever_advanced =
+                hdr.producer_state == PRODUCER_STATE_RUNNING && hdr.producer_pid != 0 && hdr.producer_hb != 0;
+        } else {
+            entry.last_prod_state = hdr.producer_state;
+            if hdr.producer_hb != entry.last_prod_hb {
+                entry.last_prod_hb = hdr.producer_hb;
+                entry.prod_changed_at = now;
+                if hdr.producer_hb != 0 {
+                    entry.prod_ever_advanced = true;
+                }
+            }
+        }
+
+        let consumer_live = if entry.ever_advanced {
+            now.saturating_duration_since(entry.changed_at) <= CONSUMER_STALE_TIMEOUT
+        } else {
+            hdr.consumer_hb == 0 && manifest_mtime >= supervisor_started
+        };
+
+        let is_external_running = hdr.producer_state == PRODUCER_STATE_RUNNING
+            && hdr.producer_pid != 0
+            && my_child_pid != Some(hdr.producer_pid);
+        let external_producer_live = if !is_external_running {
+            false
+        } else if entry.prod_ever_advanced {
+            now.saturating_duration_since(entry.prod_changed_at) <= PRODUCER_STALE_TIMEOUT
+        } else {
+            // Wait briefly on first observation of an existing RUNNING external PID to confirm
+            // whether its heartbeat is actually advancing (or stale from an earlier crash).
+            hdr.producer_hb != 0 && now.saturating_duration_since(entry.first_seen) < PRODUCER_PROBE_GRACE
+        };
+
+        RegionLivenessStatus {
+            consumer_live,
+            external_producer_live,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn observe_and_check(
         &mut self,
         region_path: &Path,
@@ -79,32 +311,8 @@ impl ConsumerLiveness {
         supervisor_started: SystemTime,
         now: Instant,
     ) -> bool {
-        let Some(hb) = read_vsrf_consumer_hb(region_path) else {
-            return manifest_mtime >= supervisor_started;
-        };
-
-        let entry = self
-            .seen
-            .entry(region_path.to_path_buf())
-            .or_insert(ObservedRegion {
-                last_hb: hb,
-                changed_at: now,
-                ever_advanced: false,
-            });
-
-        if hb != entry.last_hb {
-            entry.last_hb = hb;
-            entry.changed_at = now;
-            if hb != 0 {
-                entry.ever_advanced = true;
-            }
-        }
-
-        if entry.ever_advanced {
-            now.saturating_duration_since(entry.changed_at) <= CONSUMER_STALE_TIMEOUT
-        } else {
-            hb == 0 && manifest_mtime >= supervisor_started
-        }
+        self.observe(region_path, manifest_mtime, supervisor_started, None, now)
+            .consumer_live
     }
 }
 
@@ -609,6 +817,7 @@ impl SurfaceSupervisor {
             let mut liveness = ConsumerLiveness::default();
             let mut active_key: Option<(PathBuf, String)> = None;
             let mut child: Option<Child> = None;
+            let mut owned_lock: Option<RegionOwnerLock> = None;
             let mut last_download_fail: Option<Instant> = None;
             let mut respawn_after: Option<Instant> = None;
 
@@ -618,6 +827,7 @@ impl SurfaceSupervisor {
                     if let Ok(Some(_)) = c.try_wait() {
                         child = None;
                         active_key = None;
+                        owned_lock = None;
                         respawn_after = Some(Instant::now() + RESPAWN_BACKOFF);
                     }
                 }
@@ -629,15 +839,34 @@ impl SurfaceSupervisor {
                     find_active_manifest_with_mtime(&roots)
                 {
                     let region_path = resolve_rel(&active_root, &m.region);
-                    let consumer_live = liveness.observe_and_check(
+                    let my_child_pid = child.as_ref().map(|c| c.id());
+                    let status = liveness.observe(
                         &region_path,
                         manifest_mtime,
                         started_at,
+                        my_child_pid,
                         now,
                     );
-                    if can_spawn && consumer_live {
+                    if !status.consumer_live && child.is_none() {
+                        owned_lock = None;
+                    }
+                    if can_spawn && status.consumer_live && !status.external_producer_live {
                         let key = (active_root.clone(), raw);
                         if active_key.as_ref() != Some(&key) {
+                            // Acquire cross-process single-owner lock for this SHM region before
+                            // downloading or spawning so desktop `viper.exe` and `--overlay` can
+                            // never launch competing `viper-cef-host.exe` processes.
+                            let have_lock = owned_lock
+                                .as_ref()
+                                .is_some_and(|l| l.matches_region(&region_path));
+                            if !have_lock {
+                                owned_lock = None;
+                                owned_lock = RegionOwnerLock::try_acquire(&region_path);
+                            }
+                            if owned_lock.is_none() {
+                                std::thread::sleep(Duration::from_millis(500));
+                                continue;
+                            }
                             if let Some(mut old) = child.take() {
                                 kill_child_tree(&mut old);
                             }
@@ -713,8 +942,13 @@ impl SurfaceSupervisor {
                                     Err(e) => {
                                         eprintln!("phone surface  failed to launch {want}: {e}");
                                         active_key = Some(key);
+                                        owned_lock = None;
                                     }
                                 }
+                            } else {
+                                // No producer binary ready yet (e.g. offline/download backoff):
+                                // release lock until we actually launch one.
+                                owned_lock = None;
                             }
                         }
                     }
@@ -726,6 +960,7 @@ impl SurfaceSupervisor {
             if let Some(mut c) = child.take() {
                 kill_child_tree(&mut c);
             }
+            drop(owned_lock);
         });
 
         Self {
@@ -998,9 +1233,25 @@ app_dir = "surfaces/apps/crime_syndicate"
     }
 
     fn write_vsrf_shm(path: &Path, consumer_hb: u64) {
+        write_vsrf_shm_full(path, 0, 0, 0, consumer_hb);
+    }
+
+    fn write_vsrf_shm_full(
+        path: &Path,
+        prod_state: u32,
+        prod_pid: u32,
+        prod_hb: u64,
+        consumer_hb: u64,
+    ) {
         let mut hdr = [0u8; SHM_HEADER_READ_LEN];
         hdr[0..4].copy_from_slice(&SHM_MAGIC);
         hdr[4..8].copy_from_slice(&1u32.to_le_bytes());
+        hdr[SHM_PRODUCER_STATE_OFFSET..SHM_PRODUCER_STATE_OFFSET + 4]
+            .copy_from_slice(&prod_state.to_le_bytes());
+        hdr[SHM_PRODUCER_PID_OFFSET..SHM_PRODUCER_PID_OFFSET + 4]
+            .copy_from_slice(&prod_pid.to_le_bytes());
+        hdr[SHM_PRODUCER_HB_OFFSET..SHM_PRODUCER_HB_OFFSET + 8]
+            .copy_from_slice(&prod_hb.to_le_bytes());
         hdr[SHM_CONSUMER_HB_OFFSET..SHM_HEADER_READ_LEN]
             .copy_from_slice(&consumer_hb.to_le_bytes());
         std::fs::write(path, &hdr).unwrap();
@@ -1062,6 +1313,65 @@ app_dir = "surfaces/apps/crime_syndicate"
         std::fs::write(&custom, b"custom").unwrap();
         assert!(!tracker.observe_and_check(&custom, old_mtime, started, t0));
         assert!(tracker.observe_and_check(&custom, fresh_mtime, started, t0));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn external_producer_liveness_blocks_duplicate_spawn_until_stale_or_exited() {
+        let base = temp_test_dir("ext-prod");
+        let shm = base.join("phone_surface.shm");
+        let started = SystemTime::now();
+        let fresh_mtime = started + Duration::from_secs(1);
+        let t0 = Instant::now();
+
+        let mut tracker = ConsumerLiveness::default();
+        // Consumer is live, and external producer PID 25200 is RUNNING with ticking heartbeat.
+        write_vsrf_shm_full(&shm, PRODUCER_STATE_RUNNING, 25200, 1000, 500);
+        let s0 = tracker.observe(&shm, fresh_mtime, started, None, t0);
+        assert!(s0.external_producer_live, "probing active RUNNING external producer");
+
+        write_vsrf_shm_full(&shm, PRODUCER_STATE_RUNNING, 25200, 1500, 1000);
+        let s1 = tracker.observe(&shm, fresh_mtime, started, None, t0 + Duration::from_millis(500));
+        assert!(s1.consumer_live);
+        assert!(s1.external_producer_live, "advancing external producer must block duplicate spawn");
+
+        // If PID 25200 is OUR OWN child, external_producer_live is false (so app switch works).
+        let s_own = tracker.observe(&shm, fresh_mtime, started, Some(25200), t0 + Duration::from_millis(600));
+        assert!(!s_own.external_producer_live);
+
+        // If external producer stops heartbeating for > 3 s while consumer keeps ticking -> stale!
+        write_vsrf_shm_full(&shm, PRODUCER_STATE_RUNNING, 25200, 1500, 5000);
+        let s_stale = tracker.observe(&shm, fresh_mtime, started, None, t0 + Duration::from_secs(4));
+        assert!(s_stale.consumer_live);
+        assert!(!s_stale.external_producer_live, "stale external producer allows takeover");
+
+        // If external producer cleanly marks EXITED (state = 2), allow immediate spawn.
+        write_vsrf_shm_full(&shm, 2, 25200, 6000, 6000);
+        let s_exited = tracker.observe(&shm, fresh_mtime, started, None, t0 + Duration::from_secs(5));
+        assert!(s_exited.consumer_live);
+        assert!(!s_exited.external_producer_live);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn region_owner_lock_is_mutually_exclusive_and_normalizes_paths() {
+        let base = temp_test_dir("region-lock");
+        let shm = base.join("phone_surface.shm");
+        std::fs::write(&shm, b"VSRF").unwrap();
+
+        let n1 = region_lock_name(Path::new(r"\\?\V:\GTA VI\phone_surface.shm"));
+        let n2 = region_lock_name(Path::new("v:/gta vi/phone_surface.shm"));
+        assert_eq!(n1, n2);
+        assert!(n1.starts_with("Local\\VIperSurfaceHost_"));
+
+        let lock1 = RegionOwnerLock::try_acquire(&shm).expect("first acquire succeeds");
+        assert!(lock1.matches_region(&shm));
+        assert!(RegionOwnerLock::try_acquire(&shm).is_none(), "second acquire must fail while held");
+        drop(lock1);
+        let lock2 = RegionOwnerLock::try_acquire(&shm).expect("re-acquire succeeds after drop");
+        drop(lock2);
 
         let _ = std::fs::remove_dir_all(&base);
     }
