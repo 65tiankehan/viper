@@ -131,7 +131,11 @@ extern "system" fn worker_entry(arg: H) -> u32 {
         let token = load_cred_token();
         if http_post_json(&body, token.as_deref()) {
             last_hash = Some(hash);
-            log!("beta logs: uploaded live snapshot (session {})", cfg.session_id);
+            log!(
+                "beta logs: uploaded live snapshot (session {}, auth={})",
+                cfg.session_id,
+                if token.is_some() { "yes" } else { "no" }
+            );
         }
     }
 }
@@ -539,7 +543,7 @@ fn load_cred_token() -> Option<String> {
             return None;
         }
         let c = &*cred;
-        let out = if !c.credential_blob.is_null() && c.credential_blob_size > 0 && c.credential_blob_size <= 512 {
+        let out = if !c.credential_blob.is_null() && c.credential_blob_size > 0 && c.credential_blob_size <= 1024 {
             let slice = core::slice::from_raw_parts(c.credential_blob, c.credential_blob_size as usize);
             core::str::from_utf8(slice)
                 .ok()

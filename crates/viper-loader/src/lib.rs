@@ -684,12 +684,13 @@ pub fn parse_update_state_flags(toml: &str) -> (bool, bool) {
 }
 
 /// Validates a `viper-mods.com` account session token before attaching it to an HTTP header
-/// (matches `viper-play`'s `account::is_token`: 16..=256 URL-safe ASCII bytes, no whitespace/CRLF).
+/// (matches `viper-play`'s `account::is_token`: 8..=1024 ASCII graphic bytes, no quotes,
+/// backslashes, whitespace, or control chars — allows Better Auth base64-signed `=`/`+`/`/`).
 pub fn is_valid_session_token(token: &str) -> bool {
     let b = token.as_bytes();
-    (16..=256).contains(&b.len())
+    (8..=1024).contains(&b.len())
         && b.iter()
-            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'~'))
+            .all(|&c| c.is_ascii_graphic() && c != b'"' && c != b'\\')
 }
 
 /// Computes a fast 128-bit content hash over `(viper_log, launcher_log)` so periodic in-game
@@ -763,9 +764,13 @@ mod beta_log_helper_tests {
     #[test]
     fn validates_session_tokens_strictly() {
         assert!(is_valid_session_token("tok_0123456789abcdef-_.~"));
+        // Better Auth bearer tokens carry a base64 HMAC signature containing `+`, `/`, `=`.
+        assert!(is_valid_session_token("abc12345.dG9rZW4rZm9vL2Jhcg=="));
         assert!(!is_valid_session_token("short"));
         assert!(!is_valid_session_token("tok_0123456789\r\nX-Injected: 1"));
         assert!(!is_valid_session_token("tok_0123456789 bad space"));
+        assert!(!is_valid_session_token("tok_0123456789\"quote"));
+        assert!(!is_valid_session_token("tok_0123456789\\slash"));
     }
 
     #[test]
