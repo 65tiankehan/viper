@@ -64,6 +64,8 @@ export interface StoreModItem {
   framework?: "viper" | "vise" | "external" | string;
   /** Developer download/repository URL for external (non-VIper) catalog entries. */
   externalUrl?: string;
+  /** Compatible launchers/runtimes (e.g. `["larp", "vodka", "victory"]`), primarily for external mods. */
+  runtimes?: string[];
   downloads?: number;
   tags?: string[];
   installed: string | null;
@@ -995,9 +997,59 @@ function anyFieldMatches(q: string, fields: (string | null | undefined)[]): bool
   return fields.some((f) => Boolean(f) && (f as string).toLowerCase().includes(q));
 }
 
-/** The searchable text of a store mod: name, id, author, description, tags and retired names. */
+const RUNTIME_LABELS: Record<string, string> = {
+  larp: "LARP",
+  "larp-amd": "LARP (AMD)",
+  vodka: "VODKA",
+  victory: "VIctory",
+  "victory-xmem": "VIctory",
+  revictory: "ReVIctory",
+  darner: "Darner",
+  clancy: "Clancy",
+  foxhound: "FoxHound",
+  leila: "Leila",
+  vise: "VISE",
+  standalone: "Standalone",
+  all: "All Runtimes",
+  any: "All Runtimes",
+};
+
+/**
+ * Returns deduplicated launcher/runtime compatibility badges for a store mod, reading `m.runtimes`
+ * first and falling back to known runtime identifiers in `m.tags` when `m.runtimes` is omitted.
+ */
+function normalizeModRuntimes(m: Pick<StoreModItem, "runtimes" | "tags">): { id: string; label: string }[] {
+  const seen = new Set<string>();
+  const out: { id: string; label: string }[] = [];
+  const push = (raw: string, allowUnknown: boolean) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    const known = RUNTIME_LABELS[key];
+    if (!known && !allowUnknown) return;
+    const label = known ?? trimmed;
+    const dedupKey = label.toLowerCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    out.push({ id: key, label });
+  };
+  if (Array.isArray(m.runtimes) && m.runtimes.length > 0) {
+    for (const r of m.runtimes) push(String(r), true);
+  } else if (Array.isArray(m.tags)) {
+    for (const tag of m.tags) {
+      const k = String(tag).trim().toLowerCase();
+      if (k !== "vise" && k !== "all" && k !== "any") {
+        push(String(tag), false);
+      }
+    }
+  }
+  return out;
+}
+
+/** The searchable text of a store mod: name, id, author, description, tags, runtimes and retired names. */
 function storeModSearchFields(m: StoreModItem, retired: Map<string, string[]>): string[] {
   const tags = normalizeModTags(m.tags);
+  const runtimes = normalizeModRuntimes(m);
   return [
     m.name,
     m.id,
@@ -1005,6 +1057,7 @@ function storeModSearchFields(m: StoreModItem, retired: Map<string, string[]>): 
     m.description,
     ...tags,
     ...tags.map(formatTagLabel),
+    ...runtimes.map((r) => r.label),
     ...(retired.get(m.id) ?? []),
   ];
 }
@@ -5334,6 +5387,33 @@ export default function App() {
                               </span>
                             )}
                           </div>
+                          {(() => {
+                            const runtimes = normalizeModRuntimes(m);
+                            if (runtimes.length === 0) return null;
+                            const visible = runtimes.slice(0, 4);
+                            const extra = runtimes.length - visible.length;
+                            return (
+                              <div className="mod-poster-runtimes" aria-label="Compatible launchers">
+                                {visible.map((rt) => (
+                                  <span
+                                    key={rt.id}
+                                    className="runtime-compat-pill"
+                                    title={`Compatible with ${rt.label}`}
+                                  >
+                                    {rt.label}
+                                  </span>
+                                ))}
+                                {extra > 0 && (
+                                  <span
+                                    className="runtime-compat-pill runtime-compat-more"
+                                    title={runtimes.map((r) => r.label).join(", ")}
+                                  >
+                                    +{extra}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <GithubContributeButton source={m.source} variant="compact" modName={m.name} />
                       </div>
@@ -5415,6 +5495,26 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+                    {(() => {
+                      const runtimes = normalizeModRuntimes(m);
+                      if (runtimes.length === 0) return null;
+                      return (
+                        <div className="mod-inspect-runtimes">
+                          <span className="mod-inspect-runtimes-label">Compatible with</span>
+                          <div className="mod-inspect-runtimes-list">
+                            {runtimes.map((rt) => (
+                              <span
+                                key={rt.id}
+                                className="runtime-compat-pill"
+                                title={`Compatible with ${rt.label}`}
+                              >
+                                {rt.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {modTags.length > 0 && (
                       <div className="mod-inspect-tags">
                         {modTags.map((tag) => (
@@ -5604,6 +5704,26 @@ export default function App() {
                     <p className="external-install-msg">
                       This mod doesn&apos;t support VIper yet. Install it directly from developer
                     </p>
+                    {(() => {
+                      const runtimes = normalizeModRuntimes(externalPromptMod);
+                      if (runtimes.length === 0) return null;
+                      return (
+                        <div className="mod-inspect-runtimes external-install-runtimes">
+                          <span className="mod-inspect-runtimes-label">Compatible with</span>
+                          <div className="mod-inspect-runtimes-list">
+                            {runtimes.map((rt) => (
+                              <span
+                                key={rt.id}
+                                className="runtime-compat-pill"
+                                title={`Compatible with ${rt.label}`}
+                              >
+                                {rt.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {devUrl && <div className="external-install-url">{devUrl}</div>}
                     <div className="modal-actions">
                       <button

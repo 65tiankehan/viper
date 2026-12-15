@@ -566,6 +566,9 @@ struct UiStoreMod {
     /// Developer download/repository link for `"external"` catalog entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     external_url: Option<String>,
+    /// Compatible launchers/runtimes (e.g. `["larp", "vodka", "victory"]`), primarily for `"external"` mods.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    runtimes: Vec<String>,
     /// Downloads so far (the marketplace counts them; the catalog comes most downloaded first).
     #[serde(default)]
     downloads: u64,

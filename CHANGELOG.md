@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.12 - 2026-12-15
+> External Marketplace mods now display launcher/runtime compatibility pills (such as `LARP`, `VODKA`, `VIctory`, `Darner`, and `Clancy`) on cards, the detail modal, and the developer-install popup so you can see which launchers a mod supports before installing it.
+
+- **Runtime compatibility pills for External mods**: forwards `runtimes` from `mods.json` (with fallback to known runtime tags), includes runtime names in Marketplace search, and renders clean compatibility pills on poster cards (up to 4 + overflow), the detail modal, and the external developer-install popup.
+
 ## v0.3.11-beta.11 - 2026-12-15
 > Fixes an issue where multiple `viper-cef-host.exe` 3D phone processes could launch at once and fight over the same `phone_surface.shm`, leaving the in-game 3D phone UI unresponsive to D-Pad navigation.
 

@@ -5296,6 +5296,63 @@ html.viper-overlay-mode #root {
   border: 1px solid rgba(34, 211, 238, 0.42);
 }
 
+.mod-poster-runtimes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.runtime-compat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+}
+
+.runtime-compat-more {
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.mod-inspect-runtimes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.07);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+}
+
+.mod-inspect-runtimes-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fcd34d;
+  letter-spacing: 0.02em;
+}
+
+.mod-inspect-runtimes-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mod-inspect-runtimes .runtime-compat-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
 .external-install-backdrop {
   z-index: 120;
 }
