@@ -30,6 +30,84 @@ pub(crate) const CEF_HOST_SHA256: &str =
 const DOWNLOAD_BACKOFF: Duration = Duration::from_secs(60);
 const RESPAWN_BACKOFF: Duration = Duration::from_secs(2);
 
+/// `viper-surface` shared-memory header layout (`surface/PROTOCOL.md`):
+/// `"VSRF"` magic at byte 0 and `consumer_heartbeat_ms` (`u64` LE) at byte offset 160.
+const SHM_MAGIC: [u8; 4] = *b"VSRF";
+const SHM_CONSUMER_HB_OFFSET: usize = 160;
+const SHM_HEADER_READ_LEN: usize = SHM_CONSUMER_HB_OFFSET + 8;
+
+/// Maximum time a consumer heartbeat may remain unchanged before we treat the consumer as gone
+/// (matches `cef-host` / `servo-host`'s 3 s stale-heartbeat exit timeout).
+const CONSUMER_STALE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Reads `consumer_heartbeat_ms` from a `VSRF` shared-memory surface file.
+/// Returns `None` if the file cannot be read or does not carry the `VSRF` header magic.
+fn read_vsrf_consumer_hb(region_path: &Path) -> Option<u64> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(region_path).ok()?;
+    let mut buf = [0u8; SHM_HEADER_READ_LEN];
+    f.read_exact(&mut buf).ok()?;
+    if buf[0..4] != SHM_MAGIC {
+        return None;
+    }
+    let bytes: [u8; 8] = buf[SHM_CONSUMER_HB_OFFSET..SHM_HEADER_READ_LEN]
+        .try_into()
+        .ok()?;
+    Some(u64::from_le_bytes(bytes))
+}
+
+#[derive(Clone, Debug)]
+struct ObservedRegion {
+    last_hb: u64,
+    changed_at: Instant,
+    ever_advanced: bool,
+}
+
+/// Tracks per-region consumer heartbeat liveness so [`SurfaceSupervisor`] never boot-loops
+/// `viper-cef-host.exe` on stale `active_phone.toml` + `phone_surface.shm` left over from a
+/// previous game session (while GTA VI is still loading or after a phone mod is unloaded/disabled).
+#[derive(Default)]
+pub(crate) struct ConsumerLiveness {
+    seen: HashMap<PathBuf, ObservedRegion>,
+}
+
+impl ConsumerLiveness {
+    pub(crate) fn observe_and_check(
+        &mut self,
+        region_path: &Path,
+        manifest_mtime: SystemTime,
+        supervisor_started: SystemTime,
+        now: Instant,
+    ) -> bool {
+        let Some(hb) = read_vsrf_consumer_hb(region_path) else {
+            return manifest_mtime >= supervisor_started;
+        };
+
+        let entry = self
+            .seen
+            .entry(region_path.to_path_buf())
+            .or_insert(ObservedRegion {
+                last_hb: hb,
+                changed_at: now,
+                ever_advanced: false,
+            });
+
+        if hb != entry.last_hb {
+            entry.last_hb = hb;
+            entry.changed_at = now;
+            if hb != 0 {
+                entry.ever_advanced = true;
+            }
+        }
+
+        if entry.ever_advanced {
+            now.saturating_duration_since(entry.changed_at) <= CONSUMER_STALE_TIMEOUT
+        } else {
+            hb == 0 && manifest_mtime >= supervisor_started
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ActivePhoneManifest {
     pub id: String,
@@ -378,7 +456,14 @@ pub(crate) fn candidate_manifest_roots(
 
 /// Scans `roots` for an active phone surface (`<root>/surfaces/active_phone.toml` AND
 /// `<root>/<region>` both exist). When multiple roots match, picks the newest manifest by mtime.
+#[cfg(test)]
 pub(crate) fn find_active_manifest(roots: &[PathBuf]) -> Option<(PathBuf, String, ActivePhoneManifest)> {
+    find_active_manifest_with_mtime(roots).map(|(root, raw, m, _)| (root, raw, m))
+}
+
+pub(crate) fn find_active_manifest_with_mtime(
+    roots: &[PathBuf],
+) -> Option<(PathBuf, String, ActivePhoneManifest, SystemTime)> {
     let mut best: Option<(SystemTime, PathBuf, String, ActivePhoneManifest)> = None;
     for root in roots {
         let manifest_path = root.join("surfaces").join("active_phone.toml");
@@ -401,7 +486,7 @@ pub(crate) fn find_active_manifest(roots: &[PathBuf]) -> Option<(PathBuf, String
             best = Some((mtime, root.clone(), raw, m));
         }
     }
-    best.map(|(_, root, raw, m)| (root, raw, m))
+    best.map(|(mtime, root, raw, m)| (root, raw, m, mtime))
 }
 
 /// Downloads and extracts the official CEF 3D phone surface host into `<viper_home>/surfaces/cef/`
@@ -520,6 +605,8 @@ impl SurfaceSupervisor {
         let dl_abort = abort.clone();
 
         let handle = std::thread::spawn(move || {
+            let started_at = SystemTime::now();
+            let mut liveness = ConsumerLiveness::default();
             let mut active_key: Option<(PathBuf, String)> = None;
             let mut child: Option<Child> = None;
             let mut last_download_fail: Option<Instant> = None;
@@ -535,10 +622,20 @@ impl SurfaceSupervisor {
                     }
                 }
 
-                let can_spawn = respawn_after.is_none_or(|t| Instant::now() >= t);
+                let now = Instant::now();
+                let can_spawn = respawn_after.is_none_or(|t| now >= t);
                 let roots = candidate_manifest_roots(&game_dir, &viper_home, runtime_dir.as_deref());
-                if can_spawn {
-                    if let Some((active_root, raw, m)) = find_active_manifest(&roots) {
+                if let Some((active_root, raw, m, manifest_mtime)) =
+                    find_active_manifest_with_mtime(&roots)
+                {
+                    let region_path = resolve_rel(&active_root, &m.region);
+                    let consumer_live = liveness.observe_and_check(
+                        &region_path,
+                        manifest_mtime,
+                        started_at,
+                        now,
+                    );
+                    if can_spawn && consumer_live {
                         let key = (active_root.clone(), raw);
                         if active_key.as_ref() != Some(&key) {
                             if let Some(mut old) = child.take() {
@@ -896,6 +993,75 @@ app_dir = "surfaces/apps/crime_syndicate"
 
         std::fs::write(home.join("viper.toml"), "[viper]\nphone_surface_producer = \"cef\"\n").unwrap();
         assert_eq!(read_producer_override(&home, &game).as_deref(), Some("cef"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn write_vsrf_shm(path: &Path, consumer_hb: u64) {
+        let mut hdr = [0u8; SHM_HEADER_READ_LEN];
+        hdr[0..4].copy_from_slice(&SHM_MAGIC);
+        hdr[4..8].copy_from_slice(&1u32.to_le_bytes());
+        hdr[SHM_CONSUMER_HB_OFFSET..SHM_HEADER_READ_LEN]
+            .copy_from_slice(&consumer_hb.to_le_bytes());
+        std::fs::write(path, &hdr).unwrap();
+    }
+
+    #[test]
+    fn consumer_liveness_ignores_stale_shm_until_heartbeat_advances_then_times_out() {
+        let base = temp_test_dir("liveness");
+        let shm = base.join("phone_surface.shm");
+        let started = SystemTime::now();
+        let old_mtime = started - Duration::from_secs(3600);
+        let t0 = Instant::now();
+
+        // Stale SHM left from previous session (non-zero frozen heartbeat, old manifest mtime).
+        write_vsrf_shm(&shm, 987_654);
+        let mut tracker = ConsumerLiveness::default();
+        assert!(!tracker.observe_and_check(&shm, old_mtime, started, t0));
+        // Still frozen 10 seconds later while GTA VI boots -> must remain false (no CEF boot loop).
+        assert!(!tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(10)));
+
+        // Consumer attaches and bumps heartbeat (even if manifest mtime predated supervisor,
+        // e.g. late attach) -> immediately live!
+        write_vsrf_shm(&shm, 100);
+        assert!(tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(11)));
+
+        // Still live within CONSUMER_STALE_TIMEOUT while ticking.
+        write_vsrf_shm(&shm, 250);
+        assert!(tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(12)));
+        assert!(tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(14)));
+
+        // Stops advancing for > 3s (e.g. mod unloaded) -> goes stale so supervisor stops respawning.
+        assert!(!tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(16)));
+
+        // Mod hot-reloaded later and heartbeat advances again -> live again!
+        write_vsrf_shm(&shm, 500);
+        assert!(tracker.observe_and_check(&shm, old_mtime, started, t0 + Duration::from_secs(17)));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn consumer_liveness_allows_fresh_zero_hb_and_non_vsrf_fallback() {
+        let base = temp_test_dir("liveness-fresh");
+        let shm = base.join("phone_surface.shm");
+        let started = SystemTime::now();
+        let old_mtime = started - Duration::from_secs(60);
+        let fresh_mtime = started + Duration::from_secs(1);
+        let t0 = Instant::now();
+
+        let mut tracker = ConsumerLiveness::default();
+        // Zero-heartbeat VSRF from an old session is NOT live.
+        write_vsrf_shm(&shm, 0);
+        assert!(!tracker.observe_and_check(&shm, old_mtime, started, t0));
+        // Zero-heartbeat VSRF written in this session IS live (cef-host waits safely on hb == 0).
+        assert!(tracker.observe_and_check(&shm, fresh_mtime, started, t0));
+
+        // Non-VSRF custom producer falls back to manifest_mtime >= supervisor_started.
+        let custom = base.join("custom.shm");
+        std::fs::write(&custom, b"custom").unwrap();
+        assert!(!tracker.observe_and_check(&custom, old_mtime, started, t0));
+        assert!(tracker.observe_and_check(&custom, fresh_mtime, started, t0));
 
         let _ = std::fs::remove_dir_all(&base);
     }

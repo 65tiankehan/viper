@@ -6,6 +6,11 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.6 - 2026-12-15
+> Fixes a 3D phone surface (`viper-cef-host.exe`) boot-loop during GTA VI startup when stale `active_phone.toml` and `phone_surface.shm` files remain on disk from a previous session.
+
+- **Consumer-liveness gating in `SurfaceSupervisor`**: reads `VSRF` `consumer_heartbeat_ms` (offset `160`) from `phone_surface.shm` and waits until the current game session actually advances the heartbeat (or writes a fresh zero-heartbeat region) before spawning or respawning `viper-cef-host.exe`, eliminating boot-time CEF respawn loops, wasted CPU/RAM, and stale `hello` queue buildup while still supporting late attaches and hot reloads.
+
 ## v0.3.11-beta.5 - 2026-12-15
 > Restores the in-game overlay launcher on the beta channel, installs the x64 VEH read guard on mod init/unload, and prioritizes `multiplayer.log` + `launcher.log` in beta log uploads.
 
