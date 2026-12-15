@@ -465,6 +465,8 @@ export interface LauncherState {
   overlayConnected?: boolean;
   /** User-configured primary hotkey for the in-game VIper overlay (default `"F10"`, or `"none"`). */
   overlayHotkey?: string;
+  /** User-configured reserved keys blocked from manual binding and auto-assign (default `["F1"]`). */
+  reservedKeys?: string[];
   pendingChanges?: string[];
   applyingChanges?: boolean;
   applyResult?: ApplyResult | null;
@@ -2948,12 +2950,45 @@ export default function App() {
     }
   }, [isNative]);
 
+  const handleToggleReservedKey = useCallback((key: string) => {
+    if (isNative) {
+      send({ type: "toggle_reserved_key", key });
+    } else {
+      setState((s) => {
+        const cur = s.reservedKeys ?? ["F1"];
+        const exists = cur.some((k) => k.toLowerCase() === key.toLowerCase());
+        const next = exists
+          ? cur.filter((k) => k.toLowerCase() !== key.toLowerCase())
+          : [...cur, key];
+        return {
+          ...s,
+          reservedKeys: next,
+          toast: exists
+            ? `Un-reserved ${key} (now bindable)`
+            : `Reserved ${key} (blocked from binding & auto-assign)`,
+        };
+      });
+    }
+  }, [isNative]);
+
+  const handleResetReservedKeys = useCallback(() => {
+    if (isNative) {
+      send({ type: "reset_reserved_keys" });
+    } else {
+      setState((s) => ({
+        ...s,
+        reservedKeys: ["F1"],
+        toast: "Reserved keys reset to default (F1)",
+      }));
+    }
+  }, [isNative]);
+
   const handleAutoAssignKeybinds = () => {
     if (isNative) {
       send({ type: "auto_assign_keybinds" });
     } else {
       setState((s) => {
-        const used = new Set<string>(["f1"]);
+        const used = new Set<string>((s.reservedKeys ?? ["F1"]).map((k) => k.toLowerCase()));
         for (const m of s.installedMods) {
           if (!m.enabled || m.native) continue;
           const keys = parseKeysSection(m.configText || "");
@@ -5418,7 +5453,10 @@ export default function App() {
             installedMods={state.installedMods.filter((m) => !m.native)}
             keyRemaps={state.keyRemaps ?? []}
             overlayHotkey={state.overlayHotkey ?? "F10"}
+            reservedKeys={state.reservedKeys ?? ["F1"]}
             onSetOverlayHotkey={handleSetOverlayHotkey}
+            onToggleReservedKey={handleToggleReservedKey}
+            onResetReservedKeys={handleResetReservedKeys}
             onSetKeyCapturing={handleSetKeyCapturing}
             onSetKeybind={handleSetKeybind}
             onResetKeybind={handleResetKeybind}

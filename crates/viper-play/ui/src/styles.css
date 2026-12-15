@@ -3653,10 +3653,120 @@ button {
   color: var(--text-muted);
 }
 
+.kb-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.kb-tile-lock {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
 .kb-tile-reserved {
-  opacity: 0.6;
-  cursor: not-allowed;
   border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+  cursor: pointer;
+}
+
+.kb-tile-reserved .kb-tile-key {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.kb-tile-reserved:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.kb-reserved-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.06);
+  border: 1px dashed rgba(251, 191, 36, 0.34);
+}
+
+.kb-reserved-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.kb-reserved-sub {
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.kb-reserved-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kb-reserved-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-inline-end: 4px;
+}
+
+.kb-reserved-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 8px;
+  border-radius: 7px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+.kb-reserved-chip kbd {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.kb-reserved-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  opacity: 0.78;
+}
+
+.kb-reserved-chip-x:hover {
+  opacity: 1;
+  background: rgba(251, 191, 36, 0.24);
+}
+
+.kb-reserve-add.listening {
+  border-color: rgba(251, 191, 36, 0.72);
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
 }
 
 .kb-tile-conflict {

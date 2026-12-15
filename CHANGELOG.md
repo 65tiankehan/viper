@@ -6,6 +6,12 @@ Each release starts with a `> ` summary of at most 3 sentences: it is what the l
 update card shows (the publish script refuses a release without one). The bullets below
 it are the full details, shown under "Full changelog".
 
+## v0.3.11-beta.8 - 2026-12-15
+> You can now mark any key or chord as **Reserved** in Key Bindings so auto-assign and manual key capture never land on keys used by external tools or other mods — and `F1` (reserved by default for VIctory's overlay) is now toggleable too.
+
+- **Toggleable Reserved Keys in Key Bindings**: added a **Reserved keys** bar (`%LOCALAPPDATA%\VIper\reserved_keys.txt`, defaulting to `F1` for VIctory's overlay) with `+ Reserve key` capture, one-click `×` un-reserve chips, and a **Reset** button; clicking any free or reserved tile (or right-clicking any tile) in the visual Key Map also toggles Reserved directly.
+- **Auto-assign & validation integration**: `collect_used_chords`, priority defaults, `Auto-assign`, mod button binding, key remap triggers, and the VIper overlay hotkey all respect the user's reserved key list (skipping any user-reserved keys and allowing `F1` to be bound when un-reserved).
+
 ## v0.3.11-beta.7 - 2026-12-15
 > Fixes `@username` attribution on live 60-second in-game diagnostic log uploads so signed-in players' in-game snapshots attach to their account and coalesce cleanly with their final exit log.
 

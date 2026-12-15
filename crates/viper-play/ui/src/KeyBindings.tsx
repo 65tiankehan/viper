@@ -351,7 +351,10 @@ export interface KeyBindingsProps {
   installedMods: InstalledModItem[];
   keyRemaps: KeyRemapRule[];
   overlayHotkey: string;
+  reservedKeys: string[];
   onSetOverlayHotkey: (binding: string) => void;
+  onToggleReservedKey: (key: string) => void;
+  onResetReservedKeys: () => void;
   onSetKeyCapturing?: (active: boolean) => void;
   onSetKeybind: (modName: string, action: string, binding: string) => void;
   onResetKeybind: (modName: string, action: string) => void;
@@ -364,7 +367,10 @@ export function KeyBindings({
   installedMods,
   keyRemaps,
   overlayHotkey,
+  reservedKeys,
   onSetOverlayHotkey,
+  onToggleReservedKey,
+  onResetReservedKeys,
   onSetKeyCapturing,
   onSetKeybind,
   onResetKeybind,
@@ -385,11 +391,19 @@ export function KeyBindings({
   // Live rebind capture on an existing card
   const [capturing, setCapturing] = useState<
     | { kind: "overlay" }
+    | { kind: "reserve" }
     | { kind: "button"; modName: string; action: string }
     | { kind: "remap-trigger"; rule: KeyRemapRule }
     | null
   >(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
+
+  const reservedSet = useMemo(
+    () => new Set(reservedKeys.map((k) => k.toLowerCase())),
+    [reservedKeys],
+  );
+  const isDefaultReserved =
+    reservedKeys.length === 1 && reservedKeys[0].toLowerCase() === "f1";
 
   // "+ New Key Binding" modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -561,21 +575,27 @@ export function KeyBindings({
     return { cards: items, keyUsage: usage, conflicts: conflictList };
   }, [installedMods, keyRemaps, overlayHotkey, lang]);
 
-  // Build ordered visual key-map tiles: F1–F12, M, plus any extra custom chords in use.
+  // Build ordered visual key-map tiles: F1–F12, M, plus any extra custom chords in use or reserved.
   const keyTiles = useMemo(() => {
     const base: string[] = [...F_KEYS, "M"];
     const baseSet = new Set(base.map((k) => k.toLowerCase()));
-    const extra: string[] = [];
+    const extraMap = new Map<string, string>();
     for (const [lower, entries] of keyUsage.entries()) {
       if (!baseSet.has(lower) && entries.length > 0) {
         const display =
           entries[0].chords.find((c) => c.toLowerCase() === lower) ?? lower.toUpperCase();
-        extra.push(display);
+        extraMap.set(lower, display);
       }
     }
-    extra.sort((a, b) => a.localeCompare(b));
+    for (const rk of reservedKeys) {
+      const lower = rk.toLowerCase();
+      if (!baseSet.has(lower) && !extraMap.has(lower)) {
+        extraMap.set(lower, rk);
+      }
+    }
+    const extra = Array.from(extraMap.values()).sort((a, b) => a.localeCompare(b));
     return [...base, ...extra];
-  }, [keyUsage]);
+  }, [keyUsage, reservedKeys]);
 
   const toggleKeyMap = () => {
     setShowKeyMap((prev) => {
@@ -613,8 +633,20 @@ export function KeyBindings({
       }
       const chord = keyboardEventToChord(e);
       if (!chord) return;
-      if (chord.toUpperCase() === "F1") {
-        setCaptureError("keys.capture.f1Reserved");
+      if (capturing.kind === "reserve") {
+        setCaptureError(null);
+        if (!reservedSet.has(chord.toLowerCase())) {
+          onToggleReservedKey(chord);
+        }
+        setCapturing(null);
+        return;
+      }
+      if (reservedSet.has(chord.toLowerCase())) {
+        if (chord.toUpperCase() === "F1") {
+          setCaptureError(`${t("keys.capture.f1Reserved")} — un-reserve F1 above to bind it.`);
+        } else {
+          setCaptureError(`${chord} is reserved (blocked from binding & auto-assign). Click × on ${chord} above to allow binding it.`);
+        }
         return;
       }
       setCaptureError(null);
@@ -635,7 +667,7 @@ export function KeyBindings({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [capturing, onSetOverlayHotkey, onSetKeybind, onSaveKeyRemap]);
+  }, [capturing, reservedSet, onToggleReservedKey, onSetOverlayHotkey, onSetKeybind, onSaveKeyRemap]);
 
   // Capture key inside "+ New Key Binding" modal
   useEffect(() => {
@@ -650,8 +682,12 @@ export function KeyBindings({
       const chord = keyboardEventToChord(e);
       if (!chord) return;
       if (modalListening === "trigger") {
-        if (chord.toUpperCase() === "F1") {
-          setCaptureError("keys.capture.f1Reserved");
+        if (reservedSet.has(chord.toLowerCase())) {
+          if (chord.toUpperCase() === "F1") {
+            setCaptureError(`${t("keys.capture.f1Reserved")} — un-reserve F1 above to bind it.`);
+          } else {
+            setCaptureError(`${chord} is reserved (blocked from binding & auto-assign). Click × on ${chord} above to allow binding it.`);
+          }
           return;
         }
         setCaptureError(null);
@@ -663,7 +699,7 @@ export function KeyBindings({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [modalOpen, modalListening]);
+  }, [modalOpen, modalListening, reservedSet]);
 
   const openNewModal = (preferredKind: "button" | "remap" = "button") => {
     setCaptureError(null);
@@ -767,7 +803,7 @@ export function KeyBindings({
 
       {captureError && (
         <div className="kb-banner kb-banner-warn">
-          <span>{t(captureError)}</span>
+          <span>{captureError}</span>
         </div>
       )}
 
@@ -791,39 +827,135 @@ export function KeyBindings({
         </div>
       )}
 
+      <div
+        className="kb-reserved-bar"
+        title="Reserved keys are blocked from manual binding and auto-assign. F1 is reserved by default for VIctory's overlay — click × to allow binding it, or add any keys you want auto-assign to skip."
+      >
+        <div className="kb-reserved-label">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+            <rect x="3" y="7" width="10" height="7" rx="1.75" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M5.25 7V5.25a2.75 2.75 0 0 1 5.5 0V7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <span>Reserved keys</span>
+          <span className="kb-reserved-sub">(skipped by auto-assign)</span>
+        </div>
+        <div className="kb-reserved-chips">
+          {reservedKeys.length === 0 ? (
+            <span className="kb-reserved-empty">None — all keys bindable</span>
+          ) : (
+            reservedKeys.map((rk) => (
+              <span
+                key={rk}
+                className="kb-reserved-chip"
+                title={
+                  rk.toUpperCase() === "F1"
+                    ? "F1 is reserved by default for VIctory's overlay. Click × to allow binding F1."
+                    : `${rk} is reserved (blocked from binding & auto-assign). Click × to un-reserve.`
+                }
+              >
+                <kbd>{rk}</kbd>
+                <button
+                  type="button"
+                  className="kb-reserved-chip-x"
+                  aria-label={`Un-reserve ${rk}`}
+                  onClick={() => {
+                    setCaptureError(null);
+                    onToggleReservedKey(rk);
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            ))
+          )}
+          <button
+            type="button"
+            className={`btn-ghost btn-xs kb-reserve-add ${capturing?.kind === "reserve" ? "listening" : ""}`}
+            onClick={() => {
+              setCaptureError(null);
+              setCapturing(capturing?.kind === "reserve" ? null : { kind: "reserve" });
+            }}
+            title="Press any key or chord to reserve it so auto-assign and manual binding skip it"
+          >
+            {capturing?.kind === "reserve" ? "Press key (Esc)…" : "+ Reserve key"}
+          </button>
+          {!isDefaultReserved && (
+            <button
+              type="button"
+              className="btn-ghost btn-xs"
+              onClick={() => {
+                setCaptureError(null);
+                onResetReservedKeys();
+              }}
+              title="Reset reserved keys back to default (F1)"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
       {showKeyMap && (
         <section className="kb-section">
           <div className="kb-section-head">
             <h3>{t("keys.map.title")}</h3>
-            <span className="kb-section-hint">{t("keys.map.hint")}</span>
+            <span className="kb-section-hint">
+              Click a bound key to filter · Click any free or reserved key (or right-click any key) to toggle Reserved.
+            </span>
           </div>
           <div className="kb-map-grid">
             {keyTiles.map((keyLabel) => {
-              const isF1 = keyLabel === "F1";
-              const owners = isF1 ? [] : keyUsage.get(keyLabel.toLowerCase()) ?? [];
+              const lower = keyLabel.toLowerCase();
+              const isReserved = reservedSet.has(lower);
+              const isF1 = lower === "f1";
+              const owners = keyUsage.get(lower) ?? [];
               const isConflict = owners.length > 1;
-              const isSelected = selectedKeyFilter?.toLowerCase() === keyLabel.toLowerCase();
+              const isSelected = selectedKeyFilter?.toLowerCase() === lower;
               return (
                 <button
                   key={keyLabel}
                   type="button"
-                  className={`kb-tile ${isF1 ? "kb-tile-reserved" : ""} ${owners.length > 0 ? "kb-tile-used" : "kb-tile-free"} ${isConflict ? "kb-tile-conflict" : ""} ${isSelected ? "kb-tile-selected" : ""}`}
-                  onClick={() => !isF1 && setSelectedKeyFilter(isSelected ? null : keyLabel)}
-                  disabled={isF1}
+                  className={`kb-tile ${isReserved ? "kb-tile-reserved" : ""} ${owners.length > 0 ? "kb-tile-used" : "kb-tile-free"} ${isConflict ? "kb-tile-conflict" : ""} ${isSelected ? "kb-tile-selected" : ""}`}
+                  onClick={() => {
+                    if (owners.length > 0 && !isReserved) {
+                      setSelectedKeyFilter(isSelected ? null : keyLabel);
+                    } else {
+                      setCaptureError(null);
+                      onToggleReservedKey(keyLabel);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setCaptureError(null);
+                    onToggleReservedKey(keyLabel);
+                  }}
                   title={
-                    isF1
-                      ? t("keys.map.f1Title")
+                    isReserved
+                      ? isF1
+                        ? "F1 is reserved (VIctory overlay) — click to un-reserve and allow binding"
+                        : `${keyLabel} is reserved (blocked from auto-assign) — click to un-reserve`
                       : owners.length > 0
-                        ? owners
+                        ? `${owners
                             .map((o) => t("keys.map.ownerLine", { mod: o.modDisplayName, action: o.buttonName }))
-                            .join("\n")
-                        : t("keys.map.freeTitle", { key: keyLabel })
+                            .join("\n")}\n(Right-click to reserve ${keyLabel})`
+                        : `${t("keys.map.freeTitle", { key: keyLabel })} — click to reserve (block from auto-assign)`
                   }
                 >
-                  <span className="kb-tile-key">{keyLabel}</span>
+                  <span className="kb-tile-head">
+                    <span className="kb-tile-key">{keyLabel}</span>
+                    {isReserved && (
+                      <svg className="kb-tile-lock" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+                        <rect x="3" y="7" width="10" height="7" rx="1.75" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M5.25 7V5.25a2.75 2.75 0 0 1 5.5 0V7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      </svg>
+                    )}
+                  </span>
                   <span className="kb-tile-desc">
-                    {isF1 ? (
-                      t("keys.map.f1Desc")
+                    {isReserved ? (
+                      <>
+                        <strong>{isF1 ? t("keys.map.f1Desc") : "Reserved"}</strong>
+                        <span>Click to un-reserve</span>
+                      </>
                     ) : owners.length === 0 ? (
                       t("keys.map.available")
                     ) : owners.length === 1 ? (

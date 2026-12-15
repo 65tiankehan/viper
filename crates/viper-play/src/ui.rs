@@ -830,6 +830,8 @@ struct UiState<'a> {
     overlay_connected: bool,
     /// User-configured primary hotkey for the in-game VIper overlay (`"F10"`, `"Ctrl+Shift+O"`, or `"none"`).
     overlay_hotkey: &'a str,
+    /// User-configured reserved keys blocked from manual binding and auto-assign (default `["F1"]`).
+    reserved_keys: &'a [String],
     /// Pending changes waiting for the player to click "Apply Changes" (hot reload).
     pending_changes: &'a [String],
     /// Whether an "Apply Changes" hot-reload pass is currently running in `viper_core.dll`.
@@ -950,6 +952,10 @@ enum IpcAction {
     ModResetKeybind { name: String, action: String },
     /// Rebinds the primary in-game VIper overlay hotkey (`"F10"`, `"Ctrl+Shift+O"`, or `"none"`).
     SetOverlayHotkey { binding: String },
+    /// Toggles a key/chord in or out of `%LOCALAPPDATA%\VIper\reserved_keys.txt`.
+    ToggleReservedKey { key: String },
+    /// Resets `%LOCALAPPDATA%\VIper\reserved_keys.txt` back to the default `["F1"]`.
+    ResetReservedKeys,
     /// Suppresses the 16 ms overlay root-key toggle while Key Bindings is actively capturing a key.
     SetKeyCapturing { active: bool },
     AutoAssignKeybinds,
@@ -1156,6 +1162,7 @@ struct Shared {
     overlay_open: bool,
     overlay_connected: bool,
     overlay_hotkey: String,
+    reserved_keys: Vec<String>,
     pending_changes: Vec<String>,
     applying_changes: bool,
     apply_result: Option<crate::core_ipc::ApplyResult>,
@@ -1255,6 +1262,7 @@ impl Shared {
             overlay_open: false,
             overlay_connected: false,
             overlay_hotkey: viper_patch::update::overlay_hotkey(&viper_patch::cli::program_dir()),
+            reserved_keys: viper_patch::update::reserved_keys_in(&mods_base()),
             pending_changes: Vec::new(),
             applying_changes: false,
             apply_result: None,
@@ -1311,6 +1319,7 @@ impl Shared {
         self.player_drops = old.player_drops;
         self.vise_latest_version = old.vise_latest_version;
         self.overlay_hotkey = old.overlay_hotkey;
+        self.reserved_keys = viper_patch::update::reserved_keys_in(&mods_base());
         refresh_vise_in_state(self);
         // Play may have seeded a built-in since the catalog was read: work out what is installed now.
         if let Some(dir) = Some(mods_base()) {
@@ -4152,6 +4161,7 @@ fn build_ui_script(s: &Shared) -> Option<String> {
         overlay_open: s.overlay_open,
         overlay_connected: s.overlay_connected,
         overlay_hotkey: &s.overlay_hotkey,
+        reserved_keys: &s.reserved_keys,
         pending_changes: &s.pending_changes,
         applying_changes: s.applying_changes,
         apply_result: s.apply_result.as_ref(),
@@ -5901,6 +5911,42 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                         } else {
                             s.toast = Some(format!("VIper Overlay bound to {norm}"));
                         }
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ToggleReservedKey { key } => {
+            let home = mods_base();
+            let result = viper_patch::update::toggle_reserved_key_in(&home, &key);
+            {
+                let mut s = state();
+                match result {
+                    Ok((norm, now_reserved, list)) => {
+                        s.reserved_keys = list;
+                        if now_reserved {
+                            s.toast = Some(format!("Reserved {norm} (blocked from binding & auto-assign)"));
+                        } else if norm == "F1" {
+                            s.toast = Some("Un-reserved F1 (now bindable)".into());
+                        } else {
+                            s.toast = Some(format!("Un-reserved {norm} (now bindable)"));
+                        }
+                    }
+                    Err(e) => s.toast = Some(e),
+                }
+            }
+            redraw_state();
+        }
+        IpcAction::ResetReservedKeys => {
+            let home = mods_base();
+            let result = viper_patch::update::reset_reserved_keys_in(&home);
+            {
+                let mut s = state();
+                match result {
+                    Ok(list) => {
+                        s.reserved_keys = list;
+                        s.toast = Some("Reserved keys reset to default (F1)".into());
                     }
                     Err(e) => s.toast = Some(e),
                 }

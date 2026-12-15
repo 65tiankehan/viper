@@ -73,10 +73,10 @@ pub fn read_mod_buttons_from_bytes(bytes: &[u8]) -> Vec<ModButtonSpec> {
 }
 
 /// Resolves the first free chord from a button's priority-ordered `defaults` list (e.g.
-/// `["Ctrl+Y", "Ctrl+P", "F9"]`) against `used`, skipping reserved keys (`F1`, `Ctrl+R`).
+/// `["Ctrl+Y", "Ctrl+P", "F9"]`) against `used`, skipping `Ctrl+R` and every chord in `used`
+/// (which includes all user-reserved keys, defaulting to `F1`).
 pub fn pick_priority_default(defaults: &[String], used: &HashSet<Chord>) -> Option<Chord> {
     let ctrl_r = Chord::new(Key::R).ctrl();
-    let f1 = Chord::new(Key::F1);
     for raw in defaults {
         let Ok(chords) = parse_bindings(raw) else {
             continue;
@@ -84,7 +84,7 @@ pub fn pick_priority_default(defaults: &[String], used: &HashSet<Chord>) -> Opti
         let Some(&chord) = chords.first() else {
             continue;
         };
-        if chord == f1 || chord == ctrl_r || used.contains(&chord) {
+        if chord == ctrl_r || used.contains(&chord) {
             continue;
         }
         return Some(chord);
@@ -198,10 +198,24 @@ pub fn overlay_chord(binding: &str) -> Option<viper_loader::OverlayChord> {
     Some(viper_loader::OverlayChord::new(c.key.vk(), c.ctrl, c.shift, c.alt))
 }
 
+fn reserved_chords_for_mods_dir(mods_dir: &Path) -> HashSet<Chord> {
+    match mods_dir.parent() {
+        Some(home) => viper_patch::update::reserved_chords_in(home).into_iter().collect(),
+        None => [Chord::new(Key::F1)].into_iter().collect(),
+    }
+}
+
+fn reserved_chord_error(chord: Chord) -> String {
+    if chord == Chord::new(Key::F1) {
+        tr!("native.keybinds.f1Reserved")
+    } else {
+        let name = format_bindings(&[chord]);
+        format!("{name} is marked as reserved and cannot be bound (un-reserve it in Key Bindings first)")
+    }
+}
+
 fn collect_used_chords(mods_dir: &Path, enabled_stems: &[String]) -> HashSet<Chord> {
-    let mut used = HashSet::new();
-    // Reserve F1 (VIctory overlay) so it is never auto-assigned.
-    used.insert(Chord::new(Key::F1));
+    let mut used = reserved_chords_for_mods_dir(mods_dir);
     // Also reserve the user's configured VIper Overlay hotkey (default F10) when present so
     // auto-assign does not collide with the overlay toggle.
     if let Some(parent) = mods_dir.parent() {
@@ -530,8 +544,9 @@ pub fn upsert_key_remap(
         .trim()
         .parse()
         .map_err(|e| format!("Invalid emulated key \"{emulate}\": {e}"))?;
-    if trigger_chord.key == Key::F1 && !trigger_chord.ctrl && !trigger_chord.shift && !trigger_chord.alt {
-        return Err(tr!("native.keybinds.f1Reserved"));
+    let reserved: HashSet<Chord> = viper_patch::update::reserved_chords_in(home).into_iter().collect();
+    if reserved.contains(&trigger_chord) {
+        return Err(reserved_chord_error(trigger_chord));
     }
     let mut rules = load_key_remaps(home);
     let rule_id = id
@@ -595,8 +610,9 @@ pub fn set_mod_key_binding(mods_dir: &Path, stem: &str, action: &str, binding: &
         raw_action
     };
     let chords = parse_bindings(binding).map_err(|e| tr!("native.keybinds.invalidBinding", binding = binding, error = e))?;
-    if chords.iter().any(|c| c.key == Key::F1 && !c.ctrl && !c.shift && !c.alt) {
-        return Err(tr!("native.keybinds.f1Reserved"));
+    let reserved = reserved_chords_for_mods_dir(mods_dir);
+    if let Some(&blocked) = chords.iter().find(|c| reserved.contains(c)) {
+        return Err(reserved_chord_error(blocked));
     }
     let normalized = format_bindings(&chords);
     let _ = std::fs::create_dir_all(mods_dir);
@@ -851,5 +867,39 @@ mod tests {
         assert_eq!(reset.get("keys.menu"), None);
 
         let _ = std::fs::remove_dir_all(mods.parent().unwrap());
+    }
+
+    #[test]
+    fn user_reserved_keys_block_auto_assign_and_manual_binding_and_f1_is_toggleable() {
+        let mods = tmp_mods("reserved-toggle");
+        let home = mods.parent().unwrap();
+        std::fs::write(mods.join("alpha_mod.dll"), b"dll").unwrap();
+        std::fs::write(mods.join("beta_mod.dll"), b"dll").unwrap();
+
+        // Reserve F5 and F6 -> auto-assign must skip both and hand out F7 and F8.
+        viper_patch::update::toggle_reserved_key_in(home, "F5").unwrap();
+        viper_patch::update::toggle_reserved_key_in(home, "F6").unwrap();
+        let assigned = ensure_auto_assigned_menu_keys(&mods);
+        assert_eq!(
+            assigned,
+            vec![
+                ("alpha_mod".to_string(), "F7".to_string()),
+                ("beta_mod".to_string(), "F8".to_string()),
+            ]
+        );
+
+        // Manual binding and remap trigger reject F5 while reserved.
+        assert!(set_mod_key_binding(&mods, "alpha_mod", "menu", "F5").is_err());
+        assert!(upsert_key_remap(home, None, "Kerosene.asi".into(), "F5".into(), "F9".into(), String::new()).is_err());
+
+        // Default F1 is still rejected until un-reserved.
+        assert!(set_mod_key_binding(&mods, "alpha_mod", "menu", "F1").is_err());
+
+        // Un-reserving F1 allows binding F1 on runtimes that don't use it!
+        viper_patch::update::toggle_reserved_key_in(home, "F1").unwrap();
+        assert_eq!(set_mod_key_binding(&mods, "alpha_mod", "menu", "F1").unwrap(), "F1");
+        assert!(upsert_key_remap(home, None, "Kerosene.asi".into(), "F1".into(), "F9".into(), String::new()).is_ok());
+
+        let _ = std::fs::remove_dir_all(home);
     }
 }

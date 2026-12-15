@@ -55,6 +55,9 @@ pub const NOTICE_FILE: &str = "notice.txt";
 /// User-configured primary hotkey for the in-game VIper overlay (e.g. `"F10"`, `"Ctrl+Shift+O"`,
 /// or `"none"`), in the VIper folder so both `viper.exe --overlay` and `viper_core.dll` share it.
 pub const OVERLAY_HOTKEY_FILE: &str = "overlay_hotkey.txt";
+/// User-configured reserved keys blocked from manual binding and auto-assign (one chord per line;
+/// missing file defaults to `["F1"]`, empty file means no keys are reserved).
+pub const RESERVED_KEYS_FILE: &str = "reserved_keys.txt";
 
 /// `viper_asi.dll`, when it was built before this launcher (`build.sh`).
 #[cfg(viper_asi_stub)]

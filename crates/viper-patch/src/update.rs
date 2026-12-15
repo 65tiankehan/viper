@@ -304,9 +304,113 @@ pub fn set_upload_logs(dir: &Path, enabled: bool) -> Result<(), String> {
 /// Default primary hotkey for the in-game VIper overlay.
 pub const DEFAULT_OVERLAY_HOTKEY: &str = "F10";
 
+/// Keys reserved by default (`F1` is used by VIctory's overlay; users can toggle it off or add
+/// extra reserved keys so auto-assign and manual capture skip them).
+pub const DEFAULT_RESERVED_KEYS: &[&str] = &["F1"];
+
+/// Normalizes a single user-supplied key/chord string (`"f1"` -> `"F1"`, `"ctrl+f5"` -> `"Ctrl+F5"`).
+pub fn normalize_reserved_key(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("unbound")
+    {
+        return Err("empty key binding".to_string());
+    }
+    let chords = viper_rt::keys::parse_bindings(trimmed)
+        .map_err(|_| format!("invalid key binding: {trimmed}"))?;
+    let first = chords
+        .first()
+        .ok_or_else(|| format!("invalid key binding: {trimmed}"))?;
+    Ok(viper_rt::keys::format_bindings(&[*first]))
+}
+
+/// Reads the reserved keys list from `<home>/reserved_keys.txt`.
+///
+/// Missing file returns [`DEFAULT_RESERVED_KEYS`] (`["F1"]`). An existing empty/comment-only file
+/// means the user explicitly un-reserved every key (`[]`).
+pub fn reserved_keys_in(home: &Path) -> Vec<String> {
+    let path = home.join(crate::loader::RESERVED_KEYS_FILE);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return DEFAULT_RESERVED_KEYS.iter().map(|s| (*s).to_string()).collect();
+    };
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(norm) = normalize_reserved_key(line) {
+            if !out.iter().any(|k: &String| k.eq_ignore_ascii_case(&norm)) {
+                out.push(norm);
+            }
+        }
+    }
+    out
+}
+
+/// Parses `<home>/reserved_keys.txt` (defaulting to `[F1]` when absent) into [`viper_rt::keys::Chord`]s.
+pub fn reserved_chords_in(home: &Path) -> Vec<viper_rt::keys::Chord> {
+    reserved_keys_in(home)
+        .into_iter()
+        .filter_map(|s| viper_rt::keys::parse_bindings(&s).ok()?.into_iter().next())
+        .collect()
+}
+
+/// Writes `keys` (normalized & deduplicated) to `<home>/reserved_keys.txt`.
+pub fn save_reserved_keys_in(home: &Path, keys: &[String]) -> Result<Vec<String>, String> {
+    let mut normalized = Vec::new();
+    for raw in keys {
+        let norm = normalize_reserved_key(raw)?;
+        if !normalized.iter().any(|k: &String| k.eq_ignore_ascii_case(&norm)) {
+            normalized.push(norm);
+        }
+    }
+    let _ = std::fs::create_dir_all(home);
+    let path = home.join(crate::loader::RESERVED_KEYS_FILE);
+    let mut body = String::from("# VIper reserved keys (blocked from manual binding and auto-assign)\n");
+    for k in &normalized {
+        body.push_str(k);
+        body.push('\n');
+    }
+    std::fs::write(&path, body.as_bytes())
+        .map_err(|e| format!("could not save {}: {e}", path.display()))?;
+    Ok(normalized)
+}
+
+/// Toggles `raw` in or out of `<home>/reserved_keys.txt`.
+/// Returns `(normalized_key, now_reserved, updated_list)`.
+pub fn toggle_reserved_key_in(home: &Path, raw: &str) -> Result<(String, bool, Vec<String>), String> {
+    let norm = normalize_reserved_key(raw)?;
+    let mut list = reserved_keys_in(home);
+    let now_reserved = if let Some(pos) = list.iter().position(|k| k.eq_ignore_ascii_case(&norm)) {
+        list.remove(pos);
+        false
+    } else {
+        list.push(norm.clone());
+        true
+    };
+    let saved = save_reserved_keys_in(home, &list)?;
+    Ok((norm, now_reserved, saved))
+}
+
+/// Resets `<home>/reserved_keys.txt` back to [`DEFAULT_RESERVED_KEYS`] (`["F1"]`).
+pub fn reset_reserved_keys_in(home: &Path) -> Result<Vec<String>, String> {
+    let defaults: Vec<String> = DEFAULT_RESERVED_KEYS.iter().map(|s| (*s).to_string()).collect();
+    save_reserved_keys_in(home, &defaults)
+}
+
 /// Normalizes a user-supplied overlay hotkey string (`"F10"`, `"Ctrl+Shift+O"`, `"none"`, etc.).
-/// Rejects `F1` (reserved by VIctory) and invalid key strings.
+/// Rejects `F1` (default reserved key) and invalid key strings.
 pub fn normalize_overlay_hotkey(raw: &str) -> Result<String, String> {
+    normalize_overlay_hotkey_with_reserved(raw, &[viper_rt::keys::Chord::new(viper_rt::keys::Key::F1)])
+}
+
+/// Normalizes a user-supplied overlay hotkey string against the caller's active reserved chords.
+pub fn normalize_overlay_hotkey_with_reserved(
+    raw: &str,
+    reserved: &[viper_rt::keys::Chord],
+) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("none")
@@ -319,8 +423,12 @@ pub fn normalize_overlay_hotkey(raw: &str) -> Result<String, String> {
     let Some(first) = chords.first() else {
         return Ok("none".to_string());
     };
-    if *first == viper_rt::keys::Chord::new(viper_rt::keys::Key::F1) {
-        return Err("F1 is reserved by the runtime and cannot be bound".to_string());
+    if reserved.contains(first) {
+        let name = viper_rt::keys::format_bindings(&[*first]);
+        if *first == viper_rt::keys::Chord::new(viper_rt::keys::Key::F1) {
+            return Err("F1 is reserved by the runtime and cannot be bound (un-reserve F1 in Key Bindings to use it)".to_string());
+        }
+        return Err(format!("{name} is marked as reserved and cannot be bound (un-reserve it in Key Bindings first)"));
     }
     Ok(viper_rt::keys::format_bindings(&[*first]))
 }
@@ -332,21 +440,24 @@ pub fn normalize_overlay_hotkey(raw: &str) -> Result<String, String> {
 pub fn overlay_hotkey(dir: &Path) -> String {
     if let Some(home) = crate::loader::home() {
         if let Ok(text) = std::fs::read_to_string(home.join(crate::loader::OVERLAY_HOTKEY_FILE)) {
-            if let Ok(norm) = normalize_overlay_hotkey(&text) {
+            if let Ok(norm) = normalize_overlay_hotkey_with_reserved(&text, &[]) {
                 return norm;
             }
         }
     }
     UpdateState::load(dir)
         .overlay_hotkey
-        .and_then(|s| normalize_overlay_hotkey(&s).ok())
+        .and_then(|s| normalize_overlay_hotkey_with_reserved(&s, &[]).ok())
         .unwrap_or_else(|| DEFAULT_OVERLAY_HOTKEY.to_string())
 }
 
 /// Persists the primary hotkey for the in-game VIper overlay (in both `dir`'s update state and
 /// `%LOCALAPPDATA%\VIper\overlay_hotkey.txt` so `viper_core.dll` and `--overlay` share it).
 pub fn set_overlay_hotkey(dir: &Path, binding: &str) -> Result<String, String> {
-    let norm = normalize_overlay_hotkey(binding)?;
+    let reserved = crate::loader::home()
+        .map(|h| reserved_chords_in(&h))
+        .unwrap_or_else(|| vec![viper_rt::keys::Chord::new(viper_rt::keys::Key::F1)]);
+    let norm = normalize_overlay_hotkey_with_reserved(binding, &reserved)?;
     let mut state = UpdateState::load(dir);
     state.overlay_hotkey = if norm == DEFAULT_OVERLAY_HOTKEY {
         None
@@ -1989,6 +2100,47 @@ mod tests {
         s.overlay_hotkey = Some(normalize_overlay_hotkey("F9").unwrap());
         s.save(&d).unwrap();
         assert_eq!(UpdateState::load(&d).overlay_hotkey.as_deref(), Some("F9"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn reserved_keys_default_toggle_and_reset() {
+        let d = tmp("reserved-keys");
+        // Missing file defaults to ["F1"].
+        assert_eq!(reserved_keys_in(&d), vec!["F1".to_string()]);
+        assert_eq!(
+            reserved_chords_in(&d),
+            vec![viper_rt::keys::Chord::new(viper_rt::keys::Key::F1)]
+        );
+
+        // Toggle F2 on.
+        let (k, now_res, list) = toggle_reserved_key_in(&d, "f2").unwrap();
+        assert_eq!(k, "F2");
+        assert!(now_res);
+        assert_eq!(list, vec!["F1".to_string(), "F2".to_string()]);
+        assert_eq!(reserved_keys_in(&d), vec!["F1".to_string(), "F2".to_string()]);
+
+        // Toggle F1 off -> F1 is now un-reserved and overlay hotkey accepts F1!
+        let (k, now_res, list) = toggle_reserved_key_in(&d, "F1").unwrap();
+        assert_eq!(k, "F1");
+        assert!(!now_res);
+        assert_eq!(list, vec!["F2".to_string()]);
+        assert_eq!(
+            normalize_overlay_hotkey_with_reserved("F1", &reserved_chords_in(&d)).unwrap(),
+            "F1"
+        );
+        assert!(normalize_overlay_hotkey_with_reserved("F2", &reserved_chords_in(&d)).is_err());
+
+        // Toggle F2 off -> empty file persists empty list (does NOT revert to F1).
+        let (_, now_res, list) = toggle_reserved_key_in(&d, "F2").unwrap();
+        assert!(!now_res);
+        assert!(list.is_empty());
+        assert!(reserved_keys_in(&d).is_empty());
+
+        // Reset restores ["F1"].
+        assert_eq!(reset_reserved_keys_in(&d).unwrap(), vec!["F1".to_string()]);
+        assert_eq!(reserved_keys_in(&d), vec!["F1".to_string()]);
+
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
