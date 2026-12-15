@@ -981,6 +981,9 @@ pub unsafe extern "C" fn viper_core_start(info: *const StartInfo) -> i32 {
     if info.is_null() || ((*info).size as usize) < core::mem::size_of::<StartInfo>() {
         return -1;
     }
+    if attach::is_helper_subprocess() {
+        return 0;
+    }
     if STARTED.swap(true, Ordering::SeqCst) {
         return 1;
     }

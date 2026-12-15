@@ -1375,11 +1375,7 @@ fn run(args: &[OsString], r: &dyn Report) -> Result<i32, String> {
         ChosenRuntime::Custom { command, .. } => {
             viper_patch::loader::leading_command_exe(command).map(resolve_runtime_arg)
         }
-        ChosenRuntime::Managed {
-            runtime: runtime::ManagedRuntime::Larp | runtime::ManagedRuntime::LarpAmd,
-            ..
-        } => managed_exe.clone(),
-        ChosenRuntime::Managed { .. } => None,
+        ChosenRuntime::Managed { .. } => managed_exe.clone(),
     };
     // A VODKA build gets the command and `LARP_*` environment its own launcher would give it
     // (`vodka::plan`), instead of VIper's LarpCity defaults.
@@ -2460,6 +2456,10 @@ pub(crate) fn start_companion_mp_link(
         return CompanionLinkGuard::none();
     };
     if !mp_link_port_free(MP_LINK_PORT) {
+        println!(
+            "mp-link        port 127.0.0.1:{MP_LINK_PORT} is already in use; assuming an existing forwarder or skipping {}",
+            exe.display()
+        );
         return CompanionLinkGuard::none();
     }
     let index_url = std::env::var("VIPER_MP_INDEX")

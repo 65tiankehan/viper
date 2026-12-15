@@ -11,15 +11,15 @@
 use super::*;
 
 const PERIODIC_INTERVAL_MS: u32 = 60_000;
-const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
-const MAX_OVERLAY_LOG_BYTES: usize = 16 * 1024;
-const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
-const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
-const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
-const MAX_MOD_LOG_FILES: usize = 12;
-const MAX_COLLECTED_VIPER_BYTES: usize = 152 * 1024;
-const MAX_LAUNCHER_LOG_BYTES: usize = 40 * 1024;
-const MAX_JSON_BODY_BYTES: usize = 240 * 1024;
+const MAX_CORE_LOG_BYTES: usize = 1024 * 1024;
+const MAX_OVERLAY_LOG_BYTES: usize = 1024 * 1024;
+const MAX_VIPER_LOG_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LEGACY_LOG_BYTES: usize = 1024 * 1024;
+const MAX_MOD_LOG_BYTES: usize = 1024 * 1024;
+const MAX_MOD_LOG_FILES: usize = 64;
+const MAX_COLLECTED_VIPER_BYTES: usize = 6 * 1024 * 1024;
+const MAX_LAUNCHER_LOG_BYTES: usize = 1024 * 1024;
+const MAX_JSON_BODY_BYTES: usize = 7 * 1024 * 1024;
 
 const CRED_TYPE_GENERIC: u32 = 1;
 const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
@@ -499,8 +499,8 @@ fn build_payload(
     if body.len() <= MAX_JSON_BODY_BYTES {
         return body;
     }
-    let v_trim = trim_tail(&viper_log, 64 * 1024);
-    let l_trim = trim_tail(&launcher_log, 24 * 1024);
+    let v_trim = trim_tail(&viper_log, 5 * 1024 * 1024);
+    let l_trim = trim_tail(&launcher_log, 1024 * 1024);
     build_json(cid, session_id, runtime_label, mods, &v_trim, &l_trim)
 }
 

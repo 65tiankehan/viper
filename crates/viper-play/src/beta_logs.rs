@@ -12,16 +12,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const UPLOAD_URL: &str = "https://viper-mods.com/api/beta-logs";
-const MAX_CORE_LOG_BYTES: usize = 48 * 1024;
-const MAX_OVERLAY_LOG_BYTES: usize = 16 * 1024;
-const MAX_MP_LOG_BYTES: usize = 48 * 1024;
-const MAX_VIPER_LOG_BYTES: usize = 64 * 1024;
-const MAX_LEGACY_LOG_BYTES: usize = 24 * 1024;
-const MAX_MOD_LOG_BYTES: usize = 16 * 1024;
-const MAX_MOD_LOG_FILES: usize = 12;
-const MAX_COLLECTED_VIPER_BYTES: usize = 152 * 1024;
-const MAX_LAUNCHER_LOG_BYTES: usize = 40 * 1024;
-const MAX_JSON_BODY_BYTES: usize = 240 * 1024;
+const MAX_CORE_LOG_BYTES: usize = 1024 * 1024;
+const MAX_OVERLAY_LOG_BYTES: usize = 1024 * 1024;
+const MAX_MP_LOG_BYTES: usize = 2 * 1024 * 1024;
+const MAX_VIPER_LOG_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LEGACY_LOG_BYTES: usize = 1024 * 1024;
+const MAX_MOD_LOG_BYTES: usize = 1024 * 1024;
+const MAX_MOD_LOG_FILES: usize = 64;
+const MAX_COLLECTED_VIPER_BYTES: usize = 6 * 1024 * 1024;
+const MAX_LAUNCHER_LOG_BYTES: usize = 1024 * 1024;
+const MAX_JSON_BODY_BYTES: usize = 7 * 1024 * 1024;
 
 const LAUNCHER_STARTUP_DELAY: Duration = Duration::from_secs(5);
 const LAUNCHER_UPLOAD_INTERVAL: Duration = Duration::from_secs(60);
@@ -263,7 +263,7 @@ fn newest_crash_log(folders: &[std::path::PathBuf], within: std::time::Duration)
         }
     }
     let (_, p) = best?;
-    let tail = read_tail(&p, 16 * 1024);
+    let tail = read_tail(&p, 512 * 1024);
     (!tail.is_empty()).then_some((p, tail))
 }
 
@@ -579,10 +579,19 @@ fn build_launcher_log_payload(
     reason: &str,
 ) -> Option<([u8; 32], Vec<u8>)> {
     let launcher_log = redact_log(&read_tail(log_path, MAX_LAUNCHER_LOG_BYTES));
-    if launcher_log.is_empty() {
+    let viper_log = if reason == "launcher-periodic" {
+        collect_viper_and_mod_logs(program_dir)
+    } else {
+        String::new()
+    };
+    if launcher_log.is_empty() && viper_log.is_empty() {
         return None;
     }
-    let hash = *blake3::hash(launcher_log.as_bytes()).as_bytes();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(launcher_log.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(viper_log.as_bytes());
+    let hash = *hasher.finalize().as_bytes();
     let cid = client_id(program_dir);
     let body = serde_json::to_vec(&serde_json::json!({
         "clientId": cid,
@@ -590,7 +599,7 @@ fn build_launcher_log_payload(
         "runtime": reason,
         "exitCode": 0,
         "mods": Vec::<String>::new(),
-        "viperLog": "",
+        "viperLog": viper_log,
         "launcherLog": launcher_log,
     }))
     .ok()?;
@@ -953,7 +962,7 @@ mod tests {
         std::fs::write(a.join("crashes.log"), format!("{}\nVODKA: unhandled exception 0xc0000005 at title+0x1234\n", "x".repeat(40_000))).unwrap();
         let (p, tail) = newest_crash_log(&folders, std::time::Duration::from_secs(7200)).unwrap();
         assert_eq!(p, a.join("crashes.log"));
-        assert!(tail.len() <= 16 * 1024 && tail.contains("unhandled exception 0xc0000005"));
+        assert!(tail.len() <= 512 * 1024 && tail.contains("unhandled exception 0xc0000005"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

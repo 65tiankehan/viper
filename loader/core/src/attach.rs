@@ -412,6 +412,21 @@ fn is_file(path: &str) -> bool {
     a != u32::MAX && a & 0x10 == 0
 }
 
+/// Returns `true` when the current process is a short-lived runtime helper subcommand
+/// (e.g., Darner's `preload`, `nv-profile`, `get-dlss` worker processes) that will never
+/// map or run the game image. `viper_core` must exit immediately without rotating logs
+/// or mapping mods into these helpers.
+pub fn is_helper_subprocess() -> bool {
+    let cmd = unsafe { cstr16(GetCommandLineW()) };
+    let args = args_of(&cmd);
+    let Some(sub) = args.get(1) else {
+        return false;
+    };
+    sub.eq_ignore_ascii_case("preload")
+        || sub.eq_ignore_ascii_case("nv-profile")
+        || sub.eq_ignore_ascii_case("get-dlss")
+}
+
 /// The game executable the player started (its folder is the game folder): the argument on the
 /// runtime's command line that names an existing `.exe` other than the runtime itself, else the
 /// file behind the game's image mapping. Empty when neither says.
