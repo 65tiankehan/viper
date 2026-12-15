@@ -252,6 +252,8 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
     let mut app_dir_rel: Option<String> = None;
     let mut url: Option<String> = None;
     let mut content_hash: Option<u64> = None;
+    let mut html_ok: Option<bool> = None;
+    let mut html_len: usize = 0;
     let mut producer_id = info.producer.clone().unwrap_or_else(|| String::from("cef"));
 
     match source {
@@ -262,9 +264,15 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
                 let _ = sys::create_dir(&app_path);
             }
             let index_path = WidePath::join(&[&dir], &format!("{rel}\\index.html"));
-            let _ = sys::write_file_atomic(&index_path, html.as_bytes());
+            html_ok = Some(sys::write_file_atomic(&index_path, html.as_bytes()));
+            html_len = html.len();
+            let h = fnv1a_64(html.as_bytes());
             app_dir_rel = Some(format!("surfaces/apps/{}", info.id));
-            content_hash = Some(fnv1a_64(html.as_bytes()));
+            // Embed the content hash directly in the `viper://app/` query string too so BOTH
+            // parsed-field manifest watchers and Chromium's URL loader treat every mod HTML
+            // update as a fresh page (never serving cached HTML across updates).
+            url = Some(format!("viper://app/index.html?v={h:016x}"));
+            content_hash = Some(h);
         }
         PhoneSource::AppDir(rel) => {
             app_dir_rel = Some(rel.clone());
@@ -294,7 +302,23 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
     let _ = sys::write_file_atomic(&app_meta_path, toml.as_bytes());
 
     let manifest_path = WidePath::join(&[&dir], "surfaces\\active_phone.toml");
-    let _ = sys::write_file_atomic(&manifest_path, toml.as_bytes());
+    let toml_ok = sys::write_file_atomic(&manifest_path, toml.as_bytes());
+    if viper_rt::link::is_linked() {
+        match (html_ok, content_hash) {
+            (Some(hok), Some(h)) => {
+                crate::log!(
+                    "viper::phone: materialized {} ({html_len} bytes, hash={h:016x}, html_ok={hok}, toml_ok={toml_ok})",
+                    info.id
+                );
+            }
+            _ => {
+                crate::log!(
+                    "viper::phone: materialized {} (toml_ok={toml_ok})",
+                    info.id
+                );
+            }
+        }
+    }
 }
 
 fn escape_toml(s: &str) -> String {
@@ -475,7 +499,9 @@ impl PhoneRuntime {
         if now_focused != self.focused {
             self.focused = now_focused;
             if now_focused && self.started {
-                // Re-write our manifest when regaining focus so SurfaceSupervisor restores our UI.
+                // Flush stale incoming messages from the previous app and re-write our manifest so
+                // SurfaceSupervisor restores our UI cleanly.
+                let _ = surface::flush_incoming();
                 materialize_manifest(&self.info, &self.source);
             }
         }
@@ -1165,10 +1191,31 @@ mod tests {
     #[test]
     fn manifest_includes_content_hash_and_changes_when_html_updates() {
         let info = PhoneAppInfo::new("viper_phone_os", "VIper Phone OS");
-        let a = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), None, Some(fnv1a_64(b"<html>v1</html>")));
-        let b = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), None, Some(fnv1a_64(b"<html>v2</html>")));
+        let h1 = fnv1a_64(b"<html>v1</html>");
+        let h2 = fnv1a_64(b"<html>v2</html>");
+        let u1 = format!("viper://app/index.html?v={h1:016x}");
+        let u2 = format!("viper://app/index.html?v={h2:016x}");
+        let a = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), Some(&u1), Some(h1));
+        let b = format_manifest_toml(&info, "cef", Some("surfaces/apps/viper_phone_os"), Some(&u2), Some(h2));
         assert!(a.contains("# content_hash = "));
+        assert!(a.contains("url = \"viper://app/index.html?v="));
         assert_ne!(a, b, "updated inline HTML must change active_phone.toml so CEF reloads");
+    }
+
+    #[test]
+    fn flush_incoming_discards_stale_queued_producer_messages() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let region = unsafe {
+            viper_rt::surface::proto::Region::open(shm.buf.as_mut_ptr(), shm.buf.len())
+                .expect("open test shm")
+        };
+        assert!(region.send(true, br#"{"action":"hello"}"#));
+        assert!(region.send(true, br#"{"action":"hello"}"#));
+        assert!(region.send(true, br#"{"action":"hello"}"#));
+        assert_eq!(surface::flush_incoming(), 3);
+        let mut buf = [0u8; MAX_MESSAGE];
+        assert_eq!(surface::recv_message(&mut buf), None);
     }
 
     #[test]

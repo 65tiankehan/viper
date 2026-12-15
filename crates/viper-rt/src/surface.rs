@@ -468,9 +468,25 @@ mod win_shm {
             if let Ok(r) = Region::open(base_ptr, total_size) {
                 r.request_size(rw, rh);
                 r.consumer_alive(true, true, now);
+                // Drain any stale producer->consumer messages left in the persistent SHM file
+                // from previous sessions or pre-world CEF boot respawns so the mod starts clean.
+                let mut discard = alloc::vec![0u8; MAX_MESSAGE];
+                let mut flushed = 0u32;
+                if let Ok(buf) = <&mut [u8; MAX_MESSAGE]>::try_from(discard.as_mut_slice()) {
+                    while r.recv_into(false, buf).is_some() {
+                        flushed = flushed.saturating_add(1);
+                        if flushed >= 4096 {
+                            break;
+                        }
+                    }
+                }
+                let h = r.header();
                 log::write(&format!(
-                    "viper::surface: opened existing {file_name} ({total_size} bytes, seq={})",
-                    r.header().publish_seq.load(Ordering::Acquire)
+                    "viper::surface: opened existing {file_name} ({total_size} bytes, seq={}, prod_pid={}, prod_state={}, flushed={} stale msg(s))",
+                    h.publish_seq.load(Ordering::Acquire),
+                    h.producer_pid.load(Ordering::Acquire),
+                    h.producer_state.load(Ordering::Acquire),
+                    flushed
                 ));
             } else {
                 let Ok(r) = Region::init(base_ptr, total_size, SHM_MAX_W, SHM_MAX_H) else {
@@ -1147,6 +1163,34 @@ pub fn recv_message(buf: &mut [u8; MAX_MESSAGE]) -> Option<usize> {
     unsafe { Region::open(b, l) }
         .ok()
         .and_then(|r| r.recv_into(false, buf))
+}
+
+/// Drains and discards all currently queued producer->consumer messages from the SHM ring.
+/// Returns the number of stale messages discarded.
+pub fn flush_incoming() -> u32 {
+    if !SHM_READY.load(Ordering::Acquire) {
+        return 0;
+    }
+    let b = SHM_BASE.load(Ordering::Acquire) as *mut u8;
+    let l = SHM_LEN.load(Ordering::Acquire);
+    if b.is_null() || l == 0 {
+        return 0;
+    }
+    let Ok(r) = (unsafe { Region::open(b, l) }) else {
+        return 0;
+    };
+    let mut discard = alloc::vec![0u8; MAX_MESSAGE];
+    let Ok(buf) = <&mut [u8; MAX_MESSAGE]>::try_from(discard.as_mut_slice()) else {
+        return 0;
+    };
+    let mut flushed = 0u32;
+    while r.recv_into(false, buf).is_some() {
+        flushed = flushed.saturating_add(1);
+        if flushed >= 4096 {
+            break;
+        }
+    }
+    flushed
 }
 
 /// Returns live diagnostic counters.
