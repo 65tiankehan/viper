@@ -61,6 +61,9 @@ pub struct SurfaceStats {
     pub phone_blits: u64,
     pub frames_uploaded: u64,
     pub shm_seq: u64,
+    pub prod_pid: u32,
+    pub prod_state: u32,
+    pub prod_hb_ms: u64,
     pub last_phone_frame_ms: u64,
     pub last_w: u16,
     pub last_h: u16,
@@ -1195,18 +1198,26 @@ pub fn flush_incoming() -> u32 {
 
 /// Returns live diagnostic counters.
 pub fn stats() -> SurfaceStats {
-    let shm_seq = if SHM_READY.load(Ordering::Acquire) {
+    let (shm_seq, prod_pid, prod_state, prod_hb_ms) = if SHM_READY.load(Ordering::Acquire) {
         let b = SHM_BASE.load(Ordering::Acquire) as *mut u8;
         let l = SHM_LEN.load(Ordering::Acquire);
         if !b.is_null() && l > 0 {
             unsafe { Region::open(b, l) }
-                .map(|r| r.header().publish_seq.load(Ordering::Acquire))
-                .unwrap_or(0)
+                .map(|r| {
+                    let h = r.header();
+                    (
+                        h.publish_seq.load(Ordering::Acquire),
+                        h.producer_pid.load(Ordering::Acquire),
+                        h.producer_state.load(Ordering::Acquire),
+                        h.producer_heartbeat_ms.load(Ordering::Acquire),
+                    )
+                })
+                .unwrap_or((0, 0, 0, 0))
         } else {
-            0
+            (0, 0, 0, 0)
         }
     } else {
-        0
+        (0, 0, 0, 0)
     };
     SurfaceStats {
         hooks_installed: MOVIE_HOOK_INSTALLED.load(Ordering::Acquire),
@@ -1216,6 +1227,9 @@ pub fn stats() -> SurfaceStats {
         phone_blits: PHONE_BLITS.load(Ordering::Relaxed),
         frames_uploaded: FRAMES_UPLOADED.load(Ordering::Relaxed),
         shm_seq,
+        prod_pid,
+        prod_state,
+        prod_hb_ms,
         last_phone_frame_ms: LAST_PHONE_FRAME_MS.load(Ordering::Acquire),
         last_w: REQ_W.load(Ordering::Relaxed) as u16,
         last_h: REQ_H.load(Ordering::Relaxed) as u16,

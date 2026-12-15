@@ -1739,14 +1739,31 @@ fn should_block_for_phone(ctrl: crate::controls::Control) -> bool {
     !PHONE_ALLOWED_CONTROLS.contains(&ctrl)
 }
 
+/// D-Pad & Accept controls that should also suppress related bindings on the same physical
+/// buttons while the 3D Web Phone is open (so GTA VI's native stock phone never reacts to D-Pad
+/// or A/Cross behind VIper Phone OS, without ever touching Circle/B cancel or walking/driving sticks).
+const PHONE_RELATED_BLOCKED_CONTROLS: &[crate::controls::Control] = &[
+    crate::controls::PHONE,
+    crate::controls::Control::named("INPUT_FRONTEND_UP"),
+    crate::controls::Control::named("INPUT_FRONTEND_DOWN"),
+    crate::controls::Control::named("INPUT_FRONTEND_LEFT"),
+    crate::controls::Control::named("INPUT_FRONTEND_RIGHT"),
+    crate::controls::FRONTEND_ACCEPT,
+];
+
 fn block_phone_game_controls() {
-    // Use `disable_any_thread` (disable_related = false) and never `disable_all_for`, because
-    // `disable_all_for`'s global deadline cannot be overridden by `ENABLE_CONTROL_ACTION` and
-    // `disable_with_related_raw` on Circle/B combat actions would also suppress phone cancel.
+    // Use `disable_any_thread` (disable_related = false) on general gameplay controls and never
+    // `disable_all_for`, because `disable_all_for`'s global deadline cannot be overridden by
+    // `ENABLE_CONTROL_ACTION` and `disable_with_related_raw` on Circle/B combat actions would also
+    // suppress phone cancel. For D-Pad + Accept, `disable_with_related_raw` is safe (never touches
+    // Circle/B or analog sticks) and ensures GTA VI's native stock phone never reacts underneath.
     for &ctrl in MENU_BLOCKED_CONTROLS {
         if should_block_for_phone(ctrl) {
             crate::controls::disable_raw(ctrl);
         }
+    }
+    for &ctrl in PHONE_RELATED_BLOCKED_CONTROLS {
+        crate::controls::disable_with_related_raw(ctrl);
     }
 }
 

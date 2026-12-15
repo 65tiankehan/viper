@@ -304,20 +304,39 @@ fn materialize_manifest(info: &PhoneAppInfo, source: &PhoneSource) {
     let manifest_path = WidePath::join(&[&dir], "surfaces\\active_phone.toml");
     let toml_ok = sys::write_file_atomic(&manifest_path, toml.as_bytes());
     if viper_rt::link::is_linked() {
+        let dir_tail = short_dir_tail(&dir);
         match (html_ok, content_hash) {
             (Some(hok), Some(h)) => {
                 crate::log!(
-                    "viper::phone: materialized {} ({html_len} bytes, hash={h:016x}, html_ok={hok}, toml_ok={toml_ok})",
+                    "viper::phone: materialized {} ({html_len} bytes, hash={h:016x}, html_ok={hok}, toml_ok={toml_ok}, dir={dir_tail})",
                     info.id
                 );
             }
             _ => {
                 crate::log!(
-                    "viper::phone: materialized {} (toml_ok={toml_ok})",
+                    "viper::phone: materialized {} (toml_ok={toml_ok}, dir={dir_tail})",
                     info.id
                 );
             }
         }
+    }
+}
+
+/// Returns only the last 2 folder names of a wide path (e.g. `.../GTA6/bin`) for safe logging.
+fn short_dir_tail(wide: &[u16]) -> String {
+    let full = String::from_utf16_lossy(wide);
+    let mut parts: alloc::vec::Vec<&str> = full
+        .split(['\\', '/'])
+        .filter(|s| !s.is_empty() && !s.ends_with(':'))
+        .collect();
+    if parts.len() > 2 {
+        let keep = parts.len() - 2;
+        parts.drain(0..keep);
+        format!(".../{}", parts.join("/"))
+    } else if parts.is_empty() {
+        String::from(".")
+    } else {
+        parts.join("/")
     }
 }
 
@@ -526,6 +545,9 @@ impl PhoneRuntime {
         let picked = self.chord_filter.hide(self.arbiter.pick(sources, now));
         let mut combined = all;
         combined.buttons |= picked.buttons;
+        // Left stick walks/steers while holding the 3D phone; only digital D-Pad navigates the phone.
+        combined.left_stick_x = 0;
+        combined.left_stick_y = 0;
         self.pad.sync(&combined);
     }
 
@@ -564,7 +586,11 @@ impl PhoneRuntime {
         // Arbitrate single pad source (Device / GameInput / XInput+Bus) and filter out active
         // mod-menu chord buttons so opening a mod menu never leaks D-pad presses into the phone.
         let _ = self.chord_filter.apply(sources.pad(), crate::pad_menu::active_chord());
-        let pad_state = self.chord_filter.hide(self.arbiter.pick(sources, now));
+        let mut pad_state = self.chord_filter.hide(self.arbiter.pick(sources, now));
+        // Left stick stays dedicated to walking/driving while holding the 3D phone (exact GTA V/VI
+        // behavior) so walking with the phone up never fires phantom D-Pad nav events.
+        pad_state.left_stick_x = 0;
+        pad_state.left_stick_y = 0;
 
         let key_presses = self.keys.poll(table, now);
         let pad_presses = self.pad.poll(&pad_state, now);
@@ -1244,5 +1270,34 @@ mod tests {
         // After grace expires and player taps B freshly on Homescreen -> releases to close phone!
         assert_eq!(rt.control_block_mode(&no_keys, &idle, 4_700), PhoneBlockMode::KeepCancel);
         assert_eq!(rt.control_block_mode(&no_keys, &b_pad, 4_750), PhoneBlockMode::None);
+    }
+
+    #[test]
+    fn left_stick_walking_does_not_steer_phone_cursor() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut shm = TestShm::attach_with_live_producer();
+        let counters = Rc::new(RefCell::new(Counters { opens: 0, closes: 0, ticks: 0 }));
+        let mut rt = PhoneRuntime::new(Box::new(DummyApp { counters }));
+        rt.started = true;
+        surface::set_last_phone_frame_ms_for_test(5_000);
+
+        let no_keys = FakeKeys::new(&[]);
+        // Full Left Stick down-right (walking) with zero digital buttons -> MUST NOT emit phone nav!
+        let walk_pad = PadState {
+            buttons: 0,
+            left_stick_x: 30_000,
+            left_stick_y: -30_000,
+            connected: true,
+            ..Default::default()
+        };
+        let walk_src = crate::pad_menu::Sources { xinput_bus: walk_pad, ..Default::default() };
+        rt.poll_nav_fast(&no_keys, &walk_src, 5_000);
+        assert!(shm.drain_nav_codes().is_empty(), "left stick walking must not drive phone cursor");
+
+        // Digital D-Pad Right while walking -> emits clean nav::RIGHT!
+        let dpad_right = PadState { buttons: pad::BTN_DPAD_RIGHT, ..walk_pad };
+        let dpad_src = crate::pad_menu::Sources { xinput_bus: dpad_right, ..Default::default() };
+        rt.poll_nav_fast(&no_keys, &dpad_src, 5_050);
+        assert_eq!(shm.drain_nav_codes(), alloc::vec![nav::RIGHT]);
     }
 }
