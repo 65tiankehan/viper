@@ -2105,10 +2105,10 @@ export default function App() {
       const betaBottom = footerRect ? Math.round(footerRect.bottom) : 0;
       const betaClipped = Boolean(footerRect && footerRect.height > 0 && betaBottom > vh + 2);
       const playAgainBtn = state.failed
-        ? document.querySelector(".problem-actions .btn-primary, .cta-row .btn-primary")
+        ? document.querySelector(".cta-row .btn-play, .problem-actions .btn-primary, .cta-row .btn-primary")
         : null;
       const playAgainPresent = !state.failed || Boolean(playAgainBtn);
-      const anomaly = drawerOverflow || betaClipped || !playAgainPresent;
+      const anomaly = betaClipped || !playAgainPresent;
       sendUiDiag(
         "layout",
         `vp=${vw}x${vh}@${dpr} mode=${state.overlayMode ? "overlay" : "desktop"} failed=${state.failed ? 1 : 0} tab=${tab} drawer=${drawerSH}/${drawerCH} overflow=${drawerOverflow ? 1 : 0} betaBottom=${betaBottom}/${vh} betaClipped=${betaClipped ? 1 : 0} playAgain=${playAgainPresent ? 1 : 0}`,

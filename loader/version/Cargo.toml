@@ -1,0 +1,27 @@
+[package]
+name = "viper-version-proxy"
+description = "version.dll fallback proxy for runtimes without a mods folder when xinput1_4.dll is already owned by another tool (e.g. external VISE or controller remapper)."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Built for x86_64-pc-windows-msvc only, with its own link settings (see .cargo/config.toml).
+[workspace]
+
+[lib]
+name = "version"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = true

@@ -115,8 +115,8 @@ body {
   flex-direction: column;
   background: var(--drawer-bg);
   border-inline-end: 1px solid var(--border);
-  padding: 12px 12px;
-  gap: 10px;
+  padding: 10px 12px;
+  gap: 8px;
   transition: width 0.2s ease;
 }
 
@@ -301,7 +301,7 @@ body {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-radius: 9px;
   background: transparent;
   color: var(--text-dim);
@@ -444,8 +444,8 @@ body {
 .drawer-footer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
+  gap: 5px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
   width: 100%;
 }
@@ -4913,7 +4913,7 @@ html.viper-overlay-mode #root {
   display: block;
   width: auto;
   max-width: 100%;
-  max-height: 88px;
+  max-height: 70px;
   height: auto;
   margin: 0 auto;
   object-fit: contain;

@@ -63,6 +63,7 @@ build_mod mods/hotload
 build_mod loader/asi
 build_mod loader/core
 build_mod loader/proxy
+build_mod loader/version
 # The example store mod (listed in store/mods.toml).
 build_mod mods/examples/waypoint
 # The timers-and-commands example.

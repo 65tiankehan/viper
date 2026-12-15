@@ -42,6 +42,8 @@ pub const CORE_FILE: &str = "viper_core.dll";
 /// Darner when `DARNER_MODS` doesn't reach it): this DLL beside its executable forwards XInput to
 /// the system's and starts VIper (`loader/proxy`).
 pub const PROXY_FILE: &str = "xinput1_4.dll";
+/// Fallback proxy DLL name when `xinput1_4.dll` is already owned by a third-party tool.
+pub const VERSION_PROXY_FILE: &str = "version.dll";
 /// The player's runtime choices, in the VIper folder.
 pub const SETTINGS_FILE: &str = "runtimes.toml";
 /// Status files of the games VIper ran in, in the VIper folder.
@@ -86,6 +88,16 @@ pub fn proxy() -> Option<&'static [u8]> {
 }
 #[cfg(not(viper_asi_proxy))]
 pub fn proxy() -> Option<&'static [u8]> {
+    None
+}
+
+/// The `version.dll` fallback proxy, when it was built before this launcher (`build.sh`).
+#[cfg(viper_asi_version_proxy)]
+pub fn version_proxy() -> Option<&'static [u8]> {
+    Some(include_bytes!(env!("VIPER_ASI_VERSION_PROXY_PATH")))
+}
+#[cfg(not(viper_asi_version_proxy))]
+pub fn version_proxy() -> Option<&'static [u8]> {
     None
 }
 
@@ -351,12 +363,59 @@ pub fn classify(bytes: &[u8]) -> Option<Kind> {
     }
 }
 
+/// Whether the runtime executable `bytes` imports `dll_name` (case-insensitive).
+pub fn runtime_imports_dll(bytes: &[u8], dll_name: &str) -> bool {
+    crate::pe::Pe::parse(bytes)
+        .and_then(|pe| pe.imports(bytes))
+        .is_ok_and(|imps| imps.iter().any(|(dll, _, _)| dll.eq_ignore_ascii_case(dll_name)))
+}
+
 /// Whether the runtime executable `bytes` imports `xinput1_4.dll` (so [`PROXY_FILE`] beside it is
 /// loaded with it).
 pub fn runtime_imports_xinput(bytes: &[u8]) -> bool {
-    crate::pe::Pe::parse(bytes)
-        .and_then(|pe| pe.imports(bytes))
-        .is_ok_and(|imps| imps.iter().any(|(dll, _, _)| dll.eq_ignore_ascii_case(PROXY_FILE)))
+    runtime_imports_dll(bytes, PROXY_FILE)
+}
+
+/// Whether the runtime executable `bytes` imports `version.dll` (so [`VERSION_PROXY_FILE`] beside
+/// it can be used as a fallback when `xinput1_4.dll` is already owned by another tool).
+pub fn runtime_imports_version(bytes: &[u8]) -> bool {
+    runtime_imports_dll(bytes, VERSION_PROXY_FILE)
+}
+
+/// Returns whether VIper's proxy (either `xinput1_4.dll` or `version.dll`) is currently installed
+/// beside `runtime_exe`.
+pub fn has_our_proxy(runtime_exe: &Path) -> bool {
+    let Some(dir) = runtime_exe.parent() else { return false };
+    [PROXY_FILE, VERSION_PROXY_FILE]
+        .iter()
+        .any(|f| std::fs::read(dir.join(f)).is_ok_and(|b| is_our_proxy(&b)))
+}
+
+/// Picks the best proxy slot beside `runtime_exe` without ever overwriting a foreign DLL:
+/// 1. `xinput1_4.dll` if absent or already VIper's.
+/// 2. `version.dll` if `xinput1_4.dll` is foreign, `version_proxy_available` is true,
+///    `runtime_exe` imports `version.dll`, and `version.dll` is absent or already VIper's.
+/// Otherwise returns `Err("other-xinput")`.
+pub fn choose_proxy_slot(runtime_exe: &Path, version_proxy_available: bool) -> Result<&'static str, &'static str> {
+    let dir = runtime_exe.parent().ok_or("other-xinput")?;
+    let xinput_path = dir.join(PROXY_FILE);
+    match std::fs::read(&xinput_path) {
+        Err(_) => return Ok(PROXY_FILE),
+        Ok(b) if is_our_proxy(&b) => return Ok(PROXY_FILE),
+        Ok(_) => {}
+    }
+    if version_proxy_available {
+        let imports_ver = std::fs::read(runtime_exe).is_ok_and(|b| runtime_imports_version(&b));
+        if imports_ver {
+            let ver_path = dir.join(VERSION_PROXY_FILE);
+            match std::fs::read(&ver_path) {
+                Err(_) => return Ok(VERSION_PROXY_FILE),
+                Ok(b) if is_our_proxy(&b) => return Ok(VERSION_PROXY_FILE),
+                Ok(_) => {}
+            }
+        }
+    }
+    Err("other-xinput")
 }
 
 /// Whether `bytes` is VIper's proxy (any version): it names `viper_core_start`.
@@ -396,12 +455,53 @@ pub fn install_proxy(runtime_exe: &Path, proxy: &[u8]) -> Result<PathBuf, String
     Ok(dest)
 }
 
-/// Removes VIper's proxy beside `runtime_exe` (never somebody else's file).
+/// Puts the best available proxy (`xinput1_4.dll`, or `version.dll` fallback when `xinput1_4.dll`
+/// is owned by another tool and `runtime_exe` imports `version.dll`) beside `runtime_exe`.
+/// Never overwrites a foreign DLL.
+pub fn install_proxy_auto(
+    runtime_exe: &Path,
+    xinput_proxy: &[u8],
+    version_proxy: Option<&[u8]>,
+) -> Result<PathBuf, String> {
+    let dir = runtime_exe.parent().ok_or("the runtime has no folder")?;
+    let slot = choose_proxy_slot(runtime_exe, version_proxy.is_some()).map_err(|_| {
+        format!(
+            "{} is somebody else's and {} fallback is unavailable; VIper leaves it alone",
+            dir.join(PROXY_FILE).display(),
+            VERSION_PROXY_FILE
+        )
+    })?;
+    let bytes = if slot == VERSION_PROXY_FILE {
+        version_proxy.ok_or("version.dll proxy is not embedded")?
+    } else {
+        xinput_proxy
+    };
+    let dest = dir.join(slot);
+    put(&dest, bytes)?;
+    // If we moved back to xinput1_4.dll, clean up any stale VIper-owned version.dll (never foreign).
+    if slot == PROXY_FILE {
+        let old_ver = dir.join(VERSION_PROXY_FILE);
+        if std::fs::read(&old_ver).is_ok_and(|b| is_our_proxy(&b)) {
+            let _ = std::fs::remove_file(&old_ver);
+        }
+    }
+    Ok(dest)
+}
+
+/// Removes VIper's proxy (`xinput1_4.dll` and/or `version.dll`) beside `runtime_exe` (never
+/// somebody else's file).
 pub fn remove_proxy(runtime_exe: &Path) -> bool {
-    let Some(dest) = runtime_exe.parent().map(|d| d.join(PROXY_FILE)) else {
+    let Some(dir) = runtime_exe.parent() else {
         return false;
     };
-    std::fs::read(&dest).is_ok_and(|b| is_our_proxy(&b)) && std::fs::remove_file(&dest).is_ok()
+    let mut removed = false;
+    for file in [PROXY_FILE, VERSION_PROXY_FILE] {
+        let dest = dir.join(file);
+        if std::fs::read(&dest).is_ok_and(|b| is_our_proxy(&b)) && std::fs::remove_file(&dest).is_ok() {
+            removed = true;
+        }
+    }
+    removed
 }
 
 /// Puts the stub into `mods_dir`.
@@ -507,7 +607,7 @@ pub fn running(home: &Path) -> Option<StatusFile> {
 /// Which runtime a status file is from: its route ([`StatusFile::via`]) and executable.
 pub fn kind_of(s: &StatusFile) -> Option<Kind> {
     let via = s.via.to_ascii_lowercase().replace('/', "\\");
-    if via.ends_with(&format!("\\{PROXY_FILE}")) {
+    if via.ends_with(&format!("\\{PROXY_FILE}")) || via.ends_with(&format!("\\{VERSION_PROXY_FILE}")) {
         let exe = s.runtime_exe.to_ascii_lowercase();
         return Some(if exe.contains("darner") { Kind::Darner } else { Kind::Proxy });
     }
@@ -1130,9 +1230,7 @@ pub fn plan_with(
             }
         }
         let installed = match route {
-            Route::Proxy => Path::new(&place)
-                .parent()
-                .is_some_and(|d| std::fs::read(d.join(PROXY_FILE)).is_ok_and(|b| is_our_proxy(&b))),
+            Route::Proxy => has_our_proxy(Path::new(&place)),
             _ => mods.join(STUB_FILE).is_file(),
         };
         let (saves, saves_route, saves_var) = if kind == Kind::Clancy {
@@ -1195,8 +1293,7 @@ pub fn plan_with(
             continue;
         }
         let id = format!("proxy:{}", exe.display());
-        let have = std::fs::read(exe.with_file_name(PROXY_FILE)).ok();
-        let note = have.as_ref().filter(|b| !is_our_proxy(b)).map(|_| "other-xinput".to_string());
+        let note = choose_proxy_slot(exe, version_proxy().is_some()).err().map(str::to_string);
         let name = display_name(&exe.to_string_lossy());
         let (saves, saves_route, saves_var) = match name.as_str() {
             // VODKA's launcher gives it its own folder (`LARP_DATA_DIR` from its config).
@@ -1218,7 +1315,7 @@ pub fn plan_with(
             route: Route::Proxy,
             place: exe.display().to_string(),
             found: true,
-            installed: have.as_ref().is_some_and(|b| is_our_proxy(b)),
+            installed: has_our_proxy(exe),
             note,
             last: last(Kind::Proxy, Some(exe)),
             saves,
@@ -1354,8 +1451,11 @@ fn install_files_with(
             (Route::ModsFolder | Route::DarnerMods, false) => {
                 Ok(remove_stub(Path::new(&v.place)).then(|| format!("loader         {} off: stub removed", v.name)))
             }
-            (Route::Proxy, true) if v.note.is_none() => install_proxy(Path::new(&v.place), proxy)
-                .map(|_| (!v.installed).then(|| format!("loader         {} -> beside {}", PROXY_FILE, v.place))),
+            (Route::Proxy, true) if v.note.is_none() => install_proxy_auto(Path::new(&v.place), proxy, version_proxy())
+                .map(|dest| {
+                    let fname = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| PROXY_FILE.into());
+                    (!v.installed).then(|| format!("loader         {fname} -> beside {}", v.place))
+                }),
             (Route::Proxy, false) => Ok(remove_proxy(Path::new(&v.place)).then(|| format!("loader         {} off: proxy removed", v.name))),
             _ => Ok(None),
         };
@@ -1573,6 +1673,69 @@ mod tests {
         assert!(install_proxy(&rt, &ours).unwrap_err().contains("somebody else's"));
         assert!(!remove_proxy(&rt), "never removes somebody else's");
         assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), b"MZ someone's controller fix");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn version_proxy_fallback_when_xinput_is_foreign() {
+        // Minimal valid PE64 image with a single `.rdata` section importing `version.dll`.
+        let mut pe = vec![0u8; 0x600];
+        pe[0..2].copy_from_slice(b"MZ");
+        pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        pe[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes()); // Machine AMD64
+        pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes()); // NumberOfSections = 1
+        pe[0x94..0x96].copy_from_slice(&0xf0u16.to_le_bytes()); // SizeOfOptionalHeader
+        let opt = 0x98;
+        pe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
+        pe[opt + 0x6c..opt + 0x70].copy_from_slice(&16u32.to_le_bytes()); // NumberOfRvaAndSizes
+        // DataDirectory[1] = Import Table at RVA 0x1000, size 40
+        pe[opt + 0x78..opt + 0x7c].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[opt + 0x7c..opt + 0x80].copy_from_slice(&40u32.to_le_bytes());
+        // Section header `.rdata` at 0x188: VirtualSize=0x200, VirtualAddress=0x1000, RawSize=0x200, RawPtr=0x200
+        let sec = opt + 0xf0;
+        pe[sec..sec + 6].copy_from_slice(b".rdata");
+        pe[sec + 8..sec + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[sec + 16..sec + 20].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sec + 20..sec + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        // Import descriptor at file 0x200 (RVA 0x1000): NameRva = 0x1040, FirstThunk = 0x1060
+        pe[0x200 + 12..0x200 + 16].copy_from_slice(&0x1040u32.to_le_bytes());
+        pe[0x200 + 16..0x200 + 20].copy_from_slice(&0x1060u32.to_le_bytes());
+        pe[0x240..0x24c].copy_from_slice(b"version.dll\0");
+        // IAT entry at RVA 0x1060 (file 0x260) pointing to hint/name at RVA 0x1080 (file 0x280)
+        pe[0x260..0x268].copy_from_slice(&0x1080u64.to_le_bytes());
+        pe[0x282..0x296].copy_from_slice(b"GetFileVersionInfoW\0");
+
+        assert!(runtime_imports_version(&pe));
+
+        let d = tmp("version_proxy");
+        let rt = d.join("revictory.exe");
+        std::fs::write(&rt, &pe).unwrap();
+        let foreign_xinput = b"MZ external VISE xinput1_4.dll".to_vec();
+        std::fs::write(d.join(PROXY_FILE), &foreign_xinput).unwrap();
+
+        let our_xinput = b"MZ..viper_core_start\0..xinput".to_vec();
+        let our_version = b"MZ..viper_core_start\0..version".to_vec();
+
+        // With foreign xinput1_4.dll present, auto-install chooses version.dll and leaves xinput untouched.
+        assert_eq!(choose_proxy_slot(&rt, true), Ok(VERSION_PROXY_FILE));
+        let installed = install_proxy_auto(&rt, &our_xinput, Some(&our_version)).unwrap();
+        assert_eq!(installed, d.join(VERSION_PROXY_FILE));
+        assert!(has_our_proxy(&rt));
+        assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), foreign_xinput);
+        assert_eq!(std::fs::read(d.join(VERSION_PROXY_FILE)).unwrap(), our_version);
+
+        // Removing VIper's proxy removes version.dll while keeping foreign xinput1_4.dll intact.
+        assert!(remove_proxy(&rt));
+        assert!(!d.join(VERSION_PROXY_FILE).exists());
+        assert_eq!(std::fs::read(d.join(PROXY_FILE)).unwrap(), foreign_xinput);
+
+        // If BOTH xinput1_4.dll and version.dll are foreign, refuse both cleanly.
+        std::fs::write(d.join(VERSION_PROXY_FILE), b"MZ foreign version.dll").unwrap();
+        assert_eq!(choose_proxy_slot(&rt, true), Err("other-xinput"));
+        assert!(install_proxy_auto(&rt, &our_xinput, Some(&our_version)).is_err());
+
         std::fs::remove_dir_all(&d).unwrap();
     }
 

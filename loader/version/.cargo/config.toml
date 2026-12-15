@@ -1,0 +1,12 @@
+# An ordinary Windows DLL named version.dll: an entry point, imports from kernel32/ntdll declared
+# with `raw-dylib`, and all 17 standard Windows version.dll exports forwarded to System32\version.dll.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = [
+  "-C", "link-arg=/ENTRY:DllMain",
+  "-C", "link-arg=/NODEFAULTLIB",
+  "-C", "link-arg=/DYNAMICBASE",
+]
