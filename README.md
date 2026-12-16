@@ -1,12 +1,3 @@
-# Is This The Project You Are Looking For?
-
-| Who you are | Where to go |
-|---|---|
-| **I am a player who wants to install VIper mods** | Visit the **[VIper Mod Manager repo](https://github.com/viper-community/viper-mod-manager)** (or download `viper-mod-manager.zip` directly from **[viper-mods.com/download](https://viper-mods.com/download)**) |
-| **I am a developer who wants to make VIper mods** | **This is the repo for you!** |
-
----
-
 # VIper Framework
 
 **The open-source GTA VI mod loader, in-memory runtime & `#![no_std]` Rust SDK** for Xbox Series build **1.0.2.1** running on PC across Darner, LARP, Clancy, ReVIctory, FoxHound, VIctory, VODKA, Ocean Drive, and Linux/SteamOS (Wine/Proton).
@@ -15,6 +6,15 @@
 - **Want the GUI Mod Manager, 60+ Mod Marketplace, In-Game Overlay (`F10`/`Ctrl+R`), Unified Saves, or Profiles?** Visit **[`viper-community/viper-mod-manager`](https://github.com/viper-community/viper-mod-manager)**.
 
 **[Releases (`viper-framework.zip`)](https://github.com/viper-community/viper/releases)** · **[VIper Mod Manager](https://github.com/viper-community/viper-mod-manager)** · **[AI Agent Skill](.agents/skills/viper-modding/SKILL.md)** · **[Write a Mod](docs/writing-a-mod.md)** · **[Architecture](docs/architecture.md)** · **[Discord](https://discord.gg/4hbkVNgXy)**
+
+---
+
+# Is This The Project You Are Looking For?
+
+| Who you are | Where to go |
+|---|---|
+| **I am a player who wants to install VIper mods** | Visit the **[VIper Mod Manager repo](https://github.com/viper-community/viper-mod-manager)** (or download `viper-mod-manager.zip` directly from **[viper-mods.com/download](https://viper-mods.com/download)**) |
+| **I am a developer who wants to make VIper mods** | **This is the repo for you!** |
 
 ---
 
